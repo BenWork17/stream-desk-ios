@@ -1,0 +1,14 @@
+# Rust build artifacts
+/target/
+
+# Personal config with PIN & private tunnel tokens
+config.json
+*.log
+
+# Large third-party binaries (>50MB - downloaded via scripts/download-deps.ps1)
+bin/cloudflared.exe
+bin/VDD-Control/
+
+# Temporary / OS files
+.DS_Store
+Thumbs.db

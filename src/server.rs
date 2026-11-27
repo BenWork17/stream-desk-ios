@@ -1,0 +1,530 @@
+use crate::win_capture::{
+    handle_deck_action, handle_touch_input, list_monitors, preset_for, GdiCapturer,
+    HighResTimerGuard, MonitorDesc,
+};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use bytes::Bytes;
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
+
+const INDEX_HTML: &str = include_str!("web/index.html");
+const APP_ICON_PNG: &[u8] = include_bytes!("web/icon.png");
+
+const LOGIN_HTML: &str = r#"<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="StreamDesk">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <title>StreamDesk iOS - Đăng nhập</title>
+  <style>
+    body { background:#090b11; color:#fff; font-family:-apple-system,Helvetica,sans-serif; text-align:center; padding-top:70px; margin:0; }
+    .card { display:inline-block; background:#141824; padding:28px 24px; border-radius:22px; border:1px solid #293044; width:88%; max-width:340px; }
+    h2 { margin:0 0 8px 0; font-size:21px; }
+    p { color:#94a3b8; font-size:14px; margin:0 0 18px 0; }
+    input { width:100%; padding:13px; font-size:24px; text-align:center; letter-spacing:6px; border-radius:12px; border:1px solid #384159; background:#0c0f17; color:#fff; box-sizing:border-box; margin-bottom:14px; }
+    button { width:100%; padding:13px; font-size:16px; font-weight:600; border-radius:12px; border:none; background:#0a84ff; color:#fff; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>StreamDesk iOS</h2>
+    <p>Nhập mã PIN 6 số cố định trên máy tính:</p>
+    <form method="GET" action="/">
+      <input type="tel" name="pin" maxlength="6" placeholder="000000" autofocus>
+      <button type="submit">Kết nối ngay</button>
+    </form>
+  </div>
+</body>
+</html>"#;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EngineStatus {
+    pub count: usize,
+    pub monitor: usize,
+    pub quality: String,
+    pub capture_fps: f32,
+    pub clients: usize,
+    pub touch_ready: bool,
+    pub screens: Vec<MonitorDesc>,
+}
+
+struct FrameStore {
+    latest_packet: Option<Bytes>,
+    latest_keyframe: Option<Bytes>,
+    seq: u64,
+    capture_fps: f32,
+}
+
+pub struct SharedEngine {
+    pub pin: RwLock<String>,
+    pub monitor_index: AtomicUsize,
+    pub quality: RwLock<String>,
+    pub active_clients: AtomicUsize,
+    pub stop_flag: AtomicBool,
+    pub keyframe_requested: AtomicBool,
+    pub monitors_cache: RwLock<Vec<MonitorDesc>>,
+    frames: RwLock<FrameStore>,
+    frame_notify: Notify,
+}
+
+impl SharedEngine {
+    pub fn new(pin: String, monitor_index: usize, quality: String) -> Arc<Self> {
+        let mons = list_monitors();
+        let clamped = if mons.is_empty() {
+            0
+        } else {
+            monitor_index.min(mons.len() - 1)
+        };
+        Arc::new(Self {
+            pin: RwLock::new(pin),
+            monitor_index: AtomicUsize::new(clamped),
+            quality: RwLock::new(quality),
+            active_clients: AtomicUsize::new(0),
+            stop_flag: AtomicBool::new(false),
+            keyframe_requested: AtomicBool::new(true),
+            monitors_cache: RwLock::new(mons),
+            frames: RwLock::new(FrameStore {
+                latest_packet: None,
+                latest_keyframe: None,
+                seq: 0,
+                capture_fps: 0.0,
+            }),
+            frame_notify: Notify::new(),
+        })
+    }
+
+    pub fn refresh_monitors(&self) -> Vec<MonitorDesc> {
+        let mons = list_monitors();
+        if !mons.is_empty() {
+            let cur = self.monitor_index.load(Ordering::Relaxed);
+            if cur >= mons.len() {
+                self.monitor_index.store(mons.len() - 1, Ordering::Relaxed);
+            }
+        }
+        *self.monitors_cache.write().unwrap() = mons.clone();
+        mons
+    }
+
+    pub fn active_monitor(&self) -> Option<(MonitorDesc, usize, Vec<MonitorDesc>)> {
+        let mons = self.monitors_cache.read().unwrap().clone();
+        if mons.is_empty() {
+            return None;
+        }
+        let mut idx = self.monitor_index.load(Ordering::Relaxed);
+        if idx >= mons.len() {
+            idx = mons.len() - 1;
+        }
+        Some((mons[idx].clone(), idx, mons))
+    }
+
+    pub fn set_monitor(&self, idx: usize) {
+        self.monitor_index.store(idx, Ordering::Relaxed);
+        self.keyframe_requested.store(true, Ordering::Relaxed);
+        let mut fs = self.frames.write().unwrap();
+        fs.latest_packet = None;
+        fs.latest_keyframe = None;
+    }
+
+    pub fn set_quality(&self, q: String) {
+        *self.quality.write().unwrap() = q;
+        self.keyframe_requested.store(true, Ordering::Relaxed);
+    }
+
+    pub fn set_pin(&self, new_pin: String) {
+        *self.pin.write().unwrap() = new_pin;
+    }
+
+    pub fn request_keyframe(&self) {
+        self.keyframe_requested.store(true, Ordering::Relaxed);
+    }
+
+    pub fn get_status(&self) -> EngineStatus {
+        let mons = self.monitors_cache.read().unwrap().clone();
+        let idx = if mons.is_empty() {
+            0
+        } else {
+            self.monitor_index.load(Ordering::Relaxed).min(mons.len() - 1)
+        };
+        let fps = self.frames.read().unwrap().capture_fps;
+        EngineStatus {
+            count: mons.len(),
+            monitor: idx,
+            quality: self.quality.read().unwrap().clone(),
+            capture_fps: fps,
+            clients: self.active_clients.load(Ordering::Relaxed),
+            touch_ready: true,
+            screens: mons,
+        }
+    }
+
+    pub fn spawn_capture_thread(self: &Arc<Self>) -> std::thread::JoinHandle<()> {
+        let eng = Arc::clone(self);
+        std::thread::spawn(move || {
+            let _timer_guard = HighResTimerGuard::new();
+            let mut capturer = GdiCapturer::new();
+            let mut fps_frames: u32 = 0;
+            let mut fps_window = Instant::now();
+
+            while !eng.stop_flag.load(Ordering::Relaxed) {
+                if eng.active_clients.load(Ordering::Relaxed) == 0 {
+                    eng.frames.write().unwrap().capture_fps = 0.0;
+                    fps_frames = 0;
+                    fps_window = Instant::now();
+                    std::thread::sleep(Duration::from_millis(80));
+                    continue;
+                }
+
+                let t0 = Instant::now();
+                let q_name = eng.quality.read().unwrap().clone();
+                let preset = preset_for(&q_name);
+                let target_dur = Duration::from_secs_f64(1.0 / preset.target_fps.max(1) as f64);
+
+                if eng.keyframe_requested.swap(false, Ordering::Relaxed) {
+                    capturer.request_keyframe();
+                }
+
+                if let Some((mon, _, _)) = eng.active_monitor() {
+                    if let Some((pkt, is_key)) = capturer.capture_smart_packet(&mon, preset) {
+                        let shared_pkt = Bytes::from(pkt);
+                        {
+                            let mut fs = eng.frames.write().unwrap();
+                            fs.latest_packet = Some(shared_pkt.clone());
+                            if is_key {
+                                fs.latest_keyframe = Some(shared_pkt);
+                            }
+                            fs.seq = fs.seq.wrapping_add(1);
+                        }
+                        eng.frame_notify.notify_waiters();
+                        fps_frames += 1;
+                    }
+                } else {
+                    eng.refresh_monitors();
+                    std::thread::sleep(Duration::from_millis(120));
+                    continue;
+                }
+
+                let win_elapsed = fps_window.elapsed().as_secs_f32();
+                if win_elapsed >= 1.0 {
+                    eng.frames.write().unwrap().capture_fps = (fps_frames as f32 / win_elapsed).round();
+                    fps_frames = 0;
+                    fps_window = Instant::now();
+                }
+
+                let spent = t0.elapsed();
+                if spent < target_dur {
+                    let rem = target_dur - spent;
+                    if rem > Duration::from_millis(2) {
+                        std::thread::sleep(rem - Duration::from_millis(1));
+                    }
+                    while t0.elapsed() < target_dur {
+                        std::hint::spin_loop();
+                    }
+                }
+            }
+        })
+    }
+}
+
+fn check_auth(
+    eng: &SharedEngine,
+    addr: SocketAddr,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+) -> bool {
+    let expected = eng.pin.read().unwrap().clone();
+    if let Some(p) = query.get("pin") {
+        if p == &expected {
+            return true;
+        }
+    }
+    if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for part in cookie_hdr.split(';') {
+            let kv = part.trim();
+            if let Some(val) = kv.strip_prefix("ipad_pin=") {
+                if val.trim() == expected {
+                    return true;
+                }
+            }
+        }
+    }
+    if addr.ip().is_loopback() && !headers.contains_key("cf-connecting-ip") && !headers.contains_key("x-forwarded-for") {
+        return true;
+    }
+    false
+}
+
+pub fn build_router(engine: Arc<SharedEngine>) -> Router {
+    Router::new()
+        .route("/", get(route_index))
+        .route("/icon.png", get(route_icon))
+        .route("/api/status", get(route_status))
+        .route("/api/config", get(route_config))
+        .route("/api/input", post(route_input))
+        .route("/api/deck", post(route_deck))
+        .route("/ws", get(route_ws))
+        .with_state(engine)
+}
+
+async fn route_index(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let expected = eng.pin.read().unwrap().clone();
+    if query.get("pin").map(|s| s.as_str()) == Some(expected.as_str()) {
+        let mut resp = Html(INDEX_HTML).into_response();
+        let cookie = format!("ipad_pin={}; Path=/; Max-Age=2592000", expected);
+        if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+            resp.headers_mut().insert(header::SET_COOKIE, hv);
+        }
+        return resp;
+    }
+    if !check_auth(&eng, addr, &headers, &query) {
+        return Html(LOGIN_HTML).into_response();
+    }
+    Html(INDEX_HTML).into_response()
+}
+
+async fn route_icon() -> Response {
+    (
+        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")],
+        APP_ICON_PNG,
+    )
+        .into_response()
+}
+
+async fn route_status(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false, "error": "unauthorized"}))).into_response();
+    }
+    Json(eng.get_status()).into_response()
+}
+
+async fn route_config(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    if let Some(m) = query.get("monitor").and_then(|s| s.parse::<usize>().ok()) {
+        eng.set_monitor(m);
+    }
+    if let Some(q) = query.get("quality") {
+        eng.set_quality(q.clone());
+    }
+    Json(serde_json::json!({"ok": true, "status": eng.get_status()})).into_response()
+}
+
+async fn route_input(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    if let Some((mon, _, _)) = eng.active_monitor() {
+        let _ = tokio::task::spawn_blocking(move || handle_touch_input(&mon, &body)).await;
+    }
+    Json(serde_json::json!({"ok": true})).into_response()
+}
+
+#[derive(Deserialize)]
+struct DeckReq {
+    action: String,
+}
+
+async fn route_deck(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<DeckReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let act = body.action;
+    let _ = tokio::task::spawn_blocking(move || handle_deck_action(&act)).await;
+    Json(serde_json::json!({"ok": true})).into_response()
+}
+
+async fn route_ws(
+    ws: WebSocketUpgrade,
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.on_upgrade(move |socket| handle_ws_client(socket, eng))
+}
+
+async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
+    eng.active_clients.fetch_add(1, Ordering::Relaxed);
+    eng.request_keyframe();
+
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let paused = Arc::new(AtomicBool::new(false));
+    let ack_notify = Arc::new(Notify::new());
+    let (status_tx, mut status_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+
+    let init_msg = serde_json::json!({"type": "status", "data": eng.get_status()}).to_string();
+    let _ = status_tx.send(init_msg);
+
+    let eng_recv = Arc::clone(&eng);
+    let in_flight_recv = Arc::clone(&in_flight);
+    let paused_recv = Arc::clone(&paused);
+    let ack_recv = Arc::clone(&ack_notify);
+
+    let recv_task = tokio::spawn(async move {
+        while let Some(Ok(msg)) = ws_rx.next().await {
+            if let Message::Text(txt) = msg {
+                let s = txt.as_str();
+                if s == "a" {
+                    let prev = in_flight_recv.load(Ordering::Relaxed);
+                    if prev > 0 {
+                        in_flight_recv.fetch_sub(1, Ordering::Relaxed);
+                    }
+                    ack_recv.notify_one();
+                    continue;
+                }
+                if s == "p" {
+                    paused_recv.store(true, Ordering::Relaxed);
+                    continue;
+                }
+                if s == "r" {
+                    paused_recv.store(false, Ordering::Relaxed);
+                    eng_recv.request_keyframe();
+                    eng_recv.frame_notify.notify_waiters();
+                    continue;
+                }
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(s) {
+                    match val.get("cmd").and_then(|v| v.as_str()).unwrap_or("") {
+                        "input" => {
+                            if let Some((mon, _, _)) = eng_recv.active_monitor() {
+                                let v_clone = val.clone();
+                                tokio::task::spawn_blocking(move || handle_touch_input(&mon, &v_clone));
+                            }
+                        }
+                        "deck" => {
+                            if let Some(act) = val.get("action").and_then(|v| v.as_str()) {
+                                let act_s = act.to_string();
+                                tokio::task::spawn_blocking(move || handle_deck_action(&act_s));
+                            }
+                        }
+                        "config" => {
+                            if let Some(m) = val.get("monitor").and_then(|v| v.as_u64()) {
+                                eng_recv.set_monitor(m as usize);
+                            }
+                            if let Some(q) = val.get("quality").and_then(|v| v.as_str()) {
+                                eng_recv.set_quality(q.to_string());
+                            }
+                            eng_recv.refresh_monitors();
+                            eng_recv.request_keyframe();
+                            let st = serde_json::json!({"type": "status", "data": eng_recv.get_status()}).to_string();
+                            let _ = status_tx.send(st);
+                        }
+                        "status" => {
+                            eng_recv.refresh_monitors();
+                            let st = serde_json::json!({"type": "status", "data": eng_recv.get_status()}).to_string();
+                            let _ = status_tx.send(st);
+                        }
+                        _ => {}
+                    }
+                }
+            } else if matches!(msg, Message::Close(_)) {
+                break;
+            }
+        }
+    });
+
+    let eng_send = Arc::clone(&eng);
+    let in_flight_send = Arc::clone(&in_flight);
+    let paused_send = Arc::clone(&paused);
+    let ack_send = Arc::clone(&ack_notify);
+
+    let send_task = tokio::spawn(async move {
+        let max_in_flight: usize = 6;
+        let mut last_seq: u64 = 0;
+        let mut sent_first = false;
+
+        loop {
+            while let Ok(txt) = status_rx.try_recv() {
+                if ws_tx.send(Message::Text(txt.into())).await.is_err() {
+                    return;
+                }
+                sent_first = false;
+            }
+
+            if paused_send.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                continue;
+            }
+
+            if in_flight_send.load(Ordering::Relaxed) >= max_in_flight {
+                let _ = tokio::time::timeout(Duration::from_millis(300), ack_send.notified()).await;
+                if in_flight_send.load(Ordering::Relaxed) >= max_in_flight {
+                    in_flight_send.store(0, Ordering::Relaxed);
+                }
+            }
+
+            let maybe_pkt: Option<(Bytes, u64)> = {
+                let fs = eng_send.frames.read().unwrap();
+                if !sent_first {
+                    fs.latest_keyframe.clone().map(|p| (p, fs.seq))
+                } else if fs.seq != last_seq {
+                    fs.latest_packet.clone().map(|p| (p, fs.seq))
+                } else {
+                    None
+                }
+            };
+
+            if let Some((pkt, seq)) = maybe_pkt {
+                sent_first = true;
+                last_seq = seq;
+                in_flight_send.fetch_add(1, Ordering::Relaxed);
+                if ws_tx.send(Message::Binary(pkt)).await.is_err() {
+                    return;
+                }
+            } else {
+                let _ = tokio::time::timeout(Duration::from_millis(60), eng_send.frame_notify.notified()).await;
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = recv_task => {},
+        _ = send_task => {},
+    }
+
+    eng.active_clients.fetch_sub(1, Ordering::Relaxed);
+}
