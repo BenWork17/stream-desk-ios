@@ -1166,3 +1166,35 @@ giao diện app trên window sử dụng skill fe desigh để thiết kết l�
 ### Assistant (2026-11-28T10:21:26Z)
 
 Đang hoàn thiện bản build `v3.0` không cảnh báo, kiểm thử toàn bộ API (`status`, `ui-config`, `telemetry`) và đẩy bản cập nhật lên GitHub...
+
+### Assistant (2026-11-28T10:21:52Z)
+
+Đã thiết kế lại hoàn toàn **StreamDesk iOS v3.0** theo chuẩn `frontend-design` / `frontend-visual-polish`, biên dịch sạch `0` cảnh báo ra file độc lập [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) (`6.29 MB`), kiểm thử thực tế toàn bộ API/thông số laptop và đẩy lên GitHub!
+
+### 1. Stream Deck 2 trang vuốt ngang trên iPad / Mobile ([index.html](file:///D:/stream-desk-ios/src/web/index.html))
+Khi bấm sang tab **Stream Deck** trên iPad, giao diện mở ngay ở **Trang 1** và hỗ trợ **vuốt ngang mượt bằng tay** (tương thích iOS 12.5.8 Safari) hoặc bấm thanh chuyển trang ở trên/dưới:
+* **Trang 1 — Dashboard (mở mặc định):**
+  * **Đồng hồ & Ngày tháng tiếng Việt** cỡ lớn kèm thời gian hoạt động của laptop và trạng thái màn đang phát.
+  * **Thông số trực tiếp của laptop** (đọc native Win32 trong [telemetry.rs](file:///D:/stream-desk-ios/src/telemetry.rs)): **CPU %**, **RAM đang dùng / tổng GB**, và **Pin % + trạng thái sạc/AC** với thanh đo trực quan.
+  * **Bản nhạc đang phát (Now Playing):** Tự động lấy tên bài hát, nghệ sĩ, ứng dụng phát (`Spotify`, `Media Player`, `Microsoft Edge`, `Google Chrome`, `YouTube`…) qua Windows GSMTC kèm sóng nhạc sống động khi đang phát và **3 nút lớn: Bài trước / Phát-Dừng / Qua bài**, cộng thêm thanh chỉnh âm lượng nhanh bên dưới.
+* **Lướt sang phải ➔ Trang 2 — Bàn phím Stream Deck 16 nút:**
+  * Hiển thị lưới `4×4` phím điều khiển máy tính với bộ `22` icon SVG nét mảnh 2px đồng bộ, cập nhật **tức thì** theo cấu hình bạn chỉnh trên Windows.
+
+### 2. Giao diện app Windows Studio Workbench ([gui.rs](file:///D:/stream-desk-ios/src/gui.rs))
+Thiết kế lại hoàn toàn với thanh điều hướng bên trái, bảng mini theo dõi thông số laptop + nhạc đang phát ở góc dưới trái, và 4 không gian làm việc gọn gàng:
+* **Kết nối & Màn hình:** Nút Bắt đầu/Dừng, chọn màn hình & chất lượng `4:4:4`, 4 chế độ địa chỉ kết nối dạng nút bấm gọn, thẻ QR nổi và ô PIN cố định.
+* **Giao diện Mobile (Theme Studio):** Chọn **6 bộ theme tinh chỉnh** (*Obsidian Studio*, *Midnight Cobalt*, *Daylight Paper* nền sáng, *Forest Console*, *Rose Quartz*, *Amber Terminal*) ➔ **đổi giao diện iPad ngay lập tức** qua WebSocket không cần tải lại trang, kèm **khung iPad xem trước trực tiếp** cả 2 trang *Dashboard* & *Điều khiển*, và tùy chọn đồng bộ theme cho cả app Windows.
+* **Tùy chỉnh nút (16 phím Stream Deck):** Bấm chọn từng phím trên lưới `4×4` để đổi **tên nút**, **chú thích**, **biểu tượng**, **màu điểm nhấn**, và **hành động** — hỗ trợ 21 lệnh có sẵn, **tổ hợp phím tự nhập** (`hotkey:CTRL+SHIFT+T`, `hotkey:ALT+F4`…), hoặc **mở ứng dụng/web** (`open:https://youtube.com`, `open:calc.exe`…) xử lý trong [win_capture.rs](file:///D:/stream-desk-ios/src/win_capture.rs) và lưu cố định vào [config.rs](file:///D:/stream-desk-ios/src/config.rs) (`config.json`).
+* **Hệ thống & Màn ảo:** Mở nhanh `VDD Control`, `Windows Display Settings`, mở tường lửa cổng `8585` và hướng dẫn tối ưu.
+
+### 3. Kết quả kiểm thử & GitHub
+* Kiểm thử tự động (`--self-test` + chạy live GUI) xác nhận:
+  * `SELFTEST_EXIT=0x00000000`, nén delta `4:4:4` đạt **`524.5 FPS` (`1.91 ms/frame`)**.
+  * `/api/ui-config` trả đúng theme & `16` nút; `/api/telemetry` đọc chính xác CPU, RAM (`10.9/15.4 GB`), Pin (`100% AC`), và tiêu đề media đang mở trên máy (`Media Player`), không để lại tiến trình nền thừa (`ORPHAN_MEDIA_WORKERS=0`).
+* Đã commit (`a511e16`) và push bản v3.0 (kèm lịch sử hội thoại mới nhất) lên: https://github.com/BenWork17/stream-desk-ios
+
+Bạn có thể mở ngay [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) để trải nghiệm giao diện mới, thử đổi theme ở mục **Giao diện Mobile**, tùy biến nút ở mục **Tùy chỉnh nút** và lướt 2 trang trên iPad!
+
+## Turn 34 — User (2026-11-28T10:26:47Z)
+
+commit push lên github giúp tôi
