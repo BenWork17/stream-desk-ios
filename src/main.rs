@@ -3,6 +3,7 @@
 mod config;
 mod gui;
 mod server;
+mod telemetry;
 mod tray;
 mod win_capture;
 
@@ -24,11 +25,26 @@ fn main() -> eframe::Result<()> {
         log.push_str(&format!("3:load_cfg:{:?}\n", root_dir));
         let _ = std::fs::write("selftest.log", &log);
         let cfg = config::load_or_create_config(&root_dir);
-        log.push_str(&format!("4:list_monitors:pin={}\n", cfg.pin));
+        log.push_str(&format!(
+            "4:cfg_ok:pin={} theme={} buttons={}\n",
+            cfg.pin,
+            cfg.theme,
+            cfg.deck_buttons.len()
+        ));
         let _ = std::fs::write("selftest.log", &log);
         let mons = win_capture::list_monitors();
         log.push_str(&format!("5:mons_ok:{}\n", mons.len()));
-        // Benchmark pure-Rust BGRA Smart Delta in HD mode on 1440x1080
+
+        // Verify native Win32 telemetry snapshot
+        let mut cpu = telemetry::CpuSampler::new();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let snap = telemetry::read_system_snapshot(&mut cpu, telemetry::MediaInfo::default());
+        log.push_str(&format!(
+            "6:telemetry_ok:host={} cpu={}% ram={:.1}/{:.1}GB bat={:?}\n",
+            snap.hostname, snap.cpu_percent, snap.ram_used_gb, snap.ram_total_gb, snap.battery_percent
+        ));
+
+        // Benchmark pure-Rust BGRA Smart Delta in 4:4:4 HD mode on 1440x1080
         let mut cap = win_capture::GdiCapturer::new();
         let preset = win_capture::preset_for("hd");
         let mut frame = vec![30u8; 1440 * 1080 * 4];
@@ -55,7 +71,7 @@ fn main() -> eframe::Result<()> {
         }
         let dt = t0.elapsed().as_secs_f64();
         log.push_str(&format!(
-            "6:hd_bench:key={:.1}KB delta_fps={:.1} ({:.2}ms/frame) avg={:.1}KB\n",
+            "7:hd_bench:key={:.1}KB delta_fps={:.1} ({:.2}ms/frame) avg={:.1}KB\n",
             key_kb,
             120.0 / dt,
             dt * 1000.0 / 120.0,
@@ -70,9 +86,9 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([840.0, 580.0])
-            .with_min_inner_size([780.0, 540.0])
-            .with_title("StreamDesk iOS (Rust Native)"),
+            .with_inner_size([1020.0, 660.0])
+            .with_min_inner_size([920.0, 600.0])
+            .with_title(tray::MAIN_WINDOW_TITLE),
         ..Default::default()
     };
 

@@ -9,6 +9,148 @@
   <link rel="apple-touch-icon" href="/icon.png">
   <title>StreamDesk iOS</title>
   <style>
+    /* =====================================================================
+       CURATED THEME TOKENS (Live-synced from Windows Desktop Studio)
+       6 distinct hardware-inspired palettes, zero generic blobs
+       ===================================================================== */
+    :root, body[data-theme="obsidian"] {
+      --bg: #111214;
+      --surface: #181a1e;
+      --surface-2: #202329;
+      --well: #0c0d0f;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --ink: #f3f4f6;
+      --ink-2: #9ca3af;
+      --ink-3: #666d7a;
+      --accent: #f97316;
+      --accent-soft: rgba(249, 115, 22, 0.16);
+      --accent-ink: #ffffff;
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --key-top: #23262d;
+      --key-bot: #191b20;
+      --key-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      --toolbar-bg: rgba(20, 22, 26, 0.92);
+    }
+
+    body[data-theme="midnight"] {
+      --bg: #0a0d14;
+      --surface: #121724;
+      --surface-2: #192133;
+      --well: #080a10;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --ink: #f1f5f9;
+      --ink-2: #94a3b8;
+      --ink-3: #64748b;
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, 0.16);
+      --accent-ink: #ffffff;
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.14);
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --key-top: #1d2538;
+      --key-bot: #131926;
+      --key-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+      --toolbar-bg: rgba(14, 19, 30, 0.93);
+    }
+
+    body[data-theme="paper"] {
+      --bg: #f3f1eb;
+      --surface: #ffffff;
+      --surface-2: #f7f5ef;
+      --well: #e8e4da;
+      --border: rgba(24, 24, 27, 0.10);
+      --border-strong: rgba(24, 24, 27, 0.18);
+      --ink: #18181b;
+      --ink-2: #525661;
+      --ink-3: #7f8491;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.11);
+      --accent-ink: #ffffff;
+      --ok: #059669;
+      --ok-soft: rgba(5, 150, 105, 0.12);
+      --warn: #d97706;
+      --danger: #dc2626;
+      --key-top: #ffffff;
+      --key-bot: #f5f3ec;
+      --key-shadow: 0 4px 12px rgba(24, 24, 27, 0.08);
+      --toolbar-bg: rgba(255, 255, 255, 0.94);
+    }
+
+    body[data-theme="matcha"] {
+      --bg: #0c1411;
+      --surface: #13201b;
+      --surface-2: #1a2b24;
+      --well: #090f0d;
+      --border: rgba(236, 245, 240, 0.09);
+      --border-strong: rgba(236, 245, 240, 0.17);
+      --ink: #ecf5f0;
+      --ink-2: #94b4a3;
+      --ink-3: #638273;
+      --accent: #22c55e;
+      --accent-soft: rgba(34, 197, 94, 0.16);
+      --accent-ink: #052e16;
+      --ok: #4ade80;
+      --ok-soft: rgba(74, 222, 128, 0.14);
+      --warn: #eab308;
+      --danger: #f87171;
+      --key-top: #1c2e26;
+      --key-bot: #13211b;
+      --key-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      --toolbar-bg: rgba(15, 25, 21, 0.93);
+    }
+
+    body[data-theme="sakura"] {
+      --bg: #150f17;
+      --surface: #201624;
+      --surface-2: #2a1d30;
+      --well: #100b12;
+      --border: rgba(250, 242, 246, 0.10);
+      --border-strong: rgba(250, 242, 246, 0.18);
+      --ink: #faf2f6;
+      --ink-2: #bba1b4;
+      --ink-3: #836a7d;
+      --accent: #f43f5e;
+      --accent-soft: rgba(244, 63, 94, 0.17);
+      --accent-ink: #ffffff;
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.14);
+      --warn: #fbbf24;
+      --danger: #fb7185;
+      --key-top: #2c1f33;
+      --key-bot: #1f1524;
+      --key-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+      --toolbar-bg: rgba(26, 18, 30, 0.93);
+    }
+
+    body[data-theme="cyber"] {
+      --bg: #090a0b;
+      --surface: #121417;
+      --surface-2: #191c21;
+      --well: #060708;
+      --border: rgba(245, 158, 11, 0.16);
+      --border-strong: rgba(245, 158, 11, 0.30);
+      --ink: #f8f4e8;
+      --ink-2: #a89f8b;
+      --ink-3: #70695b;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.16);
+      --accent-ink: #111214;
+      --ok: #14b8a6;
+      --ok-soft: rgba(20, 184, 166, 0.15);
+      --warn: #fbbf24;
+      --danger: #ef4444;
+      --key-top: #1b1e23;
+      --key-bot: #121417;
+      --key-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+      --toolbar-bg: rgba(14, 16, 18, 0.94);
+    }
+
     * {
       box-sizing: border-box;
       margin: 0;
@@ -18,14 +160,17 @@
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
     }
+
     html, body {
       width: 100%;
       height: 100%;
-      background: #080a0f;
-      color: #f3f5f9;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Helvetica, Arial, sans-serif;
       overflow: hidden;
     }
+
+    /* ================= Monitor Viewer ================= */
     #viewer {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
@@ -56,40 +201,40 @@
       touch-action: none;
     }
 
-    /* Floating glass toolbar */
+    /* ================= Floating Toolbar ================= */
     #toolbar {
       position: fixed;
       top: 12px;
       left: 50%;
       -webkit-transform: translateX(-50%);
       transform: translateX(-50%);
-      background: rgba(16, 19, 27, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 20px;
-      padding: 6px 10px;
-      z-index: 100;
+      background: var(--toolbar-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 6px 9px;
+      z-index: 120;
       white-space: nowrap;
       max-width: 96%;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
     }
     .tb-sep {
       display: inline-block;
       width: 1px;
-      height: 18px;
-      background: rgba(255, 255, 255, 0.12);
+      height: 16px;
+      background: var(--border-strong);
       vertical-align: middle;
       margin: 0 5px;
     }
     .btn {
       display: inline-block;
       vertical-align: middle;
-      background: #1c2130;
-      color: #dbe2ee;
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 13px;
-      padding: 6px 11px;
+      background: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 6px 10px;
       margin: 0 2px;
       font-size: 12px;
       font-weight: 600;
@@ -109,33 +254,33 @@
     }
     .btn.icon-only svg { margin-right: 0; }
     .btn.active {
-      background: #0a84ff;
-      border-color: #2f98ff;
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
     }
     .btn.warn {
-      background: #ff9f0a;
-      border-color: #ffb340;
-      color: #111318;
+      background: var(--warn);
+      border-color: var(--warn);
+      color: #111214;
       font-weight: 700;
     }
     #fps-badge {
       display: inline-block;
       vertical-align: middle;
-      background: rgba(48, 209, 88, 0.14);
-      border: 1px solid rgba(48, 209, 88, 0.42);
-      color: #34d399;
-      border-radius: 11px;
-      padding: 4px 9px;
+      background: var(--ok-soft);
+      border: 1px solid var(--ok);
+      color: var(--ok);
+      border-radius: 10px;
+      padding: 4px 8px;
       margin: 0 4px 0 2px;
       font-size: 11px;
       font-weight: 700;
-      letter-spacing: 0.3px;
+      letter-spacing: 0.2px;
     }
     #fps-badge.offline {
-      background: rgba(255, 69, 58, 0.16);
-      border-color: rgba(255, 69, 58, 0.5);
-      color: #ff6961;
+      background: rgba(239, 68, 68, 0.16);
+      border-color: var(--danger);
+      color: var(--danger);
     }
     #show-btn {
       display: none;
@@ -145,13 +290,13 @@
       width: 40px;
       height: 40px;
       border-radius: 20px;
-      background: rgba(18, 22, 32, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #e5eaf4;
+      background: var(--toolbar-bg);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
       text-align: center;
       padding-top: 10px;
-      z-index: 101;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      z-index: 121;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
     }
     #show-btn svg {
       width: 18px;
@@ -169,8 +314,8 @@
       margin-left: -12px;
       margin-top: -12px;
       border-radius: 12px;
-      border: 2px solid #0a84ff;
-      background: rgba(10, 132, 255, 0.25);
+      border: 2px solid var(--accent);
+      background: var(--accent-soft);
       pointer-events: none;
       z-index: 50;
       display: none;
@@ -184,95 +329,420 @@
       transform: translateX(-50%);
       width: 90%;
       max-width: 540px;
-      background: rgba(18, 21, 30, 0.96);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
       border-radius: 16px;
       padding: 10px;
-      z-index: 110;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+      z-index: 130;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
     }
     #kbd-input {
-      width: 60%;
+      width: 58%;
       padding: 9px 12px;
       font-size: 15px;
       border-radius: 10px;
-      border: 1px solid #394257;
-      background: #0e1118;
-      color: #fff;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
       -webkit-user-select: text;
       user-select: text;
     }
 
-    /* Stream Deck Pro Console Surface */
+    /* ================= 2-Page Swipeable Stream Desk Console ================= */
     #deck-view {
       display: none;
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
       z-index: 90;
-      background: #090b11;
-      padding: 68px 24px 24px 24px;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
+      background: var(--bg);
+      overflow: hidden;
     }
-    .deck-shell {
-      width: 100%;
-      max-width: 920px;
-      margin: 0 auto;
-    }
-    .deck-header {
+    #deck-topbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 58px;
+      padding: 10px 22px 0 22px;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
       align-items: center;
       -webkit-justify-content: space-between;
       justify-content: space-between;
-      padding: 6px 8px 18px 8px;
+      z-index: 95;
     }
-    .deck-brand {
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: -0.3px;
-      color: #f3f5f9;
-    }
-    .deck-brand span {
-      color: #64748b;
-      font-weight: 500;
-      font-size: 13px;
-      margin-left: 10px;
-    }
-    .deck-clock {
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      color: #e2e8f0;
-      font-variant-numeric: tabular-nums;
-    }
-    .deck-frame {
-      background: #10131c;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 28px;
-      padding: 18px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 24px 50px rgba(0, 0, 0, 0.6);
-    }
-    .deck-row {
+    .deck-top-left {
       display: -webkit-flex;
       display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+    }
+    .deck-brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 5px;
+      background: var(--accent);
+      margin-right: 10px;
+    }
+    .deck-brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      color: var(--ink);
+    }
+    .deck-host-tag {
+      font-size: 12px;
+      color: var(--ink-2);
+      margin-left: 10px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .deck-top-right {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+    }
+    .seg-switcher {
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 3px;
+      margin-right: 10px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .mon-return-btn {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: 11px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #deck-viewport {
+      position: absolute;
+      top: 58px;
+      left: 0;
+      right: 0;
+      bottom: 44px;
+      overflow: hidden;
+    }
+    #deck-track {
+      width: 200%;
+      height: 100%;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0);
+      -webkit-transition: -webkit-transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #deck-track.dragging {
+      -webkit-transition: none;
+      transition: none;
+    }
+    .deck-page {
+      width: 50%;
+      height: 100%;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 10px 22px 16px 22px;
+    }
+    .page-inner {
+      width: 100%;
+      max-width: 980px;
+      height: 100%;
+      margin: 0 auto;
+    }
+
+    /* ================= PAGE 1: DASHBOARD ================= */
+    .dash-grid {
+      display: -webkit-flex;
+      display: flex;
+      height: 100%;
+      min-height: 510px;
+    }
+    .dash-col-left {
+      -webkit-flex: 1.05;
+      flex: 1.05;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      margin-right: 16px;
+    }
+    .dash-col-right {
+      -webkit-flex: 1;
+      flex: 1;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+    }
+    .studio-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    .studio-card:last-child { margin-bottom: 0; }
+    .card-head {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
       -webkit-justify-content: space-between;
       justify-content: space-between;
       margin-bottom: 14px;
     }
-    .deck-row:last-child { margin-bottom: 0; }
-    .deck-key {
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+    .card-meta {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-3);
+    }
+
+    /* Hero Clock Card */
+    .clock-card {
+      padding: 24px 24px 20px 24px;
+    }
+    .clock-time-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: baseline;
+      align-items: baseline;
+    }
+    .clock-hm {
+      font-size: 66px;
+      font-weight: 700;
+      letter-spacing: -2.5px;
+      line-height: 1;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .clock-sec {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-left: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .clock-date {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--ink-2);
+      margin-top: 10px;
+    }
+    .clock-pills {
+      margin-top: 14px;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+    }
+    .meta-pill {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-2);
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 5px 10px;
+      margin: 0 8px 6px 0;
+    }
+    .meta-pill strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    /* Telemetry Gauges */
+    .tele-card {
       -webkit-flex: 1;
       flex: 1;
-      margin: 0 7px;
-      height: 118px;
-      border-radius: 20px;
-      background: -webkit-linear-gradient(top, #1c2130 0%, #141824 100%);
-      background: linear-gradient(180deg, #1c2130 0%, #141824 100%);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 14px rgba(0, 0, 0, 0.45);
-      color: #e8edf5;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+    .metric-block {
+      margin-bottom: 14px;
+    }
+    .metric-block:last-child { margin-bottom: 0; }
+    .metric-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: baseline;
+      align-items: baseline;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-bottom: 7px;
+    }
+    .metric-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .metric-detail {
+      font-size: 12px;
+      color: var(--ink-2);
+      margin-left: 6px;
+      font-weight: 500;
+    }
+    .metric-val {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 5px;
+      background: var(--well);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 4px;
+      background: var(--accent);
+      -webkit-transition: width 0.35s ease;
+      transition: width 0.35s ease;
+    }
+    .bar-fill.ok { background: var(--ok); }
+    .bar-fill.warn { background: var(--warn); }
+    .bar-fill.danger { background: var(--danger); }
+
+    /* Now Playing Media Card */
+    .media-card {
+      -webkit-flex: 1;
+      flex: 1;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+    .media-source-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+    }
+    .eq-bars {
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: flex-end;
+      align-items: flex-end;
+      height: 14px;
+      margin-right: 9px;
+    }
+    .eq-bar {
+      width: 3px;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--ink-3);
+      margin-right: 2px;
+    }
+    .eq-bars.playing .eq-bar {
+      background: var(--accent);
+    }
+    .eq-bars.playing .eq-bar:nth-child(1) {
+      -webkit-animation: eqPulse 0.75s ease-in-out infinite;
+      animation: eqPulse 0.75s ease-in-out infinite;
+    }
+    .eq-bars.playing .eq-bar:nth-child(2) {
+      -webkit-animation: eqPulse 0.6s ease-in-out 0.18s infinite;
+      animation: eqPulse 0.6s ease-in-out 0.18s infinite;
+    }
+    .eq-bars.playing .eq-bar:nth-child(3) {
+      -webkit-animation: eqPulse 0.85s ease-in-out 0.32s infinite;
+      animation: eqPulse 0.85s ease-in-out 0.32s infinite;
+    }
+    @-webkit-keyframes eqPulse {
+      0%, 100% { height: 4px; }
+      50% { height: 14px; }
+    }
+    @keyframes eqPulse {
+      0%, 100% { height: 4px; }
+      50% { height: 14px; }
+    }
+    .media-app-pill {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-2);
+      background: var(--well);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 99px;
+    }
+    .media-info-box {
+      padding: 18px 0 22px 0;
+    }
+    .media-title {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      line-height: 1.24;
+      color: var(--ink);
+      max-height: 66px;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    .media-artist {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ink-2);
+      margin-top: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .media-controls {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+    .m-btn {
+      -webkit-flex: 1;
+      flex: 1;
+      height: 68px;
+      border-radius: 18px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
       display: -webkit-flex;
       display: flex;
       -webkit-flex-direction: column;
@@ -281,6 +751,130 @@
       align-items: center;
       -webkit-justify-content: center;
       justify-content: center;
+      margin: 0 6px;
+      cursor: pointer;
+      -webkit-transition: -webkit-transform 0.08s ease;
+      transition: transform 0.08s ease;
+    }
+    .m-btn:first-child { margin-left: 0; }
+    .m-btn:last-child { margin-right: 0; }
+    .m-btn.primary {
+      -webkit-flex: 1.25;
+      flex: 1.25;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .m-btn:active, .m-btn.pressed {
+      -webkit-transform: scale(0.95);
+      transform: scale(0.95);
+    }
+    .m-btn svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .m-btn span {
+      font-size: 11px;
+      font-weight: 600;
+      margin-top: 5px;
+      opacity: 0.92;
+    }
+
+    /* Quick Volume Strip */
+    .vol-card {
+      padding: 14px 18px;
+    }
+    .vol-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+    }
+    .vol-btn {
+      -webkit-flex: 1;
+      flex: 1;
+      height: 46px;
+      margin: 0 5px;
+      border-radius: 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .vol-btn:first-child { margin-left: 0; }
+    .vol-btn:last-child { margin-right: 0; }
+    .vol-btn:active, .vol-btn.pressed {
+      -webkit-transform: scale(0.96);
+      transform: scale(0.96);
+      border-color: var(--accent);
+    }
+    .vol-btn svg {
+      width: 17px;
+      height: 17px;
+      margin-right: 6px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* ================= PAGE 2: STREAM DECK 4x4 GRID ================= */
+    .deck-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 16px;
+      height: 100%;
+      min-height: 500px;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+    .deck-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex: 1;
+      flex: 1;
+      margin-bottom: 12px;
+    }
+    .deck-row:last-child { margin-bottom: 0; }
+    .deck-key {
+      -webkit-flex: 1;
+      flex: 1;
+      margin: 0 6px;
+      min-height: 108px;
+      border-radius: 18px;
+      background: -webkit-linear-gradient(top, var(--key-top) 0%, var(--key-bot) 100%);
+      background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bot) 100%);
+      border: 1px solid var(--border);
+      box-shadow: var(--key-shadow);
+      color: var(--ink);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      padding: 8px 6px;
       cursor: pointer;
       -webkit-transition: -webkit-transform 0.08s ease, border-color 0.12s ease;
       transition: transform 0.08s ease, border-color 0.12s ease;
@@ -290,67 +884,112 @@
     .deck-key:active, .deck-key.pressed {
       -webkit-transform: scale(0.95);
       transform: scale(0.95);
-      background: #1b2438;
-      border-color: rgba(10, 132, 255, 0.75);
-      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.55);
+      border-color: var(--accent);
     }
     .key-icon-wrap {
-      width: 46px;
-      height: 46px;
-      border-radius: 14px;
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
       align-items: center;
       -webkit-justify-content: center;
       justify-content: center;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .key-icon-wrap svg {
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
       fill: none;
+      stroke: currentColor;
       stroke-width: 2;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
-    .accent-audio {
-      background: rgba(16, 185, 129, 0.14);
-      border: 1px solid rgba(16, 185, 129, 0.30);
-      color: #34d399;
-    }
-    .accent-media {
-      background: rgba(10, 132, 255, 0.14);
-      border: 1px solid rgba(10, 132, 255, 0.32);
-      color: #60a5fa;
-    }
-    .accent-sys {
-      background: rgba(139, 92, 246, 0.15);
-      border: 1px solid rgba(139, 92, 246, 0.32);
-      color: #a78bfa;
-    }
-    .accent-edit {
-      background: rgba(245, 158, 11, 0.14);
-      border: 1px solid rgba(245, 158, 11, 0.32);
-      color: #fbbf24;
-    }
-    .key-icon-wrap svg { stroke: currentColor; }
+    .accent-audio { background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.34); color: #10b981; }
+    .accent-media { background: rgba(14, 165, 233, 0.15); border: 1px solid rgba(14, 165, 233, 0.34); color: #0ea5e9; }
+    .accent-sys   { background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.34); color: #8b5cf6; }
+    .accent-edit  { background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.34); color: #f59e0b; }
+    .accent-rose  { background: rgba(244, 63, 94, 0.15);  border: 1px solid rgba(244, 63, 94, 0.34);  color: #f43f5e; }
+    .accent-neutral { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent); }
+
     .key-label {
       font-size: 13px;
       font-weight: 600;
-      letter-spacing: 0.1px;
-      color: #dce3ef;
+      color: var(--ink);
+      text-align: center;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .key-sub {
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 500;
-      color: #6b768c;
+      color: var(--ink-3);
       margin-top: 2px;
-      letter-spacing: 0.4px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ================= Bottom Pager Dock ================= */
+    #deck-pager {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 44px;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      padding: 0 20px;
+      z-index: 95;
+    }
+    .pager-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 4px;
+      background: var(--border-strong);
+      margin: 0 5px;
+      cursor: pointer;
+      -webkit-transition: width 0.2s ease, background 0.2s ease;
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+    .pager-dot.active {
+      width: 24px;
+      background: var(--accent);
+    }
+    .pager-hint {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      margin-left: 14px;
+      cursor: pointer;
+    }
+
+    /* Responsive stack for Portrait iPad or Phone */
+    @media (max-width: 740px) {
+      .dash-grid {
+        -webkit-flex-direction: column;
+        flex-direction: column;
+        height: auto;
+      }
+      .dash-col-left {
+        margin-right: 0;
+        margin-bottom: 14px;
+      }
+      .clock-hm { font-size: 52px; }
+      .deck-host-tag { display: none; }
+      .deck-key { min-height: 92px; }
     }
   </style>
 </head>
-<body>
+<body data-theme="obsidian">
+  <!-- Floating Monitor Toolbar -->
   <div id="toolbar">
     <span id="fps-badge">Kết nối...</span>
     <button class="btn active" id="tab-mon" onclick="switchTab('mon')">
@@ -394,155 +1033,144 @@
     <button class="btn" onclick="toggleKbd()">Đóng</button>
   </div>
 
-  <!-- Redesigned Elgato-style Stream Deck Console -->
+  <!-- 2-Page Swipeable Stream Desk Console -->
   <div id="deck-view">
-    <div class="deck-shell">
-      <div class="deck-header">
-        <div class="deck-brand">StreamDesk Console<span>16 phím điều khiển nhanh</span></div>
-        <div class="deck-clock" id="deck-clock">--:--</div>
+    <div id="deck-topbar">
+      <div class="deck-top-left">
+        <span class="deck-brand-dot"></span>
+        <span class="deck-brand-title">StreamDesk</span>
+        <span class="deck-host-tag" id="dash-host">Windows PC</span>
       </div>
+      <div class="deck-top-right">
+        <div class="seg-switcher">
+          <button class="seg-btn active" id="seg-p0" onclick="goDeckPage(0)">Dashboard</button>
+          <button class="seg-btn" id="seg-p1" onclick="goDeckPage(1)">Điều khiển</button>
+        </div>
+        <button class="mon-return-btn" onclick="switchTab('mon')">Màn phụ</button>
+      </div>
+    </div>
 
-      <div class="deck-frame">
-        <!-- Row 1: Audio & Playback -->
-        <div class="deck-row">
-          <button class="deck-key" onclick="deckAction(this, 'vol_mute')">
-            <div class="key-icon-wrap accent-audio">
-              <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
-            </div>
-            <div class="key-label">Tắt tiếng</div>
-            <div class="key-sub">MUTE</div>
-          </button>
+    <div id="deck-viewport">
+      <div id="deck-track">
+        <!-- PAGE 1: DASHBOARD (Clock, Date, Laptop Specs, Now Playing) -->
+        <div class="deck-page" id="page-dash">
+          <div class="page-inner">
+            <div class="dash-grid">
+              <!-- Left: Clock + Telemetry -->
+              <div class="dash-col-left">
+                <div class="studio-card clock-card">
+                  <div class="clock-time-row">
+                    <div class="clock-hm" id="dash-hm">--:--</div>
+                    <div class="clock-sec" id="dash-sec">00</div>
+                  </div>
+                  <div class="clock-date" id="dash-date">Đang cập nhật ngày...</div>
+                  <div class="clock-pills">
+                    <span class="meta-pill">Hoạt động: <strong id="dash-uptime">--</strong></span>
+                    <span class="meta-pill">Màn phát: <strong id="dash-mon-info">Màn 3</strong></span>
+                  </div>
+                </div>
 
-          <button class="deck-key" onclick="deckAction(this, 'vol_down')">
-            <div class="key-icon-wrap accent-audio">
-              <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-            </div>
-            <div class="key-label">Giảm âm</div>
-            <div class="key-sub">VOL -</div>
-          </button>
+                <div class="studio-card tele-card">
+                  <div class="card-head">
+                    <span class="card-title">Thông số laptop</span>
+                    <span class="card-meta" id="dash-conn-state">Đang đồng bộ</span>
+                  </div>
 
-          <button class="deck-key" onclick="deckAction(this, 'vol_up')">
-            <div class="key-icon-wrap accent-audio">
-              <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-            </div>
-            <div class="key-label">Tăng âm</div>
-            <div class="key-sub">VOL +</div>
-          </button>
+                  <div>
+                    <div class="metric-block">
+                      <div class="metric-row">
+                        <div><span class="metric-name">Bộ xử lý CPU</span></div>
+                        <span class="metric-val" id="m-cpu-val">0%</span>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill" id="m-cpu-bar"></div></div>
+                    </div>
 
-          <button class="deck-key" onclick="deckAction(this, 'play_pause')">
-            <div class="key-icon-wrap accent-media">
-              <svg viewBox="0 0 24 24"><polygon points="5 4 14 12 5 20 5 4"/><line x1="18" y1="5" x2="18" y2="19"/></svg>
+                    <div class="metric-block">
+                      <div class="metric-row">
+                        <div><span class="metric-name">Bộ nhớ RAM</span><span class="metric-detail" id="m-ram-sub">0 / 0 GB</span></div>
+                        <span class="metric-val" id="m-ram-val">0%</span>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill" id="m-ram-bar"></div></div>
+                    </div>
+
+                    <div class="metric-block">
+                      <div class="metric-row">
+                        <div><span class="metric-name">Pin thiết bị</span><span class="metric-detail" id="m-bat-sub">Đang kiểm tra</span></div>
+                        <span class="metric-val" id="m-bat-val">--</span>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill ok" id="m-bat-bar"></div></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right: Now Playing + Quick Volume -->
+              <div class="dash-col-right">
+                <div class="studio-card media-card">
+                  <div class="card-head">
+                    <div class="media-source-row">
+                      <div class="eq-bars" id="media-eq">
+                        <span class="eq-bar"></span>
+                        <span class="eq-bar"></span>
+                        <span class="eq-bar"></span>
+                      </div>
+                      <span class="card-title" id="media-state-lbl">Đang phát</span>
+                    </div>
+                    <span class="media-app-pill" id="media-app">Chưa có nhạc</span>
+                  </div>
+
+                  <div class="media-info-box">
+                    <div class="media-title" id="media-title">Chưa có bản nhạc nào</div>
+                    <div class="media-artist" id="media-artist">Mở Spotify, YouTube hoặc trình phát trên laptop</div>
+                  </div>
+
+                  <div class="media-controls">
+                    <button class="m-btn" onclick="mediaTransport(this, 'prev_track')">
+                      <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                      <span>Bài trước</span>
+                    </button>
+                    <button class="m-btn primary" id="media-play-btn" onclick="mediaTransport(this, 'play_pause')">
+                      <svg id="media-play-svg" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                      <span id="media-play-lbl">Phát / Dừng</span>
+                    </button>
+                    <button class="m-btn" onclick="mediaTransport(this, 'next_track')">
+                      <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                      <span>Qua bài</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="studio-card vol-card">
+                  <div class="vol-row">
+                    <button class="vol-btn" onclick="quickAudio(this, 'vol_mute')">
+                      <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>Tắt tiếng
+                    </button>
+                    <button class="vol-btn" onclick="quickAudio(this, 'vol_down')">
+                      <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>Giảm âm
+                    </button>
+                    <button class="vol-btn" onclick="quickAudio(this, 'vol_up')">
+                      <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>Tăng âm
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="key-label">Phát / Dừng</div>
-            <div class="key-sub">PLAY / PAUSE</div>
-          </button>
+          </div>
         </div>
 
-        <!-- Row 2: Media & Capture -->
-        <div class="deck-row">
-          <button class="deck-key" onclick="deckAction(this, 'prev_track')">
-            <div class="key-icon-wrap accent-media">
-              <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-            </div>
-            <div class="key-label">Bài trước</div>
-            <div class="key-sub">PREVIOUS</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'next_track')">
-            <div class="key-icon-wrap accent-media">
-              <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-            </div>
-            <div class="key-label">Bài tiếp</div>
-            <div class="key-sub">NEXT</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'screenshot')">
-            <div class="key-icon-wrap accent-sys">
-              <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            </div>
-            <div class="key-label">Chụp màn</div>
-            <div class="key-sub">WIN+SHIFT+S</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'task_view')">
-            <div class="key-icon-wrap accent-sys">
-              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-            </div>
-            <div class="key-label">Đa nhiệm</div>
-            <div class="key-sub">WIN+TAB</div>
-          </button>
-        </div>
-
-        <!-- Row 3: Desktop & Windows -->
-        <div class="deck-row">
-          <button class="deck-key" onclick="deckAction(this, 'show_desktop')">
-            <div class="key-icon-wrap accent-sys">
-              <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            </div>
-            <div class="key-label">Desktop</div>
-            <div class="key-sub">WIN+D</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'alt_tab')">
-            <div class="key-icon-wrap accent-sys">
-              <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-            </div>
-            <div class="key-label">Đổi cửa sổ</div>
-            <div class="key-sub">ALT+TAB</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'desk_left')">
-            <div class="key-icon-wrap accent-sys">
-              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="13 9 9 12 13 15"/></svg>
-            </div>
-            <div class="key-label">Màn trái</div>
-            <div class="key-sub">SPACE LEFT</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'desk_right')">
-            <div class="key-icon-wrap accent-sys">
-              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="11 9 15 12 11 15"/></svg>
-            </div>
-            <div class="key-label">Màn phải</div>
-            <div class="key-sub">SPACE RIGHT</div>
-          </button>
-        </div>
-
-        <!-- Row 4: Productivity & Switch -->
-        <div class="deck-row">
-          <button class="deck-key" onclick="deckAction(this, 'copy')">
-            <div class="key-icon-wrap accent-edit">
-              <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            </div>
-            <div class="key-label">Sao chép</div>
-            <div class="key-sub">CTRL+C</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'paste')">
-            <div class="key-icon-wrap accent-edit">
-              <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-            </div>
-            <div class="key-label">Dán</div>
-            <div class="key-sub">CTRL+V</div>
-          </button>
-
-          <button class="deck-key" onclick="deckAction(this, 'undo')">
-            <div class="key-icon-wrap accent-edit">
-              <svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
-            </div>
-            <div class="key-label">Hoàn tác</div>
-            <div class="key-sub">CTRL+Z</div>
-          </button>
-
-          <button class="deck-key" onclick="switchTab('mon')">
-            <div class="key-icon-wrap accent-media">
-              <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            </div>
-            <div class="key-label">Về màn phụ</div>
-            <div class="key-sub">MONITOR</div>
-          </button>
+        <!-- PAGE 2: CUSTOMIZABLE 16-KEY STREAM DECK -->
+        <div class="deck-page" id="page-keys">
+          <div class="page-inner">
+            <div class="deck-frame" id="deck-grid"></div>
+          </div>
         </div>
       </div>
+    </div>
+
+    <div id="deck-pager">
+      <span class="pager-dot active" id="dot-0" onclick="goDeckPage(0)"></span>
+      <span class="pager-dot" id="dot-1" onclick="goDeckPage(1)"></span>
+      <span class="pager-hint" id="pager-hint" onclick="toggleDeckPage()">Lướt sang phải để mở bàn phím điều khiển ›</span>
     </div>
   </div>
 
@@ -551,6 +1179,7 @@
     var ws = null;
     var wsConnected = false;
     var isDeckTab = false;
+    var deckPage = 0;
     var rightClickNext = false;
     var dragMode = false;
     var lastTapTime = 0;
@@ -567,6 +1196,53 @@
     var renderedFrames = 0;
     var lastFpsCheck = new Date().getTime();
 
+    // Unified 2px-stroke SVG icon set (iOS 12 Safari safe)
+    var ICONS = {
+      mute: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+      vol_down: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
+      vol_up: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+      play: '<polygon points="5 4 14 12 5 20 5 4"/><line x1="18" y1="5" x2="18" y2="19"/>',
+      prev: '<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>',
+      next: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+      camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+      monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+      switch: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+      arrow_left: '<rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="13 9 9 12 13 15"/>',
+      arrow_right: '<rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="11 9 15 12 11 15"/>',
+      copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+      paste: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+      undo: '<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>',
+      redo: '<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
+      save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+      browser: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+      folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+      terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+      lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+      star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'
+    };
+
+    var DEFAULT_BUTTONS = [
+      { label: 'Tắt tiếng', sub: 'Mute', icon: 'mute', accent: 'audio', action: 'vol_mute' },
+      { label: 'Giảm âm', sub: 'Vol -', icon: 'vol_down', accent: 'audio', action: 'vol_down' },
+      { label: 'Tăng âm', sub: 'Vol +', icon: 'vol_up', accent: 'audio', action: 'vol_up' },
+      { label: 'Phát / Dừng', sub: 'Media', icon: 'play', accent: 'media', action: 'play_pause' },
+      { label: 'Bài trước', sub: 'Prev', icon: 'prev', accent: 'media', action: 'prev_track' },
+      { label: 'Bài tiếp', sub: 'Next', icon: 'next', accent: 'media', action: 'next_track' },
+      { label: 'Chụp màn', sub: 'Win+Shift+S', icon: 'camera', accent: 'sys', action: 'screenshot' },
+      { label: 'Đa nhiệm', sub: 'Win+Tab', icon: 'grid', accent: 'sys', action: 'task_view' },
+      { label: 'Desktop', sub: 'Win+D', icon: 'monitor', accent: 'sys', action: 'show_desktop' },
+      { label: 'Đổi cửa sổ', sub: 'Alt+Tab', icon: 'switch', accent: 'sys', action: 'alt_tab' },
+      { label: 'Màn trái', sub: 'Space ←', icon: 'arrow_left', accent: 'sys', action: 'desk_left' },
+      { label: 'Màn phải', sub: 'Space →', icon: 'arrow_right', accent: 'sys', action: 'desk_right' },
+      { label: 'Sao chép', sub: 'Ctrl+C', icon: 'copy', accent: 'edit', action: 'copy' },
+      { label: 'Dán', sub: 'Ctrl+V', icon: 'paste', accent: 'edit', action: 'paste' },
+      { label: 'Hoàn tác', sub: 'Ctrl+Z', icon: 'undo', accent: 'edit', action: 'undo' },
+      { label: 'Về màn phụ', sub: 'Monitor', icon: 'monitor', accent: 'media', action: 'switch_monitor_tab' }
+    ];
+
+    var currentButtons = DEFAULT_BUTTONS;
+
     (function () {
       var m = /[?&]pin=([^&]+)/.exec(window.location.search);
       if (m) {
@@ -575,18 +1251,274 @@
       } else {
         try { urlPin = localStorage.getItem('streamdesk_pin') || ''; } catch (e) {}
       }
+      try {
+        var savedTheme = localStorage.getItem('streamdesk_theme');
+        if (savedTheme) document.body.setAttribute('data-theme', savedTheme);
+      } catch (e) {}
     })();
 
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function applyUiConfig(cfg) {
+      if (!cfg) return;
+      if (cfg.theme) {
+        document.body.setAttribute('data-theme', cfg.theme);
+        try { localStorage.setItem('streamdesk_theme', cfg.theme); } catch (e) {}
+      }
+      if (cfg.buttons && cfg.buttons.length) {
+        currentButtons = cfg.buttons;
+      }
+      renderDeckGrid();
+    }
+
+    function renderDeckGrid() {
+      var grid = document.getElementById('deck-grid');
+      if (!grid) return;
+      var html = '';
+      for (var r = 0; r < 4; r++) {
+        html += '<div class="deck-row">';
+        for (var c = 0; c < 4; c++) {
+          var idx = r * 4 + c;
+          var btn = currentButtons[idx] || DEFAULT_BUTTONS[idx];
+          var svgInner = ICONS[btn.icon] || ICONS.star;
+          var acc = 'accent-' + (btn.accent || 'sys');
+          html += '<button class="deck-key" onclick="triggerDeckIndex(this,' + idx + ')">';
+          html += '<div class="key-icon-wrap ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
+          html += '<div class="key-label">' + escapeHtml(btn.label) + '</div>';
+          if (btn.sub) {
+            html += '<div class="key-sub">' + escapeHtml(btn.sub) + '</div>';
+          }
+          html += '</button>';
+        }
+        html += '</div>';
+      }
+      grid.innerHTML = html;
+    }
+    renderDeckGrid();
+
+    function triggerDeckIndex(btnEl, idx) {
+      var btn = currentButtons[idx];
+      if (!btn) return;
+      if (btn.action === 'switch_monitor_tab') {
+        switchTab('mon');
+        return;
+      }
+      deckAction(btnEl, btn.action);
+    }
+
+    // ================= Clock & Vietnamese Date =================
+    var VN_DAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
     function updateClock() {
       var d = new Date();
       var hh = d.getHours();
       var mm = d.getMinutes();
-      var el = document.getElementById('deck-clock');
-      if (el) el.innerHTML = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+      var ss = d.getSeconds();
+      var hmEl = document.getElementById('dash-hm');
+      var secEl = document.getElementById('dash-sec');
+      var dateEl = document.getElementById('dash-date');
+      if (hmEl) hmEl.innerHTML = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+      if (secEl) secEl.innerHTML = (ss < 10 ? '0' : '') + ss;
+      if (dateEl) {
+        dateEl.innerHTML = VN_DAYS[d.getDay()] + ', ' + d.getDate() + ' tháng ' + (d.getMonth() + 1) + ', ' + d.getFullYear();
+      }
     }
     updateClock();
-    setInterval(updateClock, 15000);
+    setInterval(updateClock, 1000);
 
+    // ================= Telemetry & Now Playing Rendering =================
+    function setBar(id, pct, isBattery) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var clamped = Math.max(0, Math.min(100, pct || 0));
+      el.style.width = clamped + '%';
+      if (isBattery) {
+        el.className = 'bar-fill ' + (clamped <= 20 ? 'danger' : (clamped <= 40 ? 'warn' : 'ok'));
+      } else {
+        el.className = 'bar-fill' + (clamped >= 88 ? ' danger' : (clamped >= 70 ? ' warn' : ''));
+      }
+    }
+
+    function renderTelemetry(t) {
+      if (!t) return;
+      var hostEl = document.getElementById('dash-host');
+      if (hostEl && t.hostname) hostEl.innerHTML = escapeHtml(t.hostname);
+
+      var cpuVal = document.getElementById('m-cpu-val');
+      if (cpuVal) cpuVal.innerHTML = (t.cpu_percent || 0) + '%';
+      setBar('m-cpu-bar', t.cpu_percent || 0, false);
+
+      var ramVal = document.getElementById('m-ram-val');
+      var ramSub = document.getElementById('m-ram-sub');
+      if (ramVal) ramVal.innerHTML = (t.ram_percent || 0) + '%';
+      if (ramSub) ramSub.innerHTML = (t.ram_used_gb || 0).toFixed(1) + ' / ' + (t.ram_total_gb || 0).toFixed(1) + ' GB';
+      setBar('m-ram-bar', t.ram_percent || 0, false);
+
+      var batVal = document.getElementById('m-bat-val');
+      var batSub = document.getElementById('m-bat-sub');
+      if (t.battery_percent !== null && t.battery_percent !== undefined) {
+        if (batVal) batVal.innerHTML = t.battery_percent + '%';
+        if (batSub) {
+          batSub.innerHTML = t.battery_charging ? 'Đang sạc pin' : (t.ac_plugged ? 'Đã cắm nguồn AC' : 'Đang dùng pin');
+        }
+        setBar('m-bat-bar', t.battery_percent, true);
+      } else {
+        if (batVal) batVal.innerHTML = 'AC';
+        if (batSub) batSub.innerHTML = 'Nguồn điện trực tiếp';
+        setBar('m-bat-bar', 100, true);
+      }
+
+      var upEl = document.getElementById('dash-uptime');
+      if (upEl) {
+        var mins = t.uptime_mins || 0;
+        var h = Math.floor(mins / 60);
+        var m = mins % 60;
+        upEl.innerHTML = h > 0 ? (h + 'g ' + m + 'p') : (m + ' phút');
+      }
+
+      var connEl = document.getElementById('dash-conn-state');
+      if (connEl) connEl.innerHTML = wsConnected ? 'Trực tuyến' : 'Đang nối lại';
+
+      // Media Now Playing
+      var media = t.media || {};
+      var status = media.status || 'none';
+      var isPlaying = (status === 'playing');
+      var eq = document.getElementById('media-eq');
+      if (eq) eq.className = isPlaying ? 'eq-bars playing' : 'eq-bars';
+
+      var stLbl = document.getElementById('media-state-lbl');
+      if (stLbl) {
+        stLbl.innerHTML = isPlaying ? 'Đang phát' : (status === 'paused' ? 'Đang tạm dừng' : 'Trình phát nhạc');
+      }
+      var appEl = document.getElementById('media-app');
+      if (appEl) appEl.innerHTML = escapeHtml(media.app || (media.title ? 'Windows Media' : 'Chưa có nhạc'));
+
+      var titleEl = document.getElementById('media-title');
+      var artistEl = document.getElementById('media-artist');
+      if (media.title) {
+        if (titleEl) titleEl.innerHTML = escapeHtml(media.title);
+        if (artistEl) artistEl.innerHTML = escapeHtml(media.artist || media.app || 'Đang phát trên laptop');
+      } else {
+        if (titleEl) titleEl.innerHTML = 'Chưa có bản nhạc nào';
+        if (artistEl) artistEl.innerHTML = 'Mở Spotify, YouTube hoặc trình phát trên laptop';
+      }
+
+      var playSvg = document.getElementById('media-play-svg');
+      var playLbl = document.getElementById('media-play-lbl');
+      if (playSvg) {
+        playSvg.innerHTML = isPlaying
+          ? '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
+          : '<polygon points="6 4 20 12 6 20 6 4"/>';
+      }
+      if (playLbl) playLbl.innerHTML = isPlaying ? 'Dừng lại' : 'Phát nhạc';
+    }
+
+    function mediaTransport(el, act) {
+      if (el) {
+        var orig = el.className;
+        el.className = orig + ' pressed';
+        setTimeout(function () { el.className = orig; }, 140);
+      }
+      if (!sendWsJson({ cmd: 'deck', action: act })) {
+        xhrPost('/api/deck', { action: act });
+      }
+    }
+
+    function quickAudio(el, act) {
+      mediaTransport(el, act);
+    }
+
+    // ================= 2-Page Swipe Controller (iOS 12 Safari Smooth) =================
+    var deckTrack = document.getElementById('deck-track');
+    var deckViewport = document.getElementById('deck-viewport');
+    var swipeStartX = 0;
+    var swipeStartY = 0;
+    var swipeStartTime = 0;
+    var swipeDx = 0;
+    var swipeMode = 0; // 0=undecided, 1=horizontal, 2=vertical
+
+    function applyDeckOffset(extraPx) {
+      var vw = deckViewport.clientWidth || window.innerWidth || 1024;
+      var base = -deckPage * vw;
+      var x = base + extraPx;
+      // Gentle rubber-band resistance past edges
+      if (x > 0) x = x * 0.25;
+      if (x < -vw) x = -vw + (x + vw) * 0.25;
+      deckTrack.style.webkitTransform = 'translate3d(' + Math.round(x) + 'px, 0, 0)';
+      deckTrack.style.transform = 'translate3d(' + Math.round(x) + 'px, 0, 0)';
+    }
+
+    function goDeckPage(idx) {
+      deckPage = idx ? 1 : 0;
+      deckTrack.className = '';
+      applyDeckOffset(0);
+      document.getElementById('seg-p0').className = deckPage === 0 ? 'seg-btn active' : 'seg-btn';
+      document.getElementById('seg-p1').className = deckPage === 1 ? 'seg-btn active' : 'seg-btn';
+      document.getElementById('dot-0').className = deckPage === 0 ? 'pager-dot active' : 'pager-dot';
+      document.getElementById('dot-1').className = deckPage === 1 ? 'pager-dot active' : 'pager-dot';
+      document.getElementById('pager-hint').innerHTML = deckPage === 0
+        ? 'Lướt sang phải để mở bàn phím điều khiển ›'
+        : '‹ Lướt sang trái để quay lại Dashboard';
+    }
+
+    function toggleDeckPage() {
+      goDeckPage(deckPage === 0 ? 1 : 0);
+    }
+
+    deckViewport.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      var t = e.touches[0];
+      swipeStartX = t.clientX;
+      swipeStartY = t.clientY;
+      swipeStartTime = new Date().getTime();
+      swipeDx = 0;
+      swipeMode = 0;
+    }, false);
+
+    deckViewport.addEventListener('touchmove', function (e) {
+      if (e.touches.length !== 1) return;
+      var t = e.touches[0];
+      var dx = t.clientX - swipeStartX;
+      var dy = t.clientY - swipeStartY;
+      if (swipeMode === 0) {
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          swipeMode = 1;
+          deckTrack.className = 'dragging';
+        } else if (Math.abs(dy) > 14) {
+          swipeMode = 2;
+        }
+      }
+      if (swipeMode === 1) {
+        e.preventDefault();
+        swipeDx = dx;
+        applyDeckOffset(dx);
+      }
+    }, false);
+
+    deckViewport.addEventListener('touchend', function () {
+      if (swipeMode !== 1) return;
+      var vw = deckViewport.clientWidth || window.innerWidth || 1024;
+      var dt = new Date().getTime() - swipeStartTime;
+      var fastSwipe = dt < 280 && Math.abs(swipeDx) > 42;
+      var farSwipe = Math.abs(swipeDx) > vw * 0.18;
+
+      if ((fastSwipe || farSwipe) && swipeDx < 0 && deckPage === 0) {
+        goDeckPage(1);
+      } else if ((fastSwipe || farSwipe) && swipeDx > 0 && deckPage === 1) {
+        goDeckPage(0);
+      } else {
+        goDeckPage(deckPage);
+      }
+      swipeMode = 0;
+      swipeDx = 0;
+    }, false);
+
+    // ================= Networking & Video Stream =================
     function withPin(url) {
       if (!urlPin) return url;
       return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'pin=' + encodeURIComponent(urlPin);
@@ -624,6 +1556,7 @@
         canvas.style.width = vw + 'px';
         canvas.style.height = Math.round(vw / ratio) + 'px';
       }
+      if (isDeckTab) applyDeckOffset(0);
     }
     window.addEventListener('resize', fitCanvasToViewport, false);
 
@@ -633,15 +1566,20 @@
       var html = '';
       for (var i = 0; i < data.count; i++) {
         var cls = (i === data.monitor) ? 'btn active' : 'btn';
-        var label = 'Màn ' + (i + 1);
-        html += '<button class="' + cls + '" onclick="setMonitor(' + i + ')">' + label + '</button>';
+        html += '<button class="' + cls + '" onclick="setMonitor(' + i + ')">Màn ' + (i + 1) + '</button>';
       }
       container.innerHTML = html;
 
-      var q = data.quality || 'smart';
+      var q = data.quality || 'hd';
       document.getElementById('q-smart').className = 'btn' + (q === 'smart' ? ' active' : '');
       document.getElementById('q-fast').className = 'btn' + (q === 'fast' ? ' active' : '');
       document.getElementById('q-hd').className = 'btn' + (q === 'hd' ? ' active' : '');
+
+      var monInfo = document.getElementById('dash-mon-info');
+      if (monInfo) {
+        var qLabel = q === 'hd' ? '4:4:4' : (q === 'fast' ? 'Nhẹ' : 'Cân bằng');
+        monInfo.innerHTML = 'Màn ' + ((data.monitor || 0) + 1) + ' • ' + qLabel;
+      }
     }
 
     function decodeTilePacket(buffer) {
@@ -740,6 +1678,8 @@
       ws.onopen = function () {
         wsConnected = true;
         updateBadge('Rust 60 FPS', false);
+        var connEl = document.getElementById('dash-conn-state');
+        if (connEl) connEl.innerHTML = 'Trực tuyến';
         if (isDeckTab) ws.send('p');
       };
 
@@ -749,6 +1689,10 @@
             var msg = JSON.parse(ev.data);
             if (msg.type === 'status') {
               renderMonitorButtons(msg.data);
+            } else if (msg.type === 'ui_config') {
+              applyUiConfig(msg.data);
+            } else if (msg.type === 'telemetry') {
+              renderTelemetry(msg.data);
             }
           } catch (e) {}
           return;
@@ -759,6 +1703,8 @@
       ws.onclose = function () {
         wsConnected = false;
         updateBadge('Đang nối lại...', true);
+        var connEl = document.getElementById('dash-conn-state');
+        if (connEl) connEl.innerHTML = 'Đang nối lại...';
         setTimeout(connectWebSocket, 1200);
       };
 
@@ -767,6 +1713,7 @@
       };
     }
 
+    // ================= Touch Mouse Layer (Monitor Mode) =================
     function mapToNormalized(clientX, clientY) {
       var rect = canvas.getBoundingClientRect();
       var nx = (clientX - rect.left) / (rect.width || 1);
@@ -931,7 +1878,13 @@
       document.getElementById('tab-mon').className = isDeckTab ? 'btn' : 'btn active';
       document.getElementById('tab-deck').className = isDeckTab ? 'btn active' : 'btn';
       document.getElementById('deck-view').style.display = isDeckTab ? 'block' : 'none';
+      document.getElementById('toolbar').style.display = isDeckTab ? 'none' : 'block';
+      document.getElementById('show-btn').style.display = 'none';
       document.getElementById('touch-layer').style.display = isDeckTab ? 'none' : 'block';
+      if (isDeckTab) {
+        goDeckPage(0); // Always open on Page 1: Dashboard first!
+        sendWsJson({ cmd: 'status' });
+      }
       if (ws && ws.readyState === 1) {
         ws.send(isDeckTab ? 'p' : 'r');
       }

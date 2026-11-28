@@ -18,6 +18,53 @@ impl Default for NetMode {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeckButton {
+    pub label: String,
+    pub sub: String,
+    pub icon: String,
+    pub accent: String,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileUiConfig {
+    pub theme: String,
+    pub buttons: Vec<DeckButton>,
+}
+
+pub fn default_theme() -> String {
+    "obsidian".to_string()
+}
+
+pub fn default_true() -> bool {
+    true
+}
+
+pub fn default_deck_buttons() -> Vec<DeckButton> {
+    vec![
+        DeckButton { label: "Tắt tiếng".into(), sub: "Mute".into(), icon: "mute".into(), accent: "audio".into(), action: "vol_mute".into() },
+        DeckButton { label: "Giảm âm".into(), sub: "Vol -".into(), icon: "vol_down".into(), accent: "audio".into(), action: "vol_down".into() },
+        DeckButton { label: "Tăng âm".into(), sub: "Vol +".into(), icon: "vol_up".into(), accent: "audio".into(), action: "vol_up".into() },
+        DeckButton { label: "Phát / Dừng".into(), sub: "Media".into(), icon: "play".into(), accent: "media".into(), action: "play_pause".into() },
+
+        DeckButton { label: "Bài trước".into(), sub: "Prev".into(), icon: "prev".into(), accent: "media".into(), action: "prev_track".into() },
+        DeckButton { label: "Bài tiếp".into(), sub: "Next".into(), icon: "next".into(), accent: "media".into(), action: "next_track".into() },
+        DeckButton { label: "Chụp màn".into(), sub: "Win+Shift+S".into(), icon: "camera".into(), accent: "sys".into(), action: "screenshot".into() },
+        DeckButton { label: "Đa nhiệm".into(), sub: "Win+Tab".into(), icon: "grid".into(), accent: "sys".into(), action: "task_view".into() },
+
+        DeckButton { label: "Desktop".into(), sub: "Win+D".into(), icon: "monitor".into(), accent: "sys".into(), action: "show_desktop".into() },
+        DeckButton { label: "Đổi cửa sổ".into(), sub: "Alt+Tab".into(), icon: "switch".into(), accent: "sys".into(), action: "alt_tab".into() },
+        DeckButton { label: "Màn trái".into(), sub: "Space ←".into(), icon: "arrow_left".into(), accent: "sys".into(), action: "desk_left".into() },
+        DeckButton { label: "Màn phải".into(), sub: "Space →".into(), icon: "arrow_right".into(), accent: "sys".into(), action: "desk_right".into() },
+
+        DeckButton { label: "Sao chép".into(), sub: "Ctrl+C".into(), icon: "copy".into(), accent: "edit".into(), action: "copy".into() },
+        DeckButton { label: "Dán".into(), sub: "Ctrl+V".into(), icon: "paste".into(), accent: "edit".into(), action: "paste".into() },
+        DeckButton { label: "Hoàn tác".into(), sub: "Ctrl+Z".into(), icon: "undo".into(), accent: "edit".into(), action: "undo".into() },
+        DeckButton { label: "Về màn phụ".into(), sub: "Monitor".into(), icon: "monitor".into(), accent: "media".into(), action: "switch_monitor_tab".into() },
+    ]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub pin: String,
@@ -31,6 +78,21 @@ pub struct AppConfig {
     pub cf_domain: String,
     #[serde(default)]
     pub ngrok_domain: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default = "default_true")]
+    pub sync_desktop_theme: bool,
+    #[serde(default = "default_deck_buttons")]
+    pub deck_buttons: Vec<DeckButton>,
+}
+
+impl AppConfig {
+    pub fn mobile_ui_config(&self) -> MobileUiConfig {
+        MobileUiConfig {
+            theme: self.theme.clone(),
+            buttons: self.deck_buttons.clone(),
+        }
+    }
 }
 
 impl Default for AppConfig {
@@ -44,6 +106,9 @@ impl Default for AppConfig {
             cf_token: String::new(),
             cf_domain: String::new(),
             ngrok_domain: String::new(),
+            theme: default_theme(),
+            sync_desktop_theme: true,
+            deck_buttons: default_deck_buttons(),
         }
     }
 }
@@ -87,6 +152,16 @@ pub fn load_or_create_config(root: &Path) -> AppConfig {
             }
             if cfg.port == 0 {
                 cfg.port = 8585;
+            }
+            if cfg.theme.trim().is_empty() {
+                cfg.theme = default_theme();
+            }
+            if cfg.deck_buttons.len() != 16 {
+                let defaults = default_deck_buttons();
+                while cfg.deck_buttons.len() < 16 {
+                    cfg.deck_buttons.push(defaults[cfg.deck_buttons.len()].clone());
+                }
+                cfg.deck_buttons.truncate(16);
             }
             return cfg;
         }

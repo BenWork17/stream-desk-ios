@@ -1125,3 +1125,44 @@ sau khi làm xong tạo github commit và push lên github giúp tôi
 ### Assistant (2026-11-27T07:30:58Z)
 
 Đang biên dịch hoàn thiện `StreamDeskIOS.exe` v2.1, chạy kiểm thử tự động và cập nhật lại lịch sử hội thoại trước khi đẩy lên GitHub...
+
+### Assistant (2026-11-27T07:32:23Z)
+
+Đã commit xong `16` tệp (`ae96646`) và đang tạo repository `BenWork17/stream-desk-ios` + push lên GitHub...
+
+### Assistant (2026-11-27T07:32:53Z)
+
+Đã hoàn tất nâng cấp **StreamDesk iOS v2.1**, biên dịch lại [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) (`6.05 MB`), kiểm thử tự động thành công và đẩy toàn bộ dự án lên GitHub!
+
+### 1. Chế độ ẩn chạy ngầm (System Tray) — Tắt cửa sổ không mất kết nối iPad
+* Triển khai native Win32 System Tray trong [tray.rs](file:///D:/stream-desk-ios/src/tray.rs) và tích hợp vào [gui.rs](file:///D:/stream-desk-ios/src/gui.rs):
+  * Khi bấm nút **`✕`** góc trên cửa sổ hoặc nút **`Ẩn chạy ngầm`** trên thanh tiêu đề, app sẽ ẩn gọn hoàn toàn khỏi màn hình và thanh Taskbar nhưng **Server Rust + Cloudflare Tunnel vẫn chạy ngầm liên tục, iPad không bị ngắt kết nối**.
+  * Muốn mở lại bảng điều khiển: **Click trái** (hoặc đúp chuột) vào biểu tượng màn hình xanh StreamDesk dưới khay hệ thống (góc phải Taskbar Windows).
+  * Muốn dừng hẳn: **Chuột phải** vào icon khay hệ thống ➔ **`Thoát hẳn (Ngắt kết nối iPad)`** (hoặc bấm nút **`Thoát hẳn`** trên giao diện).
+
+### 2. Nâng cấp độ nét tối đa ở chế độ `Siêu nét Max 4:4:4`
+* Cập nhật bộ mã hóa trong [win_capture.rs](file:///D:/stream-desk-ios/src/win_capture.rs) và trình vẽ Canvas trong [index.html](file:///D:/stream-desk-ios/src/web/index.html):
+  * Chuyển từ lấy mẫu màu `4:2:0` (gây nhòe viền chữ nhỏ màu đỏ/xanh) sang **`4:4:4` Full Chroma (`SamplingFactor::F_1_1`)** cho cả khung tĩnh lẫn các mảnh delta.
+  * Giữ độ phân giải gốc lên tới **`2048 px`** (1:1 với màn Retina `2048×1536` của iPad Air 1), mảnh delta **`Q=92 (4:4:4)`**, tự làm nét siêu mịn **`Q=96 (4:4:4)`** sau `100 ms` khi ngừng cuộn, mặt nạ quét tinh hơn (`0x00FC_FCFC`), và tắt `imageSmoothingEnabled` sau mỗi lần đổi kích thước canvas để chống mờ nội suy.
+  * Kiểm thử thực tế (`--self-test`) đạt `EXIT=0x00000000`, tốc độ nén delta `4:4:4` đạt **`354.8 FPS` (`2.82 ms/frame`)** trên `1440×1080`.
+* **Mẹo để đạt độ nét 1:1 tối đa trên iPad Air 1:** Mở **Display Settings** trên Windows ➔ chọn **Màn 3 (màn ảo)** ➔ chỉnh **Display resolution** lên **`2048 x 1536`** và **Scale** thành **`150%`** (độ phân giải này đã được cấu hình sẵn trong `vdd_settings.xml`).
+
+### 3. Đã commit và push lên GitHub
+* **Repository:** https://github.com/BenWork17/stream-desk-ios (`main`, commit `ae96646`, `16` tệp)
+* Đã tự động loại trừ tệp cấu hình riêng tư (`config.json` chứa PIN/token), thư mục build `target/` và 2 bộ công cụ lớn (`cloudflared.exe`, `VDD-Control/`) qua [.gitignore](file:///D:/stream-desk-ios/.gitignore), kèm sẵn [download-deps.ps1](file:///D:/stream-desk-ios/scripts/download-deps.ps1) để tải lại tự động khi clone ở máy mới.
+* Đã cập nhật bản mới nhất của lịch sử hội thoại tại [conversation.md](file:///D:/stream-desk-ios/docs/conversation-history/conversation.md) và [transcript.jsonl](file:///D:/stream-desk-ios/docs/conversation-history/transcript.jsonl).
+
+Bây giờ bạn chỉ cần mở [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe), kết nối iPad rồi bấm **`✕`** hoặc **`Ẩn chạy ngầm`** là dùng gọn gàng!
+
+## Turn 33 — User (2026-11-28T10:08:21Z)
+
+làm lại giao diện trên window cho thêm một thiết kế phần streamdesk sẽ lướt qua phải để qua trang được ví dụ mới bấm vào streamdesk trang đầu sẽ là trang dashboard hiện thị ngày giờ ,thông số hiện tại của laptop ,bản nhạc hiện tại đang phát cú ba nút qua bài ,quay ngược bài trước , dungfwf lại , lướt sang phải sẽ là trang stream desk hiển thị các nút điều khiển máy tính 
+giao diện app trên window sử dụng skill fe desigh để thiết kết lại cho đẹp và thêm chức năng custom các cái nút chọn theme cho app ở trên bản window để đổi theme trên bản mobile .
+
+### Assistant (2026-11-28T10:19:55Z)
+
+Đang biên dịch `StreamDeskIOS.exe` v3.0 (Studio UI + Theme Studio + Trình chỉnh 16 nút + Dashboard 2 trang) và chạy kiểm thử tự động...
+
+### Assistant (2026-11-28T10:21:26Z)
+
+Đang hoàn thiện bản build `v3.0` không cảnh báo, kiểm thử toàn bộ API (`status`, `ui-config`, `telemetry`) và đẩy bản cập nhật lên GitHub...

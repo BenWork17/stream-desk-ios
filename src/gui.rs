@@ -1,5 +1,6 @@
 use crate::config::{
-    generate_pin, get_hostname, get_lan_ip, load_or_create_config, save_config, AppConfig, NetMode,
+    default_deck_buttons, generate_pin, get_hostname, get_lan_ip, load_or_create_config,
+    save_config, AppConfig, NetMode,
 };
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
@@ -17,11 +18,227 @@ use std::time::{Duration, Instant};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NavTab {
+    Connect,
+    Themes,
+    Buttons,
+    System,
+}
+
+#[derive(Clone, Copy)]
+struct ThemePalette {
+    id: &'static str,
+    name: &'static str,
+    subtitle: &'static str,
+    is_light: bool,
+    bg: egui::Color32,
+    rail: egui::Color32,
+    surface: egui::Color32,
+    surface_2: egui::Color32,
+    well: egui::Color32,
+    border: egui::Color32,
+    ink: egui::Color32,
+    ink_2: egui::Color32,
+    accent: egui::Color32,
+    accent_ink: egui::Color32,
+    ok: egui::Color32,
+    danger: egui::Color32,
+}
+
+const THEMES: [ThemePalette; 6] = [
+    ThemePalette {
+        id: "obsidian",
+        name: "Obsidian Studio",
+        subtitle: "Than chì công nghiệp & điểm nhấn cam tín hiệu",
+        is_light: false,
+        bg: egui::Color32::from_rgb(17, 18, 20),
+        rail: egui::Color32::from_rgb(13, 14, 16),
+        surface: egui::Color32::from_rgb(24, 26, 30),
+        surface_2: egui::Color32::from_rgb(33, 36, 42),
+        well: egui::Color32::from_rgb(12, 13, 15),
+        border: egui::Color32::from_rgb(43, 47, 54),
+        ink: egui::Color32::from_rgb(243, 244, 246),
+        ink_2: egui::Color32::from_rgb(154, 161, 173),
+        accent: egui::Color32::from_rgb(249, 115, 22),
+        accent_ink: egui::Color32::WHITE,
+        ok: egui::Color32::from_rgb(34, 197, 94),
+        danger: egui::Color32::from_rgb(239, 68, 68),
+    },
+    ThemePalette {
+        id: "midnight",
+        name: "Midnight Cobalt",
+        subtitle: "Xanh đậm chuẩn Apple Pro & đèn xanh dương",
+        is_light: false,
+        bg: egui::Color32::from_rgb(10, 13, 20),
+        rail: egui::Color32::from_rgb(8, 10, 16),
+        surface: egui::Color32::from_rgb(18, 23, 36),
+        surface_2: egui::Color32::from_rgb(27, 35, 54),
+        well: egui::Color32::from_rgb(8, 10, 16),
+        border: egui::Color32::from_rgb(36, 46, 68),
+        ink: egui::Color32::from_rgb(241, 245, 249),
+        ink_2: egui::Color32::from_rgb(148, 163, 184),
+        accent: egui::Color32::from_rgb(10, 132, 255),
+        accent_ink: egui::Color32::WHITE,
+        ok: egui::Color32::from_rgb(52, 211, 153),
+        danger: egui::Color32::from_rgb(248, 113, 113),
+    },
+    ThemePalette {
+        id: "paper",
+        name: "Daylight Paper",
+        subtitle: "Nền giấy sáng tương phản cao cho bàn làm việc ban ngày",
+        is_light: true,
+        bg: egui::Color32::from_rgb(243, 241, 235),
+        rail: egui::Color32::from_rgb(235, 232, 224),
+        surface: egui::Color32::from_rgb(255, 255, 255),
+        surface_2: egui::Color32::from_rgb(244, 242, 236),
+        well: egui::Color32::from_rgb(232, 228, 218),
+        border: egui::Color32::from_rgb(214, 209, 198),
+        ink: egui::Color32::from_rgb(24, 24, 27),
+        ink_2: egui::Color32::from_rgb(92, 97, 109),
+        accent: egui::Color32::from_rgb(29, 78, 216),
+        accent_ink: egui::Color32::WHITE,
+        ok: egui::Color32::from_rgb(5, 150, 105),
+        danger: egui::Color32::from_rgb(220, 38, 38),
+    },
+    ThemePalette {
+        id: "matcha",
+        name: "Forest Console",
+        subtitle: "Xanh rừng dịu mắt kết hợp phím ngọc lục bảo",
+        is_light: false,
+        bg: egui::Color32::from_rgb(12, 20, 17),
+        rail: egui::Color32::from_rgb(9, 15, 13),
+        surface: egui::Color32::from_rgb(19, 32, 27),
+        surface_2: egui::Color32::from_rgb(27, 45, 38),
+        well: egui::Color32::from_rgb(9, 15, 13),
+        border: egui::Color32::from_rgb(38, 61, 52),
+        ink: egui::Color32::from_rgb(236, 245, 240),
+        ink_2: egui::Color32::from_rgb(148, 180, 163),
+        accent: egui::Color32::from_rgb(34, 197, 94),
+        accent_ink: egui::Color32::from_rgb(5, 46, 22),
+        ok: egui::Color32::from_rgb(74, 222, 128),
+        danger: egui::Color32::from_rgb(248, 113, 113),
+    },
+    ThemePalette {
+        id: "sakura",
+        name: "Rose Quartz",
+        subtitle: "Tím nhung trầm kết hợp điểm nhấn đỏ san hô",
+        is_light: false,
+        bg: egui::Color32::from_rgb(21, 15, 23),
+        rail: egui::Color32::from_rgb(16, 11, 18),
+        surface: egui::Color32::from_rgb(32, 22, 36),
+        surface_2: egui::Color32::from_rgb(44, 31, 51),
+        well: egui::Color32::from_rgb(15, 10, 17),
+        border: egui::Color32::from_rgb(63, 45, 72),
+        ink: egui::Color32::from_rgb(250, 242, 246),
+        ink_2: egui::Color32::from_rgb(187, 161, 180),
+        accent: egui::Color32::from_rgb(244, 63, 94),
+        accent_ink: egui::Color32::WHITE,
+        ok: egui::Color32::from_rgb(52, 211, 153),
+        danger: egui::Color32::from_rgb(251, 113, 133),
+    },
+    ThemePalette {
+        id: "cyber",
+        name: "Amber Terminal",
+        subtitle: "Đen nhám cổ điển & đèn hổ phách tương phản cao",
+        is_light: false,
+        bg: egui::Color32::from_rgb(9, 10, 11),
+        rail: egui::Color32::from_rgb(6, 7, 8),
+        surface: egui::Color32::from_rgb(18, 20, 23),
+        surface_2: egui::Color32::from_rgb(27, 30, 35),
+        well: egui::Color32::from_rgb(6, 7, 8),
+        border: egui::Color32::from_rgb(64, 49, 24),
+        ink: egui::Color32::from_rgb(248, 244, 232),
+        ink_2: egui::Color32::from_rgb(168, 159, 139),
+        accent: egui::Color32::from_rgb(245, 158, 11),
+        accent_ink: egui::Color32::from_rgb(17, 18, 20),
+        ok: egui::Color32::from_rgb(20, 184, 166),
+        danger: egui::Color32::from_rgb(239, 68, 68),
+    },
+];
+
+fn palette_by_id(id: &str) -> ThemePalette {
+    THEMES
+        .iter()
+        .copied()
+        .find(|t| t.id == id)
+        .unwrap_or(THEMES[0])
+}
+
+fn accent_color(accent: &str, theme: &ThemePalette) -> egui::Color32 {
+    match accent {
+        "audio" => egui::Color32::from_rgb(16, 185, 129),
+        "media" => egui::Color32::from_rgb(14, 165, 233),
+        "sys" => egui::Color32::from_rgb(139, 92, 246),
+        "edit" => egui::Color32::from_rgb(245, 158, 11),
+        "rose" => egui::Color32::from_rgb(244, 63, 94),
+        _ => theme.accent,
+    }
+}
+
 const QUALITY_ITEMS: [(&str, &str); 4] = [
-    ("hd", "Siêu nét Max 4:4:4 (2K • 120Hz Engine)"),
-    ("smart", "Cân bằng 1440p + 90Hz Delta"),
-    ("fast", "Siêu nhẹ 1024p + 120Hz Delta"),
-    ("native", "Gốc 2560p 4:4:4 + 90Hz Delta"),
+    ("hd", "Siêu nét Max 4:4:4 (2K • 120Hz)"),
+    ("smart", "Cân bằng 1440p • 90Hz"),
+    ("fast", "Siêu nhẹ 1024p • 120Hz"),
+    ("native", "Gốc 2560p 4:4:4 • 90Hz"),
+];
+
+const ACTION_PRESETS: [(&str, &str); 21] = [
+    ("vol_mute", "Tắt / Mở tiếng (Mute)"),
+    ("vol_down", "Giảm âm lượng"),
+    ("vol_up", "Tăng âm lượng"),
+    ("play_pause", "Phát / Tạm dừng nhạc"),
+    ("prev_track", "Quay lại bài trước"),
+    ("next_track", "Chuyển bài tiếp theo"),
+    ("screenshot", "Chụp vùng màn hình (Win+Shift+S)"),
+    ("task_view", "Xem đa nhiệm (Win+Tab)"),
+    ("show_desktop", "Hiện Desktop (Win+D)"),
+    ("alt_tab", "Đổi cửa sổ (Alt+Tab)"),
+    ("desk_left", "Desktop ảo bên trái"),
+    ("desk_right", "Desktop ảo bên phải"),
+    ("copy", "Sao chép (Ctrl+C)"),
+    ("paste", "Dán (Ctrl+V)"),
+    ("undo", "Hoàn tác (Ctrl+Z)"),
+    ("redo", "Làm lại (Ctrl+Y)"),
+    ("save", "Lưu nhanh (Ctrl+S)"),
+    ("select_all", "Chọn tất cả (Ctrl+A)"),
+    ("lock_pc", "Khóa máy tính (Win+L)"),
+    ("open_taskmgr", "Mở Task Manager"),
+    ("switch_monitor_tab", "Chuyển iPad về Màn hình phụ"),
+];
+
+const ICON_OPTIONS: [(&str, &str); 22] = [
+    ("mute", "Tắt loa"),
+    ("vol_down", "Loa nhỏ"),
+    ("vol_up", "Loa lớn"),
+    ("play", "Phát nhạc"),
+    ("prev", "Bài trước"),
+    ("next", "Bài tiếp"),
+    ("camera", "Máy ảnh"),
+    ("grid", "Lưới ứng dụng"),
+    ("monitor", "Màn hình"),
+    ("switch", "Đổi cửa sổ"),
+    ("arrow_left", "Mũi tên trái"),
+    ("arrow_right", "Mũi tên phải"),
+    ("copy", "Sao chép"),
+    ("paste", "Dán"),
+    ("undo", "Hoàn tác"),
+    ("redo", "Làm lại"),
+    ("save", "Lưu tệp"),
+    ("browser", "Trình duyệt"),
+    ("folder", "Thư mục"),
+    ("terminal", "Dòng lệnh"),
+    ("lock", "Khóa máy"),
+    ("star", "Ngôi sao"),
+];
+
+const ACCENT_OPTIONS: [(&str, &str); 6] = [
+    ("audio", "Xanh lá"),
+    ("media", "Xanh dương"),
+    ("sys", "Tím"),
+    ("edit", "Vàng cam"),
+    ("rose", "Đỏ hồng"),
+    ("neutral", "Theo Theme"),
 ];
 
 struct TunnelState {
@@ -37,6 +254,7 @@ pub struct StreamDeskGui {
     rt: tokio::runtime::Runtime,
     server_shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     capture_thread: Option<std::thread::JoinHandle<()>>,
+    telemetry_thread: Option<std::thread::JoinHandle<()>>,
     tunnel_child: Option<Child>,
     tunnel_state: Arc<Mutex<TunnelState>>,
     is_running: bool,
@@ -46,21 +264,37 @@ pub struct StreamDeskGui {
     qr_cached_url: String,
     last_repaint: Instant,
     really_quit: Arc<AtomicBool>,
+    active_tab: NavTab,
+    selected_btn_idx: usize,
+    preview_page: usize, // 0 = Dashboard preview, 1 = Deck preview
+    applied_visual_theme: String,
 }
 
 impl StreamDeskGui {
     pub fn new(cc: &eframe::CreationContext<'_>, root_dir: PathBuf) -> Self {
-        install_vietnamese_font(&cc.egui_ctx);
-        apply_dark_theme(&cc.egui_ctx);
+        install_studio_fonts(&cc.egui_ctx);
 
         let cfg = load_or_create_config(&root_dir);
-        let engine = SharedEngine::new(cfg.pin.clone(), cfg.monitor_index, cfg.quality.clone());
+        let ui_cfg = cfg.mobile_ui_config();
+        let engine = SharedEngine::new(
+            cfg.pin.clone(),
+            cfg.monitor_index,
+            cfg.quality.clone(),
+            ui_cfg,
+        );
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
             .expect("Tokio runtime init failed");
         let really_quit = Arc::new(AtomicBool::new(false));
         tray::spawn_tray_icon(cc.egui_ctx.clone(), Arc::clone(&really_quit));
+
+        let desktop_theme_id = if cfg.sync_desktop_theme {
+            cfg.theme.clone()
+        } else {
+            "obsidian".to_string()
+        };
+        apply_desktop_theme(&cc.egui_ctx, &palette_by_id(&desktop_theme_id));
 
         let mut app = Self {
             root_dir,
@@ -69,11 +303,12 @@ impl StreamDeskGui {
             rt,
             server_shutdown: None,
             capture_thread: None,
+            telemetry_thread: None,
             tunnel_child: None,
             tunnel_state: Arc::new(Mutex::new(TunnelState {
                 quick_url: String::new(),
                 ready: false,
-                log: "Đang khởi động Rust 60 FPS Engine...".to_string(),
+                log: "Đang khởi động Rust 4:4:4 Engine & bộ đọc thông số laptop...".to_string(),
             })),
             is_running: false,
             lan_ip: get_lan_ip(),
@@ -82,10 +317,27 @@ impl StreamDeskGui {
             qr_cached_url: String::new(),
             last_repaint: Instant::now(),
             really_quit,
+            active_tab: NavTab::Connect,
+            selected_btn_idx: 0,
+            preview_page: 0,
+            applied_visual_theme: desktop_theme_id,
         };
 
         app.start_all();
         app
+    }
+
+    fn current_desktop_palette(&self) -> ThemePalette {
+        if self.cfg.sync_desktop_theme {
+            palette_by_id(&self.cfg.theme)
+        } else {
+            palette_by_id("obsidian")
+        }
+    }
+
+    fn sync_ui_to_mobile(&self) {
+        self.save_cfg();
+        self.engine.set_ui_config(self.cfg.mobile_ui_config());
     }
 
     fn set_log(&self, msg: impl Into<String>) {
@@ -146,6 +398,7 @@ impl StreamDeskGui {
         self.engine.stop_flag.store(false, Ordering::Relaxed);
         self.engine.refresh_monitors();
         self.capture_thread = Some(self.engine.spawn_capture_thread());
+        self.telemetry_thread = Some(self.engine.spawn_telemetry_thread());
 
         let router = build_router(Arc::clone(&self.engine));
         let port = self.cfg.port;
@@ -166,7 +419,7 @@ impl StreamDeskGui {
                 }
                 Err(e) => {
                     if let Ok(mut st) = log_st.lock() {
-                        st.log = format!("Lỗi mở cổng {}: {}", port, e);
+                        st.log = format!("Không mở được cổng {}: {}", port, e);
                     }
                 }
             }
@@ -187,7 +440,7 @@ impl StreamDeskGui {
                 if let Ok(mut st) = self.tunnel_state.lock() {
                     st.ready = true;
                     st.log = format!(
-                        "Chế độ LAN cố định: http://{}.local:{} (IP dự phòng: http://{}:{})",
+                        "LAN cố định: http://{}.local:{} (IP dự phòng: http://{}:{})",
                         self.hostname, self.cfg.port, self.lan_ip, self.cfg.port
                     );
                 }
@@ -195,7 +448,7 @@ impl StreamDeskGui {
             NetMode::CloudflareQuick => {
                 let exe = self.root_dir.join("bin").join("cloudflared.exe");
                 if !exe.exists() {
-                    self.set_log("Thiếu bin\\cloudflared.exe — hãy chuyển sang chế độ LAN.");
+                    self.set_log("Thiếu bin\\cloudflared.exe — hãy chuyển sang chế độ LAN hoặc chạy scripts\\download-deps.ps1.");
                     return;
                 }
                 self.set_log("Đang tạo Cloudflare HTTPS Tunnel (~8 giây)...");
@@ -209,7 +462,7 @@ impl StreamDeskGui {
             NetMode::CloudflareToken => {
                 let token = self.cfg.cf_token.trim().to_string();
                 if token.is_empty() {
-                    self.set_log("Hãy dán Cloudflare Tunnel Token & Domain cố định rồi bấm Áp dụng.");
+                    self.set_log("Nhập Cloudflare Tunnel Token & Domain cố định rồi bấm Áp dụng.");
                     return;
                 }
                 let exe = self.root_dir.join("bin").join("cloudflared.exe");
@@ -217,7 +470,7 @@ impl StreamDeskGui {
                     self.set_log("Thiếu bin\\cloudflared.exe.");
                     return;
                 }
-                self.set_log("Đang kết nối Cloudflare Named Tunnel (Domain cố định)...");
+                self.set_log("Đang kết nối Cloudflare Named Tunnel...");
                 let args = vec![
                     "tunnel".to_string(),
                     "run".to_string(),
@@ -236,7 +489,7 @@ impl StreamDeskGui {
                     .trim_end_matches('/')
                     .to_string();
                 if dom.is_empty() {
-                    self.set_log("Hãy nhập tên miền tĩnh ngrok (vd: ten-ban.ngrok-free.app) rồi bấm Áp dụng.");
+                    self.set_log("Nhập tên miền tĩnh ngrok (vd: ten-ban.ngrok-free.app) rồi bấm Áp dụng.");
                     return;
                 }
                 let local_ngrok = self.root_dir.join("bin").join("ngrok.exe");
@@ -280,7 +533,7 @@ impl StreamDeskGui {
                                     if url.contains(".trycloudflare.com") {
                                         if let Ok(mut st) = st_arc.lock() {
                                             st.quick_url = url.clone();
-                                            st.log = format!("Đã tạo link {} (đang đăng ký...)", url);
+                                            st.log = format!("Đã tạo link {} (đang đăng ký kết nối...)", url);
                                         }
                                     }
                                 }
@@ -288,21 +541,20 @@ impl StreamDeskGui {
                             if line.contains("Registered tunnel connection") {
                                 if let Ok(mut st) = st_arc.lock() {
                                     st.ready = true;
-                                    st.log = "Sẵn sàng 100%! Quét mã QR bằng Camera iPad để vào ngay.".to_string();
+                                    st.log = "Sẵn sàng kết nối — quét mã QR bằng Camera iPad để mở ngay.".to_string();
                                 }
                             }
                         }
                     });
                 }
                 if !parse_quick_url {
-                    // For named CF token or ngrok, mark ready once process is running cleanly
                     let st_arc2 = Arc::clone(&self.tunnel_state);
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_secs(3));
                         if let Ok(mut st) = st_arc2.lock() {
                             if !st.ready {
                                 st.ready = true;
-                                st.log = "Tunnel cố định đã kết nối! Ghim icon iPad 1 lần dùng mãi mãi.".to_string();
+                                st.log = "Tunnel cố định đã hoạt động — ghim icon iPad 1 lần dùng vĩnh viễn.".to_string();
                             }
                         }
                     });
@@ -310,7 +562,11 @@ impl StreamDeskGui {
                 self.tunnel_child = Some(child);
             }
             Err(e) => {
-                self.set_log(format!("Không chạy được {:?}: {}", exe.file_name().unwrap_or_default(), e));
+                self.set_log(format!(
+                    "Không chạy được {:?}: {}",
+                    exe.file_name().unwrap_or_default(),
+                    e
+                ));
             }
         }
     }
@@ -334,6 +590,9 @@ impl StreamDeskGui {
             let _ = tx.send(());
         }
         if let Some(handle) = self.capture_thread.take() {
+            let _ = handle.join();
+        }
+        if let Some(handle) = self.telemetry_thread.take() {
             let _ = handle.join();
         }
         self.set_log("Đã dừng hoàn toàn Server và Tunnel.");
@@ -375,6 +634,1111 @@ impl StreamDeskGui {
             self.qr_cached_url = url.to_string();
         }
     }
+
+    fn render_connect_tab(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        pal: &ThemePalette,
+        status: &crate::server::EngineStatus,
+        full_url: &str,
+    ) {
+        ui.columns(2, |cols| {
+            // Left: Stream & Display Controls
+            panel_card(pal).show(&mut cols[0], |ui| {
+                ui.set_min_height(500.0);
+                ui.label(
+                    egui::RichText::new("Kết nối & Màn hình phát")
+                        .size(17.0)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.label(
+                    egui::RichText::new("Khởi chạy server, chọn màn hình gửi sang iPad và chế độ địa chỉ.")
+                        .size(12.0)
+                        .color(pal.ink_2),
+                );
+                ui.add_space(14.0);
+
+                // Primary Start / Stop CTA
+                let (btn_txt, btn_bg, btn_fg) = if self.is_running {
+                    ("■  Dừng phát tới iPad", pal.danger, egui::Color32::WHITE)
+                } else {
+                    ("▶  Bắt đầu phát", pal.accent, pal.accent_ink)
+                };
+                let start_btn = egui::Button::new(
+                    egui::RichText::new(btn_txt).size(14.0).strong().color(btn_fg),
+                )
+                .fill(btn_bg)
+                .corner_radius(11.0)
+                .min_size(egui::vec2(ui.available_width(), 42.0));
+                if ui.add(start_btn).clicked() {
+                    if self.is_running {
+                        self.stop_all();
+                    } else {
+                        self.start_all();
+                    }
+                }
+
+                ui.add_space(16.0);
+                // Display Picker
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Màn hình gửi sang iPad").size(13.0).strong().color(pal.ink));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("↻ Quét lại").clicked() {
+                            self.engine.refresh_monitors();
+                            self.set_log("Đã quét lại danh sách màn hình Windows.");
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+
+                let selected_mon_label = status
+                    .screens
+                    .get(status.monitor)
+                    .map(|m| {
+                        format!(
+                            "Màn {} ({}×{} • {})",
+                            m.index + 1,
+                            m.width,
+                            m.height,
+                            if m.primary { "Chính" } else { "Phụ" }
+                        )
+                    })
+                    .unwrap_or_else(|| "Màn 1".to_string());
+
+                egui::ComboBox::from_id_salt("mon_combo_v3")
+                    .selected_text(selected_mon_label)
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        for m in &status.screens {
+                            let lbl = format!(
+                                "Màn {} ({}×{} • {})",
+                                m.index + 1,
+                                m.width,
+                                m.height,
+                                if m.primary { "Chính" } else { "Phụ" }
+                            );
+                            if ui.selectable_label(m.index == status.monitor, lbl).clicked() {
+                                self.cfg.monitor_index = m.index;
+                                self.engine.set_monitor(m.index);
+                                self.save_cfg();
+                                self.set_log(format!("Đã chuyển sang phát Màn {}.", m.index + 1));
+                            }
+                        }
+                    });
+
+                ui.add_space(14.0);
+                ui.label(egui::RichText::new("Chất lượng hình ảnh & FPS").size(13.0).strong().color(pal.ink));
+                ui.add_space(6.0);
+                let cur_q_label = QUALITY_ITEMS
+                    .iter()
+                    .find(|(k, _)| *k == self.cfg.quality)
+                    .map(|(_, v)| *v)
+                    .unwrap_or(QUALITY_ITEMS[0].1);
+
+                egui::ComboBox::from_id_salt("qual_combo_v3")
+                    .selected_text(cur_q_label)
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        for &(k, lbl) in &QUALITY_ITEMS {
+                            if ui.selectable_label(self.cfg.quality == k, lbl).clicked() {
+                                self.cfg.quality = k.to_string();
+                                self.engine.set_quality(k.to_string());
+                                self.save_cfg();
+                                self.set_log(format!("Đã chọn chế độ: {}", lbl));
+                            }
+                        }
+                    });
+
+                ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new("Chế độ địa chỉ kết nối").size(13.0).strong().color(pal.ink));
+                ui.add_space(8.0);
+
+                let old_mode = self.cfg.mode.clone();
+                let mode_choices = [
+                    (NetMode::CloudflareQuick, "Cloudflare nhanh"),
+                    (NetMode::LanMdns, "LAN (.local)"),
+                    (NetMode::CloudflareToken, "CF Domain cố định"),
+                    (NetMode::NgrokStatic, "ngrok Tĩnh"),
+                ];
+                ui.horizontal_wrapped(|ui| {
+                    for (m, lbl) in mode_choices {
+                        let active = self.cfg.mode == m;
+                        let pill = egui::Button::new(
+                            egui::RichText::new(lbl)
+                                .size(12.0)
+                                .strong()
+                                .color(if active { pal.accent_ink } else { pal.ink }),
+                        )
+                        .fill(if active { pal.accent } else { pal.surface_2 })
+                        .corner_radius(9.0)
+                        .min_size(egui::vec2(0.0, 30.0));
+                        if ui.add(pill).clicked() {
+                            self.cfg.mode = m;
+                        }
+                    }
+                });
+                if self.cfg.mode != old_mode {
+                    self.save_cfg();
+                    self.restart_tunnel_if_needed();
+                }
+
+                ui.add_space(10.0);
+                match self.cfg.mode {
+                    NetMode::CloudflareToken => {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Domain:").color(pal.ink_2));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.cfg.cf_domain)
+                                    .hint_text("https://ipad.tenmien.com")
+                                    .desired_width(ui.available_width()),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Token:  ").color(pal.ink_2));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.cfg.cf_token)
+                                    .password(true)
+                                    .hint_text("eyJhIjo...")
+                                    .desired_width(ui.available_width() - 78.0),
+                            );
+                            if ui.button("Áp dụng").clicked() {
+                                self.save_cfg();
+                                self.restart_tunnel_if_needed();
+                            }
+                        });
+                    }
+                    NetMode::NgrokStatic => {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Domain:").color(pal.ink_2));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.cfg.ngrok_domain)
+                                    .hint_text("ten-ban.ngrok-free.app")
+                                    .desired_width(ui.available_width() - 78.0),
+                            );
+                            if ui.button("Áp dụng").clicked() {
+                                self.save_cfg();
+                                self.restart_tunnel_if_needed();
+                            }
+                        });
+                    }
+                    NetMode::LanMdns => {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "IP LAN dự phòng: http://{}:{}",
+                                self.lan_ip, self.cfg.port
+                            ))
+                            .size(12.0)
+                            .monospace()
+                            .color(pal.accent),
+                        );
+                    }
+                    NetMode::CloudflareQuick => {
+                        ui.label(
+                            egui::RichText::new("Hoạt động qua mọi mạng Wi-Fi / 4G mà không cần mở cổng router.")
+                                .size(11.8)
+                                .color(pal.ink_2),
+                        );
+                    }
+                }
+            });
+
+            // Right: Elevated QR Pairing Card + Fixed PIN
+            panel_card(pal).show(&mut cols[1], |ui| {
+                ui.set_min_height(500.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new("Quét QR bằng Camera iPad")
+                            .size(16.0)
+                            .strong()
+                            .color(pal.ink),
+                    );
+                    ui.label(
+                        egui::RichText::new("Tự động đăng nhập bằng mã PIN cố định")
+                            .size(12.0)
+                            .color(pal.ink_2),
+                    );
+                    ui.add_space(14.0);
+
+                    egui::Frame::NONE
+                        .fill(egui::Color32::WHITE)
+                        .corner_radius(18.0)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            if let Some(tex) = &self.qr_texture {
+                                ui.image((tex.id(), egui::vec2(204.0, 204.0)));
+                            } else {
+                                ui.allocate_ui(egui::vec2(204.0, 204.0), |ui| {
+                                    ui.centered_and_justified(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("Đang tạo mã QR...")
+                                                .color(egui::Color32::from_rgb(70, 75, 88)),
+                                        );
+                                    });
+                                });
+                            }
+                        });
+                });
+
+                ui.add_space(16.0);
+                // Fixed PIN well
+                egui::Frame::NONE
+                    .fill(pal.well)
+                    .corner_radius(12.0)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Mã PIN cố định").size(12.5).color(pal.ink_2));
+                            ui.add_space(8.0);
+                            ui.label(
+                                egui::RichText::new(&self.cfg.pin)
+                                    .size(22.0)
+                                    .strong()
+                                    .monospace()
+                                    .color(pal.ok),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("Tạo PIN mới").clicked() {
+                                    let new_pin = generate_pin();
+                                    self.cfg.pin = new_pin.clone();
+                                    self.engine.set_pin(new_pin);
+                                    self.save_cfg();
+                                    self.set_log(format!("Đã cập nhật PIN cố định mới: {}", self.cfg.pin));
+                                }
+                            });
+                        });
+                    });
+
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new("Địa chỉ truy cập kèm PIN").size(12.0).color(pal.ink_2));
+                ui.add_space(4.0);
+                let mut url_display = if full_url.is_empty() {
+                    "Đang khởi tạo link kết nối...".to_string()
+                } else {
+                    full_url.to_string()
+                };
+                ui.add(
+                    egui::TextEdit::singleline(&mut url_display)
+                        .desired_width(ui.available_width())
+                        .font(egui::TextStyle::Monospace),
+                );
+
+                ui.add_space(8.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Sao chép link kèm mã PIN")
+                                .size(13.0)
+                                .strong()
+                                .color(pal.ink),
+                        )
+                        .fill(pal.surface_2)
+                        .corner_radius(10.0)
+                        .min_size(egui::vec2(ui.available_width(), 36.0)),
+                    )
+                    .clicked()
+                    && !full_url.is_empty()
+                {
+                    ctx.copy_text(full_url.to_string());
+                    self.set_log("Đã sao chép link kèm mã PIN vào Clipboard.");
+                }
+            });
+        });
+    }
+
+    fn render_themes_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
+        let mobile_pal = palette_by_id(&self.cfg.theme);
+
+        ui.columns(2, |cols| {
+            // Left: 6 Curated Themes Grid
+            panel_card(pal).show(&mut cols[0], |ui| {
+                ui.set_min_height(500.0);
+                ui.label(
+                    egui::RichText::new("Giao diện Mobile & Windows")
+                        .size(17.0)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.label(
+                    egui::RichText::new("Chọn chủ đề bên dưới để đổi giao diện trực tiếp trên iPad mà không cần tải lại trang.")
+                        .size(12.0)
+                        .color(pal.ink_2),
+                );
+                ui.add_space(12.0);
+
+                let old_sync = self.cfg.sync_desktop_theme;
+                ui.checkbox(
+                    &mut self.cfg.sync_desktop_theme,
+                    egui::RichText::new("Đồng bộ chủ đề này cho cả giao diện app Windows")
+                        .size(12.5)
+                        .color(pal.ink),
+                );
+                if self.cfg.sync_desktop_theme != old_sync {
+                    self.save_cfg();
+                }
+
+                ui.add_space(12.0);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for theme in THEMES {
+                        let is_sel = self.cfg.theme == theme.id;
+                        let stroke_col = if is_sel { pal.accent } else { pal.border };
+                        let stroke_w = if is_sel { 2.0_f32 } else { 1.0_f32 };
+
+                        let resp = egui::Frame::NONE
+                            .fill(pal.surface_2)
+                            .corner_radius(13.0)
+                            .stroke(egui::Stroke::new(stroke_w, stroke_col))
+                            .inner_margin(egui::Margin::symmetric(12, 10))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    // Swatch preview painted chip
+                                    let (rect, _) = ui.allocate_exact_size(
+                                        egui::vec2(52.0, 36.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    let p = ui.painter();
+                                    p.rect_filled(rect, 8.0, theme.bg);
+                                    p.rect_stroke(
+                                        rect,
+                                        8.0,
+                                        egui::Stroke::new(1.0_f32, theme.border),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    let inner = rect.shrink(5.0);
+                                    let left_bar = egui::Rect::from_min_max(
+                                        inner.min,
+                                        egui::pos2(inner.min.x + 18.0, inner.max.y),
+                                    );
+                                    p.rect_filled(left_bar, 4.0, theme.surface);
+                                    let dot = egui::Rect::from_min_size(
+                                        egui::pos2(inner.min.x + 23.0, inner.min.y + 2.0),
+                                        egui::vec2(17.0, 9.0),
+                                    );
+                                    p.rect_filled(dot, 3.0, theme.accent);
+                                    let dot2 = egui::Rect::from_min_size(
+                                        egui::pos2(inner.min.x + 23.0, inner.min.y + 15.0),
+                                        egui::vec2(17.0, 9.0),
+                                    );
+                                    p.rect_filled(dot2, 3.0, theme.ok);
+
+                                    ui.add_space(6.0);
+                                    ui.vertical(|ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(theme.name)
+                                                    .size(13.5)
+                                                    .strong()
+                                                    .color(pal.ink),
+                                            );
+                                            if is_sel {
+                                                ui.label(
+                                                    egui::RichText::new("Đang dùng")
+                                                        .size(11.0)
+                                                        .strong()
+                                                        .color(pal.accent),
+                                                );
+                                            }
+                                        });
+                                        ui.label(
+                                            egui::RichText::new(theme.subtitle)
+                                                .size(11.3)
+                                                .color(pal.ink_2),
+                                        );
+                                    });
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+
+                        if resp.clicked() && self.cfg.theme != theme.id {
+                            self.cfg.theme = theme.id.to_string();
+                            self.sync_ui_to_mobile();
+                            self.set_log(format!("Đã đổi giao diện iPad sang '{}'.", theme.name));
+                        }
+                        ui.add_space(8.0);
+                    }
+                });
+            });
+
+            // Right: Live Interactive iPad Mockup Preview
+            panel_card(pal).show(&mut cols[1], |ui| {
+                ui.set_min_height(500.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("Xem trước trực tiếp trên iPad")
+                                .size(16.0)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("Chủ đề: {}", mobile_pal.name))
+                                .size(12.0)
+                                .color(pal.ink_2),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let p1 = egui::Button::new(
+                            egui::RichText::new("Điều khiển")
+                                .size(11.5)
+                                .color(if self.preview_page == 1 { pal.accent_ink } else { pal.ink }),
+                        )
+                        .fill(if self.preview_page == 1 { pal.accent } else { pal.surface_2 })
+                        .corner_radius(8.0);
+                        if ui.add(p1).clicked() {
+                            self.preview_page = 1;
+                        }
+                        let p0 = egui::Button::new(
+                            egui::RichText::new("Dashboard")
+                                .size(11.5)
+                                .color(if self.preview_page == 0 { pal.accent_ink } else { pal.ink }),
+                        )
+                        .fill(if self.preview_page == 0 { pal.accent } else { pal.surface_2 })
+                        .corner_radius(8.0);
+                        if ui.add(p0).clicked() {
+                            self.preview_page = 0;
+                        }
+                    });
+                });
+
+                ui.add_space(16.0);
+                let tele = self.engine.get_telemetry();
+                let avail_w = ui.available_width();
+                let mockup_h = (avail_w * 0.72).clamp(240.0, 310.0);
+                let (outer_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(avail_w, mockup_h), egui::Sense::hover());
+
+                let p = ui.painter();
+                // Hardware iPad Bezel
+                p.rect_filled(outer_rect, 20.0, egui::Color32::from_rgb(18, 19, 22));
+                p.rect_stroke(
+                    outer_rect,
+                    20.0,
+                    egui::Stroke::new(2.0_f32, pal.border),
+                    egui::StrokeKind::Inside,
+                );
+                let scr = outer_rect.shrink(11.0);
+                p.rect_filled(scr, 12.0, mobile_pal.bg);
+
+                // Top header inside iPad mockup
+                p.circle_filled(
+                    egui::pos2(scr.min.x + 14.0, scr.min.y + 14.0),
+                    3.5,
+                    mobile_pal.accent,
+                );
+                p.text(
+                    egui::pos2(scr.min.x + 23.0, scr.min.y + 14.0),
+                    egui::Align2::LEFT_CENTER,
+                    "StreamDesk",
+                    egui::FontId::proportional(11.0),
+                    mobile_pal.ink,
+                );
+
+                let content = egui::Rect::from_min_max(
+                    egui::pos2(scr.min.x + 10.0, scr.min.y + 28.0),
+                    egui::pos2(scr.max.x - 10.0, scr.max.y - 18.0),
+                );
+
+                if self.preview_page == 0 {
+                    // Page 1: Dashboard preview
+                    let gap = 8.0;
+                    let half_w = (content.width() - gap) * 0.5;
+                    let left_top = egui::Rect::from_min_size(
+                        content.min,
+                        egui::vec2(half_w, content.height() * 0.44),
+                    );
+                    let left_bot = egui::Rect::from_min_max(
+                        egui::pos2(content.min.x, left_top.max.y + gap),
+                        egui::pos2(content.min.x + half_w, content.max.y),
+                    );
+                    let right_top = egui::Rect::from_min_size(
+                        egui::pos2(left_top.max.x + gap, content.min.y),
+                        egui::vec2(half_w, content.height() * 0.72),
+                    );
+                    let right_bot = egui::Rect::from_min_max(
+                        egui::pos2(right_top.min.x, right_top.max.y + gap),
+                        content.max,
+                    );
+
+                    for r in [left_top, left_bot, right_top, right_bot] {
+                        p.rect_filled(r, 9.0, mobile_pal.surface);
+                        p.rect_stroke(
+                            r,
+                            9.0,
+                            egui::Stroke::new(1.0_f32, mobile_pal.border),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+
+                    // Clock preview
+                    p.text(
+                        egui::pos2(left_top.min.x + 10.0, left_top.min.y + 12.0),
+                        egui::Align2::LEFT_TOP,
+                        "17:08",
+                        egui::FontId::proportional(26.0),
+                        mobile_pal.ink,
+                    );
+                    p.text(
+                        egui::pos2(left_top.min.x + 10.0, left_top.min.y + 44.0),
+                        egui::Align2::LEFT_TOP,
+                        "Thứ Bảy, 28 tháng 11",
+                        egui::FontId::proportional(9.5),
+                        mobile_pal.ink_2,
+                    );
+
+                    // Telemetry preview bars
+                    let bars = [
+                        ("CPU", tele.cpu_percent as f32 / 100.0, mobile_pal.accent),
+                        ("RAM", tele.ram_percent as f32 / 100.0, mobile_pal.accent),
+                        ("PIN", tele.battery_percent.unwrap_or(100) as f32 / 100.0, mobile_pal.ok),
+                    ];
+                    for (i, (lbl, frac, col)) in bars.iter().enumerate() {
+                        let y = left_bot.min.y + 12.0 + i as f32 * 26.0;
+                        p.text(
+                            egui::pos2(left_bot.min.x + 10.0, y),
+                            egui::Align2::LEFT_TOP,
+                            *lbl,
+                            egui::FontId::proportional(9.0),
+                            mobile_pal.ink_2,
+                        );
+                        let tr = egui::Rect::from_min_size(
+                            egui::pos2(left_bot.min.x + 10.0, y + 13.0),
+                            egui::vec2(left_bot.width() - 20.0, 5.0),
+                        );
+                        p.rect_filled(tr, 2.5, mobile_pal.well);
+                        let fr = egui::Rect::from_min_size(
+                            tr.min,
+                            egui::vec2((tr.width() * frac.clamp(0.08, 1.0)).max(6.0), 5.0),
+                        );
+                        p.rect_filled(fr, 2.5, *col);
+                    }
+
+                    // Now Playing preview
+                    let track_title = if tele.media.title.is_empty() {
+                        "Đang phát nhạc"
+                    } else {
+                        &tele.media.title
+                    };
+                    p.text(
+                        egui::pos2(right_top.min.x + 10.0, right_top.min.y + 12.0),
+                        egui::Align2::LEFT_TOP,
+                        "Đang phát",
+                        egui::FontId::proportional(9.5),
+                        mobile_pal.ink_2,
+                    );
+                    p.text(
+                        egui::pos2(right_top.min.x + 10.0, right_top.min.y + 34.0),
+                        egui::Align2::LEFT_TOP,
+                        truncate_chars(track_title, 20),
+                        egui::FontId::proportional(13.0),
+                        mobile_pal.ink,
+                    );
+                    let ctrl_y = right_top.max.y - 36.0;
+                    let bw = (right_top.width() - 32.0) / 3.0;
+                    for (idx, lbl) in ["|◀", "❚❚", "▶|"].iter().enumerate() {
+                        let br = egui::Rect::from_min_size(
+                            egui::pos2(right_top.min.x + 10.0 + idx as f32 * (bw + 6.0), ctrl_y),
+                            egui::vec2(bw, 26.0),
+                        );
+                        let is_mid = idx == 1;
+                        p.rect_filled(
+                            br,
+                            7.0,
+                            if is_mid { mobile_pal.accent } else { mobile_pal.surface_2 },
+                        );
+                        p.text(
+                            br.center(),
+                            egui::Align2::CENTER_CENTER,
+                            *lbl,
+                            egui::FontId::proportional(10.0),
+                            if is_mid { mobile_pal.accent_ink } else { mobile_pal.ink },
+                        );
+                    }
+
+                    // Volume mini strip
+                    p.text(
+                        right_bot.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Tắt tiếng  •  Giảm âm  •  Tăng âm",
+                        egui::FontId::proportional(9.5),
+                        mobile_pal.ink_2,
+                    );
+                } else {
+                    // Page 2: 4x4 Stream Deck grid preview
+                    p.rect_filled(content, 10.0, mobile_pal.surface);
+                    let pad = 7.0;
+                    let inner = content.shrink(pad);
+                    let cell_w = (inner.width() - 3.0 * 5.0) / 4.0;
+                    let cell_h = (inner.height() - 3.0 * 5.0) / 4.0;
+                    for r in 0..4 {
+                        for c in 0..4 {
+                            let idx = r * 4 + c;
+                            let btn = &self.cfg.deck_buttons[idx];
+                            let cr = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    inner.min.x + c as f32 * (cell_w + 5.0),
+                                    inner.min.y + r as f32 * (cell_h + 5.0),
+                                ),
+                                egui::vec2(cell_w, cell_h),
+                            );
+                            p.rect_filled(cr, 7.0, mobile_pal.surface_2);
+                            p.rect_stroke(
+                                cr,
+                                7.0,
+                                egui::Stroke::new(0.8_f32, mobile_pal.border),
+                                egui::StrokeKind::Inside,
+                            );
+                            let ac = accent_color(&btn.accent, &mobile_pal);
+                            p.circle_filled(
+                                egui::pos2(cr.center().x, cr.min.y + 13.0),
+                                5.0,
+                                ac,
+                            );
+                            p.text(
+                                egui::pos2(cr.center().x, cr.max.y - 10.0),
+                                egui::Align2::CENTER_CENTER,
+                                truncate_chars(&btn.label, 9),
+                                egui::FontId::proportional(8.5),
+                                mobile_pal.ink,
+                            );
+                        }
+                    }
+                }
+
+                // Bottom pager dots in mockup
+                let dot_y = scr.max.y - 9.0;
+                let cx = scr.center().x;
+                p.rect_filled(
+                    egui::Rect::from_center_size(
+                        egui::pos2(cx - 10.0, dot_y),
+                        egui::vec2(if self.preview_page == 0 { 14.0 } else { 5.0 }, 4.0),
+                    ),
+                    2.0,
+                    if self.preview_page == 0 { mobile_pal.accent } else { mobile_pal.border },
+                );
+                p.rect_filled(
+                    egui::Rect::from_center_size(
+                        egui::pos2(cx + 10.0, dot_y),
+                        egui::vec2(if self.preview_page == 1 { 14.0 } else { 5.0 }, 4.0),
+                    ),
+                    2.0,
+                    if self.preview_page == 1 { mobile_pal.accent } else { mobile_pal.border },
+                );
+
+                ui.add_space(16.0);
+                egui::Frame::NONE
+                    .fill(pal.well)
+                    .corner_radius(11.0)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new("Trải nghiệm 2 trang trên iPad")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new("• Trang 1 (Dashboard): Ngày giờ lớn, thông số CPU/RAM/Pin laptop và trình phát nhạc kèm 3 nút Trước / Dừng / Qua bài.\n• Lướt sang phải ➔ Trang 2 (Stream Deck): 16 nút điều khiển máy tính đồng bộ trực tiếp.")
+                                .size(11.5)
+                                .color(pal.ink_2),
+                        );
+                    });
+            });
+        });
+    }
+
+    fn render_buttons_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
+        let mut changed = false;
+
+        ui.columns(2, |cols| {
+            // Left: Interactive 4x4 Button Matrix
+            panel_card(pal).show(&mut cols[0], |ui| {
+                ui.set_min_height(500.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("Bố cục 16 phím Stream Deck")
+                                .size(16.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.label(
+                            egui::RichText::new("Bấm vào một ô bất kỳ để chỉnh sửa — tự đồng bộ sang iPad.")
+                                .size(11.8)
+                                .color(pal.ink_2),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Khôi phục mặc định").clicked() {
+                            self.cfg.deck_buttons = default_deck_buttons();
+                            changed = true;
+                            self.set_log("Đã khôi phục 16 phím Stream Deck về mặc định.");
+                        }
+                    });
+                });
+
+                ui.add_space(16.0);
+                let avail_w = ui.available_width();
+                let gap = 8.0;
+                let cell_w = ((avail_w - gap * 3.0) / 4.0).max(74.0);
+                let cell_h = 84.0;
+
+                for row in 0..4 {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for col in 0..4 {
+                            let idx = row * 4 + col;
+                            let btn = &self.cfg.deck_buttons[idx];
+                            let is_sel = self.selected_btn_idx == idx;
+                            let ac = accent_color(&btn.accent, pal);
+
+                            let (rect, resp) = ui.allocate_exact_size(
+                                egui::vec2(cell_w, cell_h),
+                                egui::Sense::click(),
+                            );
+                            let p = ui.painter();
+                            let fill = if is_sel {
+                                pal.surface_2
+                            } else if resp.hovered() {
+                                pal.surface_2
+                            } else {
+                                pal.well
+                            };
+                            p.rect_filled(rect, 12.0, fill);
+                            p.rect_stroke(
+                                rect,
+                                12.0,
+                                egui::Stroke::new(
+                                    if is_sel { 2.0_f32 } else { 1.0_f32 },
+                                    if is_sel { pal.accent } else { pal.border },
+                                ),
+                                egui::StrokeKind::Inside,
+                            );
+
+                            // Top slot number & color dot
+                            p.circle_filled(
+                                egui::pos2(rect.min.x + 12.0, rect.min.y + 14.0),
+                                4.5,
+                                ac,
+                            );
+                            p.text(
+                                egui::pos2(rect.max.x - 10.0, rect.min.y + 14.0),
+                                egui::Align2::RIGHT_CENTER,
+                                format!("#{}", idx + 1),
+                                egui::FontId::monospace(9.5),
+                                pal.ink_2,
+                            );
+
+                            // Label & sub
+                            p.text(
+                                egui::pos2(rect.center().x, rect.center().y + 4.0),
+                                egui::Align2::CENTER_CENTER,
+                                truncate_chars(&btn.label, 11),
+                                egui::FontId::proportional(12.0),
+                                pal.ink,
+                            );
+                            p.text(
+                                egui::pos2(rect.center().x, rect.max.y - 14.0),
+                                egui::Align2::CENTER_CENTER,
+                                truncate_chars(&btn.sub, 12),
+                                egui::FontId::proportional(9.5),
+                                pal.ink_2,
+                            );
+
+                            if resp.clicked() {
+                                self.selected_btn_idx = idx;
+                            }
+                        }
+                    });
+                    ui.add_space(gap);
+                }
+            });
+
+            // Right: Button Inspector
+            panel_card(pal).show(&mut cols[1], |ui| {
+                ui.set_min_height(500.0);
+                let idx = self.selected_btn_idx.min(self.cfg.deck_buttons.len().saturating_sub(1));
+                ui.label(
+                    egui::RichText::new(format!("Chỉnh sửa phím #{}", idx + 1))
+                        .size(16.5)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.label(
+                    egui::RichText::new("Hỗ trợ phím tắt có sẵn, tổ hợp phím tự nhập (hotkey:) hoặc mở ứng dụng/web (open:).")
+                        .size(11.8)
+                        .color(pal.ink_2),
+                );
+                ui.add_space(14.0);
+
+                let btn = &mut self.cfg.deck_buttons[idx];
+
+                ui.label(egui::RichText::new("Tên hiển thị trên nút").size(12.5).strong().color(pal.ink));
+                ui.add_space(4.0);
+                if ui
+                    .add(egui::TextEdit::singleline(&mut btn.label).desired_width(ui.available_width()))
+                    .changed()
+                {
+                    changed = true;
+                }
+
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Chú thích nhỏ bên dưới").size(12.5).strong().color(pal.ink));
+                ui.add_space(4.0);
+                if ui
+                    .add(egui::TextEdit::singleline(&mut btn.sub).desired_width(ui.available_width()))
+                    .changed()
+                {
+                    changed = true;
+                }
+
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new("Chọn nhanh hành động có sẵn").size(12.5).strong().color(pal.ink));
+                ui.add_space(4.0);
+                let cur_act_lbl = ACTION_PRESETS
+                    .iter()
+                    .find(|(k, _)| *k == btn.action)
+                    .map(|(_, v)| *v)
+                    .unwrap_or("Tùy chỉnh (hotkey: hoặc open:)");
+
+                egui::ComboBox::from_id_salt("btn_action_preset")
+                    .selected_text(cur_act_lbl)
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        for &(code, name) in &ACTION_PRESETS {
+                            if ui.selectable_label(btn.action == code, name).clicked() {
+                                btn.action = code.to_string();
+                                changed = true;
+                            }
+                        }
+                    });
+
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("Hoặc nhập lệnh nâng cao (hotkey:CTRL+SHIFT+T / open:https://...)")
+                        .size(11.8)
+                        .color(pal.ink_2),
+                );
+                ui.add_space(4.0);
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut btn.action)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(ui.available_width()),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("Biểu tượng").size(12.5).strong().color(pal.ink));
+                        ui.add_space(4.0);
+                        let cur_icon_lbl = ICON_OPTIONS
+                            .iter()
+                            .find(|(k, _)| *k == btn.icon)
+                            .map(|(_, v)| *v)
+                            .unwrap_or("Ngôi sao");
+                        egui::ComboBox::from_id_salt("btn_icon_combo")
+                            .selected_text(cur_icon_lbl)
+                            .width(160.0)
+                            .show_ui(ui, |ui| {
+                                for &(k, lbl) in &ICON_OPTIONS {
+                                    if ui.selectable_label(btn.icon == k, lbl).clicked() {
+                                        btn.icon = k.to_string();
+                                        changed = true;
+                                    }
+                                }
+                            });
+                    });
+
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("Màu điểm nhấn").size(12.5).strong().color(pal.ink));
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for &(k, lbl) in &ACCENT_OPTIONS {
+                                let active = btn.accent == k;
+                                let col = accent_color(k, pal);
+                                let b = egui::Button::new(
+                                    egui::RichText::new(lbl)
+                                        .size(11.0)
+                                        .color(if active { egui::Color32::WHITE } else { pal.ink }),
+                                )
+                                .fill(if active { col } else { pal.surface_2 })
+                                .corner_radius(7.0);
+                                if ui.add(b).clicked() {
+                                    btn.accent = k.to_string();
+                                    changed = true;
+                                }
+                            }
+                        });
+                    });
+                });
+
+                ui.add_space(16.0);
+                egui::Frame::NONE
+                    .fill(pal.well)
+                    .corner_radius(10.0)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new("Ví dụ lệnh nâng cao:")
+                                .size(11.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.label(
+                            egui::RichText::new("• hotkey:CTRL+SHIFT+T  (mở lại tab vừa đóng)\n• open:https://youtube.com  (mở YouTube nhanh)\n• open:notepad.exe  hoặc  open:calc.exe")
+                                .size(11.0)
+                                .monospace()
+                                .color(pal.ink_2),
+                        );
+                    });
+            });
+        });
+
+        if changed {
+            self.sync_ui_to_mobile();
+            self.set_log("Đã lưu và đồng bộ thay đổi phím Stream Deck sang iPad.");
+        }
+    }
+
+    fn render_system_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
+        ui.columns(2, |cols| {
+            panel_card(pal).show(&mut cols[0], |ui| {
+                ui.set_min_height(460.0);
+                ui.label(
+                    egui::RichText::new("Màn hình ảo & Hệ thống Windows")
+                        .size(16.5)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.label(
+                    egui::RichText::new("Tạo màn hình mở rộng thứ 3 cho iPad và cấu hình tường lửa mạng LAN.")
+                        .size(12.0)
+                        .color(pal.ink_2),
+                );
+                ui.add_space(16.0);
+
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Mở VDD Control (Bật/Tắt Màn 3 ảo)")
+                                .size(13.0)
+                                .strong()
+                                .color(pal.accent_ink),
+                        )
+                        .fill(pal.accent)
+                        .corner_radius(10.0)
+                        .min_size(egui::vec2(ui.available_width(), 38.0)),
+                    )
+                    .clicked()
+                {
+                    let vdd = self
+                        .root_dir
+                        .join("bin")
+                        .join("VDD-Control")
+                        .join("VDD Control.exe");
+                    if let (Some(f), Some(d)) = (vdd.to_str(), vdd.parent().and_then(|p| p.to_str()))
+                    {
+                        shell_execute("runas", f, "", d);
+                        self.set_log("Đã mở VDD Control — sau khi bật Màn 3 hãy bấm Quét lại ở tab Kết nối.");
+                    }
+                }
+
+                ui.add_space(10.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Mở Windows Display Settings")
+                                .size(13.0)
+                                .color(pal.ink),
+                        )
+                        .fill(pal.surface_2)
+                        .corner_radius(10.0)
+                        .min_size(egui::vec2(ui.available_width(), 36.0)),
+                    )
+                    .clicked()
+                {
+                    shell_execute("open", "ms-settings:display", "", "");
+                }
+
+                ui.add_space(10.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Mở tường lửa Windows cổng 8585 (Chế độ LAN)")
+                                .size(13.0)
+                                .color(pal.ink),
+                        )
+                        .fill(pal.surface_2)
+                        .corner_radius(10.0)
+                        .min_size(egui::vec2(ui.available_width(), 36.0)),
+                    )
+                    .clicked()
+                {
+                    let params = format!(
+                        "/c netsh advfirewall firewall delete rule name=\"StreamDesk iOS {0}\" >nul 2>&1 & netsh advfirewall firewall add rule name=\"StreamDesk iOS {0}\" dir=in action=allow protocol=TCP localport={0} profile=any",
+                        self.cfg.port
+                    );
+                    shell_execute("runas", "cmd.exe", &params, "");
+                    self.set_log("Đã mở tường lửa Windows cho cổng 8585.");
+                }
+            });
+
+            panel_card(pal).show(&mut cols[1], |ui| {
+                ui.set_min_height(460.0);
+                ui.label(
+                    egui::RichText::new("Mẹo sử dụng tối ưu")
+                        .size(16.5)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.add_space(12.0);
+
+                let tips = [
+                    (
+                        "Độ nét 1:1 cho iPad Air 1 Retina",
+                        "Trong Windows Display Settings, chọn Màn 3 ảo ở độ phân giải 2048 × 1536 và Scale 150% để chữ hiển thị sắc nét như màn hình gốc.",
+                    ),
+                    (
+                        "Ghim 1 lần ra Màn hình chính iPad",
+                        "Mã PIN được lưu cố định trong config.json. Chọn chế độ LAN (.local), ngrok Tĩnh hoặc Cloudflare Domain cố định để icon ngoài Màn hình chính luôn mở được ngay.",
+                    ),
+                    (
+                        "Thu gọn chạy ngầm không mất kết nối",
+                        "Bấm nút ✕ hoặc 'Ẩn chạy ngầm' để ẩn gọn cửa sổ Windows xuống khay hệ thống — iPad vẫn phát màn hình và điều khiển bình thường.",
+                    ),
+                ];
+
+                for (title, body) in tips {
+                    egui::Frame::NONE
+                        .fill(pal.well)
+                        .corner_radius(11.0)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .inner_margin(egui::Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(title).size(13.0).strong().color(pal.ink));
+                            ui.add_space(4.0);
+                            ui.label(egui::RichText::new(body).size(11.8).color(pal.ink_2));
+                        });
+                    ui.add_space(10.0);
+                }
+            });
+        });
+    }
 }
 
 impl Drop for StreamDeskGui {
@@ -386,13 +1750,23 @@ impl Drop for StreamDeskGui {
 
 impl eframe::App for StreamDeskGui {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Intercept window X button: hide cleanly to System Tray without disconnecting iPad!
-        if ctx.input(|i| i.viewport().close_requested()) && !self.really_quit.load(Ordering::SeqCst) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.really_quit.load(Ordering::SeqCst)
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             tray::hide_main_window();
-            self.set_log("Đã thu gọn xuống khay hệ thống — iPad vẫn đang kết nối liên tục!");
+            self.set_log("Đã thu gọn xuống khay hệ thống — iPad vẫn kết nối liên tục.");
             return;
+        }
+
+        let desired_desktop_theme = if self.cfg.sync_desktop_theme {
+            self.cfg.theme.clone()
+        } else {
+            "obsidian".to_string()
+        };
+        if self.applied_visual_theme != desired_desktop_theme {
+            apply_desktop_theme(ctx, &palette_by_id(&desired_desktop_theme));
+            self.applied_visual_theme = desired_desktop_theme;
         }
 
         if self.last_repaint.elapsed() >= Duration::from_millis(500) {
@@ -400,7 +1774,9 @@ impl eframe::App for StreamDeskGui {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
 
+        let pal = self.current_desktop_palette();
         let status = self.engine.get_status();
+        let tele = self.engine.get_telemetry();
         let (tunnel_ready, log_msg) = self
             .tunnel_state
             .lock()
@@ -410,35 +1786,48 @@ impl eframe::App for StreamDeskGui {
         let full_url = self.active_full_url();
         self.ensure_qr_texture(ctx, &full_url);
 
-        // Top Header
-        egui::TopBottomPanel::top("header")
-            .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(13, 16, 23)).inner_margin(egui::Margin::symmetric(20, 14)))
+        // Top Bar
+        egui::TopBottomPanel::top("studio_header")
+            .frame(
+                egui::Frame::NONE
+                    .fill(pal.rail)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::symmetric(18, 12)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            egui::RichText::new("StreamDesk iOS")
-                                .size(22.0)
-                                .strong()
-                                .color(egui::Color32::from_rgb(243, 245, 249)),
-                        );
-                        ui.label(
-                            egui::RichText::new("Rust Native • 60 FPS Smart Delta WebSocket • Stream Deck cho iPad")
-                                .size(11.5)
-                                .color(egui::Color32::from_rgb(148, 163, 184)),
-                        );
-                    });
+                    let (dot_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot_rect.center(), 5.0, pal.accent);
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new("StreamDesk iOS")
+                            .size(18.0)
+                            .strong()
+                            .color(pal.ink),
+                    );
+                    egui::Frame::NONE
+                        .fill(pal.surface_2)
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::symmetric(7, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new("v3.0")
+                                    .size(11.0)
+                                    .monospace()
+                                    .color(pal.ink_2),
+                            );
+                        });
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new("Thoát hẳn")
-                                        .size(11.5)
-                                        .color(egui::Color32::from_rgb(255, 110, 100)),
+                                    egui::RichText::new("Thoát hẳn").size(12.0).color(pal.danger),
                                 )
-                                .fill(egui::Color32::from_rgb(42, 22, 26))
-                                .corner_radius(10.0),
+                                .fill(pal.surface)
+                                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                                .corner_radius(9.0),
                             )
                             .on_hover_text("Dừng hẳn Server, ngắt iPad và đóng ứng dụng")
                             .clicked()
@@ -451,14 +1840,14 @@ impl eframe::App for StreamDeskGui {
                             .add(
                                 egui::Button::new(
                                     egui::RichText::new("Ẩn chạy ngầm")
-                                        .size(11.5)
+                                        .size(12.0)
                                         .strong()
-                                        .color(egui::Color32::from_rgb(147, 197, 253)),
+                                        .color(pal.ink),
                                 )
-                                .fill(egui::Color32::from_rgb(22, 34, 54))
-                                .corner_radius(10.0),
+                                .fill(pal.surface_2)
+                                .corner_radius(9.0),
                             )
-                            .on_hover_text("Ẩn cửa sổ xuống khay hệ thống — iPad vẫn kết nối bình thường!")
+                            .on_hover_text("Ẩn cửa sổ xuống khay hệ thống — iPad vẫn kết nối bình thường")
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -467,388 +1856,263 @@ impl eframe::App for StreamDeskGui {
                         }
 
                         let (pill_txt, pill_col) = if !self.is_running {
-                            ("● ĐÃ DỪNG".to_string(), egui::Color32::from_rgb(148, 163, 184))
+                            ("● Đã dừng".to_string(), pal.ink_2)
                         } else if !tunnel_ready && self.cfg.mode != NetMode::LanMdns {
-                            ("● ĐANG KẾT NỐI TUNNEL...".to_string(), egui::Color32::from_rgb(255, 159, 10))
+                            ("● Đang nối Tunnel...".to_string(), egui::Color32::from_rgb(245, 158, 11))
                         } else if status.clients > 0 {
                             (
-                                format!("● LIVE • {:.0} FPS • {} iPad", status.capture_fps, status.clients),
-                                egui::Color32::from_rgb(48, 209, 88),
-                            )
-                        } else {
-                            ("● SẴN SÀNG • Chờ iPad".to_string(), egui::Color32::from_rgb(48, 209, 88))
-                        };
-
-                        egui::Frame::NONE
-                            .fill(egui::Color32::from_rgb(25, 30, 42))
-                            .corner_radius(14.0)
-                            .inner_margin(egui::Margin::symmetric(12, 6))
-                            .show(ui, |ui| {
-                                ui.label(egui::RichText::new(pill_txt).size(12.0).strong().color(pill_col));
-                            });
-                    });
-                });
-            });
-
-        // Bottom Status Log Bar
-        egui::TopBottomPanel::bottom("footer")
-            .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(11, 13, 19)).inner_margin(egui::Margin::symmetric(16, 8)))
-            .show(ctx, |ui| {
-                ui.label(
-                    egui::RichText::new(log_msg)
-                        .size(11.5)
-                        .color(egui::Color32::from_rgb(148, 163, 184)),
-                );
-            });
-
-        // Central 2-Column Dashboard
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(13, 16, 23)).inner_margin(egui::Margin::symmetric(20, 8)))
-            .show(ctx, |ui| {
-                ui.columns(2, |cols| {
-                    // LEFT COLUMN: Controls + Fixed URL Settings
-                    card_frame().show(&mut cols[0], |ui| {
-                        ui.set_min_height(460.0);
-                        ui.label(
-                            egui::RichText::new("ĐIỀU KHIỂN & KẾT NỐI CỐ ĐỊNH")
-                                .size(11.0)
-                                .strong()
-                                .color(egui::Color32::from_rgb(120, 134, 158)),
-                        );
-                        ui.add_space(10.0);
-
-                        // Big Start/Stop Button
-                        let (btn_txt, btn_bg) = if self.is_running {
-                            ("■  DỪNG SERVER", egui::Color32::from_rgb(235, 64, 52))
-                        } else {
-                            ("▶  BẮT ĐẦU PHÁT", egui::Color32::from_rgb(10, 132, 255))
-                        };
-                        let btn = egui::Button::new(egui::RichText::new(btn_txt).size(14.0).strong().color(egui::Color32::WHITE))
-                            .fill(btn_bg)
-                            .corner_radius(10.0)
-                            .min_size(egui::vec2(ui.available_width(), 40.0));
-                        if ui.add(btn).clicked() {
-                            if self.is_running {
-                                self.stop_all();
-                            } else {
-                                self.start_all();
-                            }
-                        }
-
-                        ui.add_space(12.0);
-                        ui.label(egui::RichText::new("Chế độ địa chỉ (lưu cố định vào config.json):").size(12.0).strong());
-                        ui.add_space(4.0);
-
-                        let old_mode = self.cfg.mode.clone();
-                        ui.horizontal_wrapped(|ui| {
-                            ui.radio_value(&mut self.cfg.mode, NetMode::CloudflareQuick, "Cloudflare nhanh");
-                            ui.radio_value(&mut self.cfg.mode, NetMode::LanMdns, "LAN cố định (.local)");
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.radio_value(&mut self.cfg.mode, NetMode::CloudflareToken, "Cloudflare Domain cố định");
-                            ui.radio_value(&mut self.cfg.mode, NetMode::NgrokStatic, "ngrok Tĩnh (Free)");
-                        });
-                        if self.cfg.mode != old_mode {
-                            self.save_cfg();
-                            self.restart_tunnel_if_needed();
-                        }
-
-                        // Extra inputs for Fixed Domain modes (Permanent iPad Home Screen Icon!)
-                        if self.cfg.mode == NetMode::CloudflareToken {
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.label("Domain:");
-                                ui.add(egui::TextEdit::singleline(&mut self.cfg.cf_domain).hint_text("https://ipad.tenmien.com").desired_width(220.0));
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label("Token:  ");
-                                ui.add(egui::TextEdit::singleline(&mut self.cfg.cf_token).password(true).hint_text("eyJhIjo...").desired_width(160.0));
-                                if ui.button("Áp dụng").clicked() {
-                                    self.save_cfg();
-                                    self.restart_tunnel_if_needed();
-                                }
-                            });
-                        } else if self.cfg.mode == NetMode::NgrokStatic {
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.label("Domain:");
-                                ui.add(egui::TextEdit::singleline(&mut self.cfg.ngrok_domain).hint_text("ten-ban.ngrok-free.app").desired_width(175.0));
-                                if ui.button("Áp dụng").clicked() {
-                                    self.save_cfg();
-                                    self.restart_tunnel_if_needed();
-                                }
-                            });
-                        } else if self.cfg.mode == NetMode::LanMdns {
-                            ui.add_space(4.0);
-                            ui.label(
-                                egui::RichText::new(format!("IP LAN dự phòng: http://{}:{}", self.lan_ip, self.cfg.port))
-                                    .size(11.0)
-                                    .color(egui::Color32::from_rgb(120, 175, 255)),
-                            );
-                        }
-
-                        ui.add_space(12.0);
-                        ui.separator();
-                        ui.add_space(8.0);
-
-                        // Monitor Picker
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new("Màn hình gửi sang iPad:").size(12.0).strong());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("↻ Quét màn hình").clicked() {
-                                    self.engine.refresh_monitors();
-                                    self.set_log("Đã quét lại danh sách màn hình Windows!");
-                                }
-                            });
-                        });
-                        ui.add_space(4.0);
-
-                        let selected_mon_label = status
-                            .screens
-                            .get(status.monitor)
-                            .map(|m| {
                                 format!(
-                                    "Màn {} ({}x{} • {})",
-                                    m.index + 1,
-                                    m.width,
-                                    m.height,
-                                    if m.primary { "Chính" } else { "Phụ" }
-                                )
-                            })
-                            .unwrap_or_else(|| "Màn 1".to_string());
-
-                        egui::ComboBox::from_id_salt("mon_combo")
-                            .selected_text(selected_mon_label)
-                            .width(ui.available_width())
-                            .show_ui(ui, |ui| {
-                                for m in &status.screens {
-                                    let lbl = format!(
-                                        "Màn {} ({}x{} • {})",
-                                        m.index + 1,
-                                        m.width,
-                                        m.height,
-                                        if m.primary { "Chính" } else { "Phụ" }
-                                    );
-                                    if ui.selectable_label(m.index == status.monitor, lbl).clicked() {
-                                        self.cfg.monitor_index = m.index;
-                                        self.engine.set_monitor(m.index);
-                                        self.save_cfg();
-                                        self.set_log(format!("Đã chuyển phát sang Màn {}", m.index + 1));
-                                    }
-                                }
-                            });
-
-                        ui.add_space(10.0);
-                        ui.label(egui::RichText::new("Chất lượng & FPS mục tiêu:").size(12.0).strong());
-                        ui.add_space(4.0);
-
-                        let cur_q_label = QUALITY_ITEMS
-                            .iter()
-                            .find(|(k, _)| *k == self.cfg.quality)
-                            .map(|(_, v)| *v)
-                            .unwrap_or(QUALITY_ITEMS[0].1);
-
-                        egui::ComboBox::from_id_salt("qual_combo")
-                            .selected_text(cur_q_label)
-                            .width(ui.available_width())
-                            .show_ui(ui, |ui| {
-                                for &(k, lbl) in &QUALITY_ITEMS {
-                                    if ui.selectable_label(self.cfg.quality == k, lbl).clicked() {
-                                        self.cfg.quality = k.to_string();
-                                        self.engine.set_quality(k.to_string());
-                                        self.save_cfg();
-                                        self.set_log(format!("Đã chọn: {}", lbl));
-                                    }
-                                }
-                            });
-
-                        ui.add_space(14.0);
-                        ui.separator();
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new("CÔNG CỤ MÀN HÌNH ẢO & HỆ THỐNG")
-                                .size(11.0)
-                                .strong()
-                                .color(egui::Color32::from_rgb(120, 134, 158)),
-                        );
-                        ui.add_space(6.0);
-
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add(egui::Button::new("Mở VDD Control (Màn 3)").min_size(egui::vec2(172.0, 32.0)))
-                                .clicked()
-                            {
-                                let vdd = self.root_dir.join("bin").join("VDD-Control").join("VDD Control.exe");
-                                if let (Some(f), Some(d)) = (vdd.to_str(), vdd.parent().and_then(|p| p.to_str())) {
-                                    shell_execute("runas", f, "", d);
-                                    self.set_log("Đã mở VDD Control — sau khi bật Màn 3 bấm 'Quét màn hình'.");
-                                }
-                            }
-                            if ui
-                                .add(egui::Button::new("Display Settings").min_size(egui::vec2(140.0, 32.0)))
-                                .clicked()
-                            {
-                                shell_execute("open", "ms-settings:display", "", "");
-                            }
-                        });
-                        ui.add_space(6.0);
-                        if ui
-                            .add(egui::Button::new("Mở Firewall Windows cổng 8585 (Chế độ LAN)").min_size(egui::vec2(ui.available_width(), 28.0)))
-                            .clicked()
-                        {
-                            let params = format!(
-                                "/c netsh advfirewall firewall delete rule name=\"StreamDesk iOS {0}\" >nul 2>&1 & netsh advfirewall firewall add rule name=\"StreamDesk iOS {0}\" dir=in action=allow protocol=TCP localport={0} profile=any",
-                                self.cfg.port
-                            );
-                            shell_execute("runas", "cmd.exe", &params, "");
-                            self.set_log("Đã mở tường lửa Windows cho cổng 8585!");
-                        }
-                    });
-
-                    // RIGHT COLUMN: QR Code + Fixed PIN + Copy URL
-                    card_frame().show(&mut cols[1], |ui| {
-                        ui.set_min_height(460.0);
-                        ui.vertical_centered(|ui| {
-                            ui.label(
-                                egui::RichText::new("QUÉT MÃ QR BẰNG CAMERA IPAD")
-                                    .size(11.0)
-                                    .strong()
-                                    .color(egui::Color32::from_rgb(120, 134, 158)),
-                            );
-                            ui.add_space(10.0);
-
-                            egui::Frame::NONE
-                                .fill(egui::Color32::WHITE)
-                                .corner_radius(14.0)
-                                .inner_margin(egui::Margin::same(8))
-                                .show(ui, |ui| {
-                                    if let Some(tex) = &self.qr_texture {
-                                        ui.image((tex.id(), egui::vec2(196.0, 196.0)));
-                                    } else {
-                                        ui.allocate_ui(egui::vec2(196.0, 196.0), |ui| {
-                                            ui.centered_and_justified(|ui| {
-                                                ui.label(
-                                                    egui::RichText::new("Đang tạo mã QR...")
-                                                        .color(egui::Color32::from_rgb(60, 65, 80)),
-                                                );
-                                            });
-                                        });
-                                    }
-                                });
-
-                            ui.add_space(12.0);
-                        });
-
-                        // Fixed PIN Box
-                        egui::Frame::NONE
-                            .fill(egui::Color32::from_rgb(15, 18, 26))
-                            .corner_radius(10.0)
-                            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(40, 48, 66)))
-                            .inner_margin(egui::Margin::symmetric(12, 8))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new("PIN cố định:").color(egui::Color32::from_rgb(148, 163, 184)));
-                                    ui.label(
-                                        egui::RichText::new(&self.cfg.pin)
-                                            .size(18.0)
-                                            .strong()
-                                            .monospace()
-                                            .color(egui::Color32::from_rgb(52, 211, 153)),
-                                    );
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui.small_button("Đổi PIN").clicked() {
-                                            let new_pin = generate_pin();
-                                            self.cfg.pin = new_pin.clone();
-                                            self.engine.set_pin(new_pin);
-                                            self.save_cfg();
-                                            self.set_log(format!("Đã đổi và lưu PIN cố định mới: {}", self.cfg.pin));
-                                        }
-                                    });
-                                });
-                            });
-
-                        ui.add_space(10.0);
-                        ui.label(egui::RichText::new("Link truy cập (kèm PIN cố định):").size(11.5).color(egui::Color32::from_rgb(148, 163, 184)));
-                        ui.add_space(4.0);
-
-                        let mut url_display = if full_url.is_empty() {
-                            "Đang khởi tạo link...".to_string()
-                        } else {
-                            full_url.clone()
-                        };
-                        ui.add(
-                            egui::TextEdit::singleline(&mut url_display)
-                                .desired_width(ui.available_width())
-                                .font(egui::TextStyle::Monospace),
-                        );
-
-                        ui.add_space(8.0);
-                        if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new("Copy Link kèm mã PIN").strong())
-                                    .min_size(egui::vec2(ui.available_width(), 34.0)),
+                                    "● Trực tuyến · {:.0} FPS · {} thiết bị",
+                                    status.capture_fps, status.clients
+                                ),
+                                pal.ok,
                             )
-                            .clicked()
-                            && !full_url.is_empty()
-                        {
-                            ctx.copy_text(full_url.clone());
-                            self.set_log("Đã copy link kèm mã PIN vào Clipboard!");
-                        }
+                        } else {
+                            ("● Sẵn sàng · Chờ iPad".to_string(), pal.ok)
+                        };
 
-                        ui.add_space(12.0);
                         egui::Frame::NONE
-                            .fill(egui::Color32::from_rgb(18, 25, 38))
-                            .corner_radius(10.0)
-                            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(30, 58, 95)))
-                            .inner_margin(egui::Margin::same(10))
+                            .fill(pal.surface)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                            .corner_radius(12.0)
+                            .inner_margin(egui::Margin::symmetric(11, 5))
                             .show(ui, |ui| {
                                 ui.label(
-                                    egui::RichText::new("Ghim Màn hình chính iPad 1 lần dùng vĩnh viễn:")
-                                        .size(11.5)
+                                    egui::RichText::new(pill_txt)
+                                        .size(12.0)
                                         .strong()
-                                        .color(egui::Color32::from_rgb(96, 165, 250)),
-                                );
-                                ui.add_space(3.0);
-                                ui.label(
-                                    egui::RichText::new("• Mã PIN đã được lưu cố định trong config.json.\n• Chọn chế độ 'LAN cố định (.local)', 'ngrok Tĩnh' hoặc 'Cloudflare Domain cố định' để link không bao giờ thay đổi — chỉ cần Thêm vào MH chính 1 lần duy nhất!")
-                                        .size(10.8)
-                                        .color(egui::Color32::from_rgb(176, 190, 212)),
+                                        .color(pill_col),
                                 );
                             });
                     });
                 });
+            });
+
+        // Bottom Status Strip
+        egui::TopBottomPanel::bottom("studio_footer")
+            .frame(
+                egui::Frame::NONE
+                    .fill(pal.rail)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::symmetric(18, 7)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(log_msg).size(11.5).color(pal.ink_2));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Theme iPad: {}", palette_by_id(&self.cfg.theme).name))
+                                .size(11.2)
+                                .color(pal.ink_2),
+                        );
+                    });
+                });
+            });
+
+        // Left Navigation Rail + Live Telemetry Mini-Panel
+        egui::SidePanel::left("studio_rail")
+            .exact_width(206.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(pal.rail)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::symmetric(12, 14)),
+            )
+            .show(ctx, |ui| {
+                let nav_items = [
+                    (NavTab::Connect, "Kết nối & Màn hình", "QR, PIN & 4:4:4"),
+                    (NavTab::Themes, "Giao diện Mobile", "6 chủ đề đồng bộ"),
+                    (NavTab::Buttons, "Tùy chỉnh nút", "16 phím Stream Deck"),
+                    (NavTab::System, "Hệ thống & Màn ảo", "VDD & Tường lửa"),
+                ];
+
+                for (tab, title, sub) in nav_items {
+                    let active = self.active_tab == tab;
+                    let (rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 48.0),
+                        egui::Sense::click(),
+                    );
+                    let p = ui.painter();
+                    if active {
+                        p.rect_filled(rect, 11.0, pal.surface);
+                        p.rect_stroke(
+                            rect,
+                            11.0,
+                            egui::Stroke::new(1.0_f32, pal.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        let bar = egui::Rect::from_min_size(
+                            egui::pos2(rect.min.x + 2.0, rect.min.y + 10.0),
+                            egui::vec2(3.5, rect.height() - 20.0),
+                        );
+                        p.rect_filled(bar, 2.0, pal.accent);
+                    } else if resp.hovered() {
+                        p.rect_filled(rect, 11.0, pal.surface_2);
+                    }
+
+                    p.text(
+                        egui::pos2(rect.min.x + 14.0, rect.min.y + 15.0),
+                        egui::Align2::LEFT_CENTER,
+                        title,
+                        egui::FontId::proportional(13.0),
+                        if active { pal.ink } else { pal.ink_2 },
+                    );
+                    p.text(
+                        egui::pos2(rect.min.x + 14.0, rect.min.y + 32.0),
+                        egui::Align2::LEFT_CENTER,
+                        sub,
+                        egui::FontId::proportional(10.5),
+                        pal.ink_2,
+                    );
+
+                    if resp.clicked() {
+                        self.active_tab = tab;
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Push live telemetry summary to bottom of rail
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    egui::Frame::NONE
+                        .fill(pal.surface)
+                        .corner_radius(13.0)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .inner_margin(egui::Margin::same(11))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                egui::RichText::new("Thông số laptop")
+                                    .size(11.8)
+                                    .strong()
+                                    .color(pal.ink),
+                            );
+                            ui.add_space(6.0);
+                            rail_metric_row(ui, "CPU", &format!("{}%", tele.cpu_percent), pal);
+                            rail_metric_row(
+                                ui,
+                                "RAM",
+                                &format!("{:.1}/{:.0}G", tele.ram_used_gb, tele.ram_total_gb),
+                                pal,
+                            );
+                            let bat_str = match tele.battery_percent {
+                                Some(pct) if tele.battery_charging => format!("{}% ⚡", pct),
+                                Some(pct) => format!("{}%", pct),
+                                None => "AC".to_string(),
+                            };
+                            rail_metric_row(ui, "Pin", &bat_str, pal);
+
+                            ui.add_space(6.0);
+                            ui.separator();
+                            ui.add_space(5.0);
+                            let media_lbl = if tele.media.title.is_empty() {
+                                "Chưa phát nhạc".to_string()
+                            } else {
+                                truncate_chars(&tele.media.title, 22)
+                            };
+                            ui.label(
+                                egui::RichText::new(if tele.media.status == "playing" {
+                                    "♪ Đang phát"
+                                } else {
+                                    "♪ Trình phát"
+                                })
+                                .size(10.5)
+                                .color(if tele.media.status == "playing" {
+                                    pal.accent
+                                } else {
+                                    pal.ink_2
+                                }),
+                            );
+                            ui.label(egui::RichText::new(media_lbl).size(11.2).color(pal.ink));
+                        });
+                });
+            });
+
+        // Main Workspace
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(pal.bg)
+                    .inner_margin(egui::Margin::same(18)),
+            )
+            .show(ctx, |ui| match self.active_tab {
+                NavTab::Connect => self.render_connect_tab(ui, ctx, &pal, &status, &full_url),
+                NavTab::Themes => self.render_themes_tab(ui, &pal),
+                NavTab::Buttons => self.render_buttons_tab(ui, &pal),
+                NavTab::System => self.render_system_tab(ui, &pal),
             });
     }
 }
 
-fn card_frame() -> egui::Frame {
-    egui::Frame::NONE
-        .fill(egui::Color32::from_rgb(21, 25, 36))
-        .corner_radius(16.0)
-        .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(38, 45, 62)))
-        .inner_margin(egui::Margin::same(16))
+fn rail_metric_row(ui: &mut egui::Ui, label: &str, value: &str, pal: ThemePalette) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(label).size(11.3).color(pal.ink_2));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new(value)
+                    .size(11.5)
+                    .monospace()
+                    .strong()
+                    .color(pal.ink),
+            );
+        });
+    });
 }
 
-fn apply_dark_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = egui::Color32::from_rgb(13, 16, 23);
-    visuals.panel_fill = egui::Color32::from_rgb(13, 16, 23);
-    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(32, 38, 54);
-    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(44, 52, 74);
-    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(10, 132, 255);
-    visuals.selection.bg_fill = egui::Color32::from_rgb(10, 132, 255);
+fn panel_card(pal: &ThemePalette) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(pal.surface)
+        .corner_radius(16.0)
+        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+        .inner_margin(egui::Margin::same(18))
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i >= max_chars {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn apply_desktop_theme(ctx: &egui::Context, pal: &ThemePalette) {
+    let mut visuals = if pal.is_light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
+    visuals.window_fill = pal.bg;
+    visuals.panel_fill = pal.bg;
+    visuals.extreme_bg_color = pal.well;
+    visuals.faint_bg_color = pal.surface;
+    visuals.widgets.noninteractive.bg_fill = pal.surface;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, pal.border);
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, pal.ink);
+    visuals.widgets.inactive.bg_fill = pal.surface_2;
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, pal.border);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, pal.ink);
+    visuals.widgets.hovered.bg_fill = pal.surface_2;
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, pal.accent);
+    visuals.widgets.active.bg_fill = pal.accent;
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, pal.accent_ink);
+    visuals.selection.bg_fill = pal.accent;
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, pal.accent_ink);
     ctx.set_visuals(visuals);
 }
 
-fn install_vietnamese_font(ctx: &egui::Context) {
-    let candidates = [
+fn install_studio_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let prop_candidates = [
         r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\arial.ttf",
         r"C:\Windows\Fonts\tahoma.ttf",
     ];
-    for path in candidates {
+    for path in prop_candidates {
         if let Ok(bytes) = std::fs::read(path) {
-            let mut fonts = egui::FontDefinitions::default();
             fonts.font_data.insert(
                 "win_ui".to_owned(),
                 Arc::new(egui::FontData::from_owned(bytes)),
@@ -858,13 +2122,26 @@ fn install_vietnamese_font(ctx: &egui::Context) {
                 .entry(egui::FontFamily::Proportional)
                 .or_default()
                 .insert(0, "win_ui".to_owned());
-            fonts
-                .families
-                .entry(egui::FontFamily::Monospace)
-                .or_default()
-                .push("win_ui".to_owned());
-            ctx.set_fonts(fonts);
-            return;
+            break;
         }
     }
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consola.ttf") {
+        fonts.font_data.insert(
+            "win_mono".to_owned(),
+            Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .insert(0, "win_mono".to_owned());
+    }
+    if fonts.font_data.contains_key("win_ui") {
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .push("win_ui".to_owned());
+    }
+    ctx.set_fonts(fonts);
 }

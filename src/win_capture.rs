@@ -15,10 +15,11 @@ use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwareness, PROCESS_PER_MONITOR_
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VK_BACK, VK_C, VK_CONTROL, VK_D,
-    VK_ESCAPE, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK,
-    VK_MENU, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT, VK_SPACE, VK_TAB, VK_V, VK_VOLUME_DOWN,
-    VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Z,
+    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VK_A, VK_BACK, VK_C, VK_CONTROL, VK_D,
+    VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_L, VK_LEFT, VK_LWIN,
+    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT, VK_PRIOR,
+    VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB, VK_UP, VK_V,
+    VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Y, VK_Z,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, SW_SHOWNORMAL};
@@ -709,8 +710,68 @@ pub fn handle_touch_input(mon: &MonitorDesc, data: &serde_json::Value) {
     }
 }
 
+fn parse_vk_token(tok: &str) -> Option<u16> {
+    let t = tok.trim().to_uppercase();
+    match t.as_str() {
+        "CTRL" | "CONTROL" => Some(VK_CONTROL),
+        "SHIFT" => Some(VK_SHIFT),
+        "ALT" => Some(VK_MENU),
+        "WIN" | "META" | "CMD" => Some(VK_LWIN),
+        "ENTER" | "RETURN" => Some(VK_RETURN),
+        "ESC" | "ESCAPE" => Some(VK_ESCAPE),
+        "SPACE" => Some(VK_SPACE),
+        "TAB" => Some(VK_TAB),
+        "BACK" | "BACKSPACE" => Some(VK_BACK),
+        "DEL" | "DELETE" => Some(VK_DELETE),
+        "UP" => Some(VK_UP),
+        "DOWN" => Some(VK_DOWN),
+        "LEFT" => Some(VK_LEFT),
+        "RIGHT" => Some(VK_RIGHT),
+        "HOME" => Some(VK_HOME),
+        "END" => Some(VK_END),
+        "PGUP" => Some(VK_PRIOR),
+        "PGDN" => Some(VK_NEXT),
+        "PRTSC" | "PRINTSCREEN" => Some(VK_SNAPSHOT),
+        "MUTE" => Some(VK_VOLUME_MUTE),
+        "VOLUP" => Some(VK_VOLUME_UP),
+        "VOLDOWN" => Some(VK_VOLUME_DOWN),
+        "PLAY" | "PLAYPAUSE" => Some(VK_MEDIA_PLAY_PAUSE),
+        "NEXT" => Some(VK_MEDIA_NEXT_TRACK),
+        "PREV" => Some(VK_MEDIA_PREV_TRACK),
+        _ => {
+            if t.len() == 1 {
+                let b = t.as_bytes()[0];
+                if b.is_ascii_uppercase() || b.is_ascii_digit() {
+                    return Some(b as u16);
+                }
+            }
+            if let Some(num) = t.strip_prefix('F').and_then(|s| s.parse::<u16>().ok()) {
+                if (1..=12).contains(&num) {
+                    return Some(VK_F1 + (num - 1));
+                }
+            }
+            None
+        }
+    }
+}
+
 pub fn handle_deck_action(action: &str) {
-    match action {
+    let trimmed = action.trim();
+    if let Some(combo) = trimmed.strip_prefix("hotkey:") {
+        let vks: Vec<u16> = combo.split('+').filter_map(parse_vk_token).collect();
+        if !vks.is_empty() {
+            press_hotkey(&vks);
+        }
+        return;
+    }
+    if let Some(target) = trimmed.strip_prefix("open:") {
+        let t = target.trim();
+        if !t.is_empty() {
+            shell_execute("open", t, "", "");
+        }
+        return;
+    }
+    match trimmed {
         "vol_mute" => press_vk(VK_VOLUME_MUTE),
         "vol_down" => press_vk(VK_VOLUME_DOWN),
         "vol_up" => press_vk(VK_VOLUME_UP),
@@ -726,6 +787,15 @@ pub fn handle_deck_action(action: &str) {
         "copy" => press_hotkey(&[VK_CONTROL, VK_C]),
         "paste" => press_hotkey(&[VK_CONTROL, VK_V]),
         "undo" => press_hotkey(&[VK_CONTROL, VK_Z]),
+        "redo" => press_hotkey(&[VK_CONTROL, VK_Y]),
+        "save" => press_hotkey(&[VK_CONTROL, VK_S]),
+        "select_all" => press_hotkey(&[VK_CONTROL, VK_A]),
+        "lock_pc" => press_hotkey(&[VK_LWIN, VK_L]),
+        "open_taskmgr" => press_hotkey(&[VK_CONTROL, VK_SHIFT, VK_ESCAPE]),
+        "open_explorer" => press_hotkey(&[VK_LWIN, b'E' as u16]),
+        "open_calc" => shell_execute("open", "calc.exe", "", ""),
+        "open_notepad" => shell_execute("open", "notepad.exe", "", ""),
+        "open_browser" => shell_execute("open", "https://www.google.com", "", ""),
         _ => {}
     }
 }

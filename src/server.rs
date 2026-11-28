@@ -1,3 +1,5 @@
+use crate::config::MobileUiConfig;
+use crate::telemetry::{read_system_snapshot, CpuSampler, MediaInfo, MediaWatcher, SystemTelemetry};
 use crate::win_capture::{
     handle_deck_action, handle_touch_input, list_monitors, preset_for, GdiCapturer,
     HighResTimerGuard, MonitorDesc,
@@ -16,7 +18,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{broadcast, Notify};
 
 const INDEX_HTML: &str = include_str!("web/index.html");
 const APP_ICON_PNG: &[u8] = include_bytes!("web/icon.png");
@@ -31,18 +33,18 @@ const LOGIN_HTML: &str = r#"<!DOCTYPE html>
   <link rel="apple-touch-icon" href="/icon.png">
   <title>StreamDesk iOS - Đăng nhập</title>
   <style>
-    body { background:#090b11; color:#fff; font-family:-apple-system,Helvetica,sans-serif; text-align:center; padding-top:70px; margin:0; }
-    .card { display:inline-block; background:#141824; padding:28px 24px; border-radius:22px; border:1px solid #293044; width:88%; max-width:340px; }
-    h2 { margin:0 0 8px 0; font-size:21px; }
-    p { color:#94a3b8; font-size:14px; margin:0 0 18px 0; }
-    input { width:100%; padding:13px; font-size:24px; text-align:center; letter-spacing:6px; border-radius:12px; border:1px solid #384159; background:#0c0f17; color:#fff; box-sizing:border-box; margin-bottom:14px; }
-    button { width:100%; padding:13px; font-size:16px; font-weight:600; border-radius:12px; border:none; background:#0a84ff; color:#fff; }
+    body { background:#111214; color:#f2f3f5; font-family:-apple-system,Helvetica,sans-serif; text-align:center; padding-top:76px; margin:0; }
+    .card { display:inline-block; background:#191b1f; padding:30px 26px; border-radius:22px; border:1px solid #2b2f38; width:88%; max-width:340px; box-shadow:0 24px 60px rgba(0,0,0,0.45); }
+    h2 { margin:0 0 8px 0; font-size:21px; font-weight:700; letter-spacing:-0.3px; }
+    p { color:#969ba5; font-size:14px; margin:0 0 20px 0; line-height:1.45; }
+    input { width:100%; padding:13px; font-size:24px; text-align:center; letter-spacing:6px; border-radius:12px; border:1px solid #353944; background:#0d0e11; color:#fff; box-sizing:border-box; margin-bottom:14px; }
+    button { width:100%; padding:13px; font-size:15px; font-weight:600; border-radius:12px; border:none; background:#f97316; color:#fff; }
   </style>
 </head>
 <body>
   <div class="card">
     <h2>StreamDesk iOS</h2>
-    <p>Nhập mã PIN 6 số cố định trên máy tính:</p>
+    <p>Nhập mã PIN 6 số cố định hiển thị trên máy tính Windows:</p>
     <form method="GET" action="/">
       <input type="tel" name="pin" maxlength="6" placeholder="000000" autofocus>
       <button type="submit">Kết nối ngay</button>
@@ -77,18 +79,31 @@ pub struct SharedEngine {
     pub stop_flag: AtomicBool,
     pub keyframe_requested: AtomicBool,
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
+    pub ui_config: RwLock<MobileUiConfig>,
+    pub telemetry: RwLock<SystemTelemetry>,
+    pub media_slot: Arc<RwLock<MediaInfo>>,
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
+    event_tx: broadcast::Sender<String>,
 }
 
 impl SharedEngine {
-    pub fn new(pin: String, monitor_index: usize, quality: String) -> Arc<Self> {
+    pub fn new(
+        pin: String,
+        monitor_index: usize,
+        quality: String,
+        ui_config: MobileUiConfig,
+    ) -> Arc<Self> {
         let mons = list_monitors();
         let clamped = if mons.is_empty() {
             0
         } else {
             monitor_index.min(mons.len() - 1)
         };
+        let (event_tx, _) = broadcast::channel(48);
+        let mut init_cpu = CpuSampler::new();
+        let init_tele = read_system_snapshot(&mut init_cpu, MediaInfo::default());
+
         Arc::new(Self {
             pin: RwLock::new(pin),
             monitor_index: AtomicUsize::new(clamped),
@@ -97,6 +112,9 @@ impl SharedEngine {
             stop_flag: AtomicBool::new(false),
             keyframe_requested: AtomicBool::new(true),
             monitors_cache: RwLock::new(mons),
+            ui_config: RwLock::new(ui_config),
+            telemetry: RwLock::new(init_tele),
+            media_slot: Arc::new(RwLock::new(MediaInfo::default())),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
                 latest_keyframe: None,
@@ -104,7 +122,12 @@ impl SharedEngine {
                 capture_fps: 0.0,
             }),
             frame_notify: Notify::new(),
+            event_tx,
         })
+    }
+
+    pub fn broadcast_json(&self, payload: &serde_json::Value) {
+        let _ = self.event_tx.send(payload.to_string());
     }
 
     pub fn refresh_monitors(&self) -> Vec<MonitorDesc> {
@@ -137,15 +160,31 @@ impl SharedEngine {
         let mut fs = self.frames.write().unwrap();
         fs.latest_packet = None;
         fs.latest_keyframe = None;
+        drop(fs);
+        self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
 
     pub fn set_quality(&self, q: String) {
         *self.quality.write().unwrap() = q;
         self.keyframe_requested.store(true, Ordering::Relaxed);
+        self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
 
     pub fn set_pin(&self, new_pin: String) {
         *self.pin.write().unwrap() = new_pin;
+    }
+
+    pub fn set_ui_config(&self, ui: MobileUiConfig) {
+        *self.ui_config.write().unwrap() = ui.clone();
+        self.broadcast_json(&serde_json::json!({"type": "ui_config", "data": ui}));
+    }
+
+    pub fn get_ui_config(&self) -> MobileUiConfig {
+        self.ui_config.read().unwrap().clone()
+    }
+
+    pub fn get_telemetry(&self) -> SystemTelemetry {
+        self.telemetry.read().unwrap().clone()
     }
 
     pub fn request_keyframe(&self) {
@@ -169,6 +208,38 @@ impl SharedEngine {
             touch_ready: true,
             screens: mons,
         }
+    }
+
+    pub fn spawn_telemetry_thread(self: &Arc<Self>) -> std::thread::JoinHandle<()> {
+        let eng = Arc::clone(self);
+        std::thread::spawn(move || {
+            let mut cpu = CpuSampler::new();
+            let media_watcher = MediaWatcher::spawn(Arc::clone(&eng.media_slot));
+            let mut last_broadcast = Instant::now() - Duration::from_secs(10);
+
+            while !eng.stop_flag.load(Ordering::Relaxed) {
+                let media = eng.media_slot.read().unwrap().clone();
+                let snap = read_system_snapshot(&mut cpu, media);
+                let prev = eng.telemetry.read().unwrap().clone();
+                *eng.telemetry.write().unwrap() = snap.clone();
+
+                if eng.active_clients.load(Ordering::Relaxed) > 0
+                    && (snap != prev || last_broadcast.elapsed() >= Duration::from_secs(3))
+                {
+                    eng.broadcast_json(&serde_json::json!({"type": "telemetry", "data": snap}));
+                    last_broadcast = Instant::now();
+                }
+
+                for _ in 0..12 {
+                    if eng.stop_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+
+            media_watcher.stop();
+        })
     }
 
     pub fn spawn_capture_thread(self: &Arc<Self>) -> std::thread::JoinHandle<()> {
@@ -261,7 +332,10 @@ fn check_auth(
             }
         }
     }
-    if addr.ip().is_loopback() && !headers.contains_key("cf-connecting-ip") && !headers.contains_key("x-forwarded-for") {
+    if addr.ip().is_loopback()
+        && !headers.contains_key("cf-connecting-ip")
+        && !headers.contains_key("x-forwarded-for")
+    {
         return true;
     }
     false
@@ -272,6 +346,8 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/", get(route_index))
         .route("/icon.png", get(route_icon))
         .route("/api/status", get(route_status))
+        .route("/api/ui-config", get(route_ui_config))
+        .route("/api/telemetry", get(route_telemetry))
         .route("/api/config", get(route_config))
         .route("/api/input", post(route_input))
         .route("/api/deck", post(route_deck))
@@ -315,9 +391,37 @@ async fn route_status(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if !check_auth(&eng, addr, &headers, &query) {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false, "error": "unauthorized"}))).into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"ok": false, "error": "unauthorized"})),
+        )
+            .into_response();
     }
     Json(eng.get_status()).into_response()
+}
+
+async fn route_ui_config(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    Json(eng.get_ui_config()).into_response()
+}
+
+async fn route_telemetry(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    Json(eng.get_telemetry()).into_response()
 }
 
 async fn route_config(
@@ -395,10 +499,21 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
     let in_flight = Arc::new(AtomicUsize::new(0));
     let paused = Arc::new(AtomicBool::new(false));
     let ack_notify = Arc::new(Notify::new());
-    let (status_tx, mut status_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::unbounded_channel::<(String, bool)>();
+    let mut bcast_rx = eng.event_tx.subscribe();
 
-    let init_msg = serde_json::json!({"type": "status", "data": eng.get_status()}).to_string();
-    let _ = status_tx.send(init_msg);
+    let _ = direct_tx.send((
+        serde_json::json!({"type": "status", "data": eng.get_status()}).to_string(),
+        true,
+    ));
+    let _ = direct_tx.send((
+        serde_json::json!({"type": "ui_config", "data": eng.get_ui_config()}).to_string(),
+        false,
+    ));
+    let _ = direct_tx.send((
+        serde_json::json!({"type": "telemetry", "data": eng.get_telemetry()}).to_string(),
+        false,
+    ));
 
     let eng_recv = Arc::clone(&eng);
     let in_flight_recv = Arc::clone(&in_flight);
@@ -451,12 +566,22 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
                             eng_recv.refresh_monitors();
                             eng_recv.request_keyframe();
                             let st = serde_json::json!({"type": "status", "data": eng_recv.get_status()}).to_string();
-                            let _ = status_tx.send(st);
+                            let _ = direct_tx.send((st, true));
                         }
                         "status" => {
                             eng_recv.refresh_monitors();
-                            let st = serde_json::json!({"type": "status", "data": eng_recv.get_status()}).to_string();
-                            let _ = status_tx.send(st);
+                            let _ = direct_tx.send((
+                                serde_json::json!({"type": "status", "data": eng_recv.get_status()}).to_string(),
+                                false,
+                            ));
+                            let _ = direct_tx.send((
+                                serde_json::json!({"type": "ui_config", "data": eng_recv.get_ui_config()}).to_string(),
+                                false,
+                            ));
+                            let _ = direct_tx.send((
+                                serde_json::json!({"type": "telemetry", "data": eng_recv.get_telemetry()}).to_string(),
+                                false,
+                            ));
                         }
                         _ => {}
                     }
@@ -478,15 +603,52 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
         let mut sent_first = false;
 
         loop {
-            while let Ok(txt) = status_rx.try_recv() {
+            while let Ok((txt, reset_key)) = direct_rx.try_recv() {
                 if ws_tx.send(Message::Text(txt.into())).await.is_err() {
                     return;
                 }
-                sent_first = false;
+                if reset_key {
+                    sent_first = false;
+                }
+            }
+
+            loop {
+                match bcast_rx.try_recv() {
+                    Ok(txt) => {
+                        let is_status = txt.contains("\"type\":\"status\"");
+                        if ws_tx.send(Message::Text(txt.into())).await.is_err() {
+                            return;
+                        }
+                        if is_status {
+                            sent_first = false;
+                        }
+                    }
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
             }
 
             if paused_send.load(Ordering::Relaxed) {
-                tokio::time::sleep(Duration::from_millis(60)).await;
+                tokio::select! {
+                    maybe_direct = direct_rx.recv() => {
+                        if let Some((txt, reset_key)) = maybe_direct {
+                            if ws_tx.send(Message::Text(txt.into())).await.is_err() {
+                                return;
+                            }
+                            if reset_key { sent_first = false; }
+                        } else {
+                            return;
+                        }
+                    }
+                    bcast_res = bcast_rx.recv() => {
+                        if let Ok(txt) = bcast_res {
+                            if ws_tx.send(Message::Text(txt.into())).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(80)) => {}
+                }
                 continue;
             }
 
@@ -516,7 +678,11 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
                     return;
                 }
             } else {
-                let _ = tokio::time::timeout(Duration::from_millis(60), eng_send.frame_notify.notified()).await;
+                let _ = tokio::time::timeout(
+                    Duration::from_millis(60),
+                    eng_send.frame_notify.notified(),
+                )
+                .await;
             }
         }
     });
