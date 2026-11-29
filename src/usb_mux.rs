@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 
 pub const USBMUXD_ADDR: &str = "127.0.0.1:27015";
 pub const IPAD_USB_PORT: u16 = 8586;
+pub const IPAD_VIDEO_PORT: u16 = 8587;
 
 const HANDSHAKE_HOST: &[u8; 8] = b"SDUSB01\n";
 const HANDSHAKE_IPAD: &[u8; 8] = b"SDUSBOK\n";
@@ -74,15 +75,26 @@ impl UsbBridgeManager {
         self.stop_flag.store(true, Ordering::Relaxed);
     }
 
-    pub fn start(self: &Arc<Self>, rt: &tokio::runtime::Runtime, local_http_port: u16) {
+    pub fn start(
+        self: &Arc<Self>,
+        rt: &tokio::runtime::Runtime,
+        local_http_port: u16,
+        root_dir: std::path::PathBuf,
+        engine: Arc<crate::server::SharedEngine>,
+    ) {
         self.stop_flag.store(false, Ordering::Relaxed);
         let mgr = Arc::clone(self);
         rt.spawn(async move {
-            mgr.run_supervisor(local_http_port).await;
+            mgr.run_supervisor(local_http_port, root_dir, engine).await;
         });
     }
 
-    async fn run_supervisor(self: Arc<Self>, local_http_port: u16) {
+    async fn run_supervisor(
+        self: Arc<Self>,
+        local_http_port: u16,
+        root_dir: std::path::PathBuf,
+        engine: Arc<crate::server::SharedEngine>,
+    ) {
         let mut tag_counter: u32 = 1;
         let active_workers: Arc<tokio::sync::Mutex<HashSet<u32>>> =
             Arc::new(tokio::sync::Mutex::new(HashSet::new()));
@@ -171,11 +183,23 @@ impl UsbBridgeManager {
                                         let mut workers = active_workers.lock().await;
                                         if workers.insert(dev_id_u32) {
                                             let mgr_c = Arc::clone(&self);
+                                            let mgr_v = Arc::clone(&self);
                                             let workers_c = Arc::clone(&active_workers);
+                                            let root_v = root_dir.clone();
+                                            let eng_v = Arc::clone(&engine);
+                                            let stop_v = Arc::clone(&self.stop_flag);
                                             tokio::spawn(async move {
+                                                let vid_task = tokio::spawn(crate::usb_video::run_device_video_loop(
+                                                    dev_id_u32,
+                                                    root_v,
+                                                    eng_v,
+                                                    stop_v,
+                                                    Arc::new(move |id| mgr_v.is_device_still_attached(id)),
+                                                ));
                                                 mgr_c
                                                     .device_bridge_loop(dev_id_u32, serial, local_http_port)
                                                     .await;
+                                                let _ = vid_task.await;
                                                 workers_c.lock().await.remove(&dev_id_u32);
                                             });
                                         }
@@ -298,12 +322,16 @@ impl UsbBridgeManager {
     }
 }
 
-/// Connect to a specific TCP port on an attached iOS device through Windows `usbmuxd`.
-async fn connect_usbmux_port(device_id: u32, device_port: u16) -> std::io::Result<TcpStream> {
+/// Connect to any TCP port on an attached iOS device through Windows `usbmuxd` with magic handshake.
+pub async fn connect_usbmux_raw(
+    device_id: u32,
+    device_port: u16,
+    magic_host: &[u8; 8],
+    magic_ipad: &[u8; 8],
+) -> std::io::Result<TcpStream> {
     let mut stream = TcpStream::connect(USBMUXD_ADDR).await?;
     let _ = stream.set_nodelay(true);
 
-    // usbmuxd expects PortNumber in network byte order (big-endian u16) as integer
     let port_be = device_port.swap_bytes();
     let xml = format!(
         concat!(
@@ -313,7 +341,7 @@ async fn connect_usbmux_port(device_id: u32, device_port: u16) -> std::io::Resul
             "<key>MessageType</key><string>Connect</string>",
             "<key>DeviceID</key><integer>{}</integer>",
             "<key>PortNumber</key><integer>{}</integer>",
-            "<key>ClientVersionString</key><string>StreamDeskIOS-3.1</string>",
+            "<key>ClientVersionString</key><string>StreamDeskIOS-4.0</string>",
             "<key>ProgName</key><string>StreamDeskIOS</string>",
             "</dict></plist>"
         ),
@@ -328,17 +356,16 @@ async fn connect_usbmux_port(device_id: u32, device_port: u16) -> std::io::Resul
     if extract_plist_int(&resp, "Number") != Some(0) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::ConnectionRefused,
-            "iPad app not listening on port 8586",
+            "iPad app not listening on target USB port",
         ));
     }
 
-    // Verify StreamDesk USB handshake
-    stream.write_all(HANDSHAKE_HOST).await?;
+    stream.write_all(magic_host).await?;
     let mut ack = [0u8; 8];
     tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut ack))
         .await
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake timeout"))??;
-    if &ack != HANDSHAKE_IPAD {
+    if &ack != magic_ipad {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "invalid StreamDesk USB handshake",
@@ -346,6 +373,10 @@ async fn connect_usbmux_port(device_id: u32, device_port: u16) -> std::io::Resul
     }
 
     Ok(stream)
+}
+
+async fn connect_usbmux_port(device_id: u32, device_port: u16) -> std::io::Result<TcpStream> {
+    connect_usbmux_raw(device_id, device_port, HANDSHAKE_HOST, HANDSHAKE_IPAD).await
 }
 
 /// Core bidirectional stream multiplexer between a single USB pipe and local HTTP/WS server `127.0.0.1:<local_http_port>`.

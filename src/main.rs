@@ -6,6 +6,7 @@ mod server;
 mod telemetry;
 mod tray;
 mod usb_mux;
+mod usb_video;
 mod win_capture;
 
 use config::app_root_dir;
@@ -148,6 +149,17 @@ fn main() -> eframe::Result<()> {
         log.push_str(&format!(
             "9:vdd_health:installed={} healthy={} id={} igpu={:?}\n",
             vdd.installed, vdd.healthy, vdd.instance_id, vdd.integrated_gpu
+        ));
+        let dxgi_outs = win_capture::list_dxgi_outputs();
+        let ff_found = usb_video::find_ffmpeg_exe(&root_dir).is_some();
+        let mut ab = usb_video::AnnexBParser::new();
+        let sample_nals = ab.push(b"\x00\x00\x00\x01\x67\x42\x00\x1e\x00\x00\x01\x68\xce\x3c\x80\x00\x00\x00\x01\x65\x88\x84\x00\x00\x00\x01");
+        let nal_types: Vec<u8> = sample_nals.iter().map(|n| n[0] & 0x1F).collect();
+        log.push_str(&format!(
+            "10:usb_h264_ready:dxgi_outputs={} ffmpeg={} annexb_nals={:?}\n",
+            dxgi_outs.len(),
+            ff_found,
+            nal_types
         ));
         let _ = std::fs::write("selftest.log", &log);
         return Ok(());

@@ -25,8 +25,12 @@ xcrun --sdk iphoneos clang \
   -framework UIKit \
   -framework Foundation \
   -framework WebKit \
+  -framework AVFoundation \
+  -framework CoreMedia \
+  -framework QuartzCore \
   "$SCRIPT_DIR/src/main.m" \
   "$SCRIPT_DIR/src/UsbBridge.m" \
+  "$SCRIPT_DIR/src/DirectVideoBridge.m" \
   "$SCRIPT_DIR/src/AppDelegate.m" \
   -o "$APP_DIR/StreamDesk"
 

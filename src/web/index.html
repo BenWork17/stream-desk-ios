@@ -1881,7 +1881,16 @@
       sendWsJson({ cmd: 'config', quality: q });
     }
 
+    var isNativeApp = (window.location.search.indexOf('native=1') >= 0);
+
     function switchTab(tab) {
+      if (tab === 'mon' && isNativeApp && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.streamdesk) {
+        try {
+          window.webkit.messageHandlers.streamdesk.postMessage({ action: 'show_native_video' });
+          if (ws && ws.readyState === 1) ws.send('p');
+          return;
+        } catch (e) {}
+      }
       isDeckTab = (tab === 'deck');
       document.getElementById('tab-mon').className = isDeckTab ? 'btn' : 'btn active';
       document.getElementById('tab-deck').className = isDeckTab ? 'btn active' : 'btn';
@@ -1896,6 +1905,13 @@
       if (ws && ws.readyState === 1) {
         ws.send(isDeckTab ? 'p' : 'r');
       }
+    }
+
+    if (isNativeApp) {
+      // When opened inside StreamDesk iOS v4.0 native H.264 app, WKWebView serves the 2-page Stream Deck while native AVSampleBufferDisplayLayer renders 60 FPS Hardware H.264 Monitor!
+      window.addEventListener('load', function () {
+        switchTab('deck');
+      }, false);
     }
 
     function hideBar() {

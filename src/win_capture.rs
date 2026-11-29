@@ -438,32 +438,12 @@ impl GdiCapturer {
         self.prev_bgra.copy_from_slice(&self.work_bgra);
         self.last_motion = Instant::now();
 
-        // 4. Heavy motion (>= 45% screen changed):
-        // On Retina > 1280px, downscale 2x (1/4 pixels!) with hardware-accelerated 4:2:0 JPEG
-        // so iPad Air 1 (Apple A7) decodes in ~6ms (50-60 FPS!), then snaps to 2048px 4:4:4 Q=95 140ms later!
+        // 4. Heavy motion (>= 45% screen changed): keep sharp native resolution (cap 1440px only for >1440px Wi-Fi JPEG)
         if dirty_tile_count * 100 >= (GRID_COLS * GRID_ROWS) * 45 {
             self.jpg_scratch.clear();
-            if ow > 1280 {
-                let hw = (ow / 2).max(1);
-                let hh = (oh / 2).max(1);
-                self.tile_bgra_scratch.resize(hw * hh * 4, 0);
-                let src_u32 = unsafe { std::slice::from_raw_parts(self.work_bgra.as_ptr() as *const u32, ow * oh) };
-                let dst_u32 = unsafe { std::slice::from_raw_parts_mut(self.tile_bgra_scratch.as_mut_ptr() as *mut u32, hw * hh) };
-                for y in 0..hh {
-                    let srow = (y * 2) * ow;
-                    let drow = y * hw;
-                    for x in 0..hw {
-                        dst_u32[drow + x] = src_u32[srow + x * 2];
-                    }
-                }
-                Encoder::new(&mut self.jpg_scratch, preset.motion_q)
-                    .encode(&self.tile_bgra_scratch, hw as u16, hh as u16, ColorType::Bgra)
-                    .ok()?;
-            } else {
-                Encoder::new(&mut self.jpg_scratch, preset.motion_q)
-                    .encode(&self.work_bgra, out_w as u16, out_h as u16, ColorType::Bgra)
-                    .ok()?;
-            }
+            Encoder::new(&mut self.jpg_scratch, preset.motion_q)
+                .encode(&self.work_bgra, out_w as u16, out_h as u16, ColorType::Bgra)
+                .ok()?;
             self.needs_sharp_refresh = true;
             let pkt = pack_tiles(out_w as u16, out_h as u16, &[(0, 0, out_w as u16, out_h as u16, self.jpg_scratch.as_slice())]);
             return Some((pkt, true));
@@ -1095,4 +1075,114 @@ pub fn repair_vdd_driver(root_dir: &std::path::Path, instance_id: &str, igpu: Op
     };
 
     shell_execute_hidden("runas", "cmd.exe", &params, "");
+}
+
+// --- Native DXGI Adapter/Output Enumeration (Exact mapping for FFmpeg `ddagrab` 60 FPS capture) ---
+
+#[derive(Debug, Clone)]
+pub struct DxgiOutputMatch {
+    pub adapter_idx: u32,
+    pub output_idx: u32,
+    pub rect: (i32, i32, i32, i32), // (x, y, width, height)
+}
+
+/// Enumerate all active Windows DXGI outputs via `CreateDXGIFactory1` COM ABI (zero extra crates).
+pub fn list_dxgi_outputs() -> Vec<DxgiOutputMatch> {
+    use core::ffi::c_void;
+
+    #[repr(C)]
+    struct RawGuid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    #[repr(C)]
+    struct RawDxgiOutputDesc {
+        device_name: [u16; 32],
+        desktop_coordinates: RECT,
+        attached_to_desktop: i32,
+        rotation: i32,
+        monitor: *mut c_void,
+    }
+
+    #[link(name = "dxgi")]
+    extern "system" {
+        fn CreateDXGIFactory1(riid: *const RawGuid, pp_factory: *mut *mut c_void) -> i32;
+    }
+
+    const IID_IDXGIFACTORY1: RawGuid = RawGuid {
+        data1: 0x770aae78,
+        data2: 0xf26f,
+        data3: 0x4dba,
+        data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87],
+    };
+
+    let mut results = Vec::new();
+    unsafe {
+        let mut factory: *mut c_void = ptr::null_mut();
+        if CreateDXGIFactory1(&IID_IDXGIFACTORY1, &mut factory) < 0 || factory.is_null() {
+            return results;
+        }
+
+        let factory_vtbl = *(factory as *const *const *const c_void);
+        let enum_adapters1: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*factory_vtbl.add(12));
+        let release_fn = |obj: *mut c_void| {
+            let vt = *(obj as *const *const *const c_void);
+            let rel: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vt.add(2));
+            rel(obj);
+        };
+
+        for a_idx in 0..8u32 {
+            let mut adapter: *mut c_void = ptr::null_mut();
+            if enum_adapters1(factory, a_idx, &mut adapter) < 0 || adapter.is_null() {
+                break;
+            }
+            let adapter_vtbl = *(adapter as *const *const *const c_void);
+            let enum_outputs: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute(*adapter_vtbl.add(7));
+
+            for o_idx in 0..16u32 {
+                let mut output: *mut c_void = ptr::null_mut();
+                if enum_outputs(adapter, o_idx, &mut output) < 0 || output.is_null() {
+                    break;
+                }
+                let output_vtbl = *(output as *const *const *const c_void);
+                let get_desc: unsafe extern "system" fn(*mut c_void, *mut RawDxgiOutputDesc) -> i32 =
+                    std::mem::transmute(*output_vtbl.add(7));
+
+                let mut desc: RawDxgiOutputDesc = std::mem::zeroed();
+                if get_desc(output, &mut desc) >= 0 && desc.attached_to_desktop != 0 {
+                    let r = desc.desktop_coordinates;
+                    results.push(DxgiOutputMatch {
+                        adapter_idx: a_idx,
+                        output_idx: o_idx,
+                        rect: (r.left, r.top, r.right - r.left, r.bottom - r.top),
+                    });
+                }
+                release_fn(output);
+            }
+            release_fn(adapter);
+        }
+        release_fn(factory);
+    }
+    results
+}
+
+pub fn find_dxgi_for_monitor(mon: &MonitorDesc) -> Option<(u32, u32)> {
+    let outputs = list_dxgi_outputs();
+    for o in &outputs {
+        if o.rect == (mon.x, mon.y, mon.width, mon.height) {
+            return Some((o.adapter_idx, o.output_idx));
+        }
+    }
+    // Fallback by origin match (in case DPI scaling slightly differs)
+    for o in &outputs {
+        if o.rect.0 == mon.x && o.rect.1 == mon.y {
+            return Some((o.adapter_idx, o.output_idx));
+        }
+    }
+    None
 }

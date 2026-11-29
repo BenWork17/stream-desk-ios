@@ -431,7 +431,12 @@ impl StreamDeskGui {
         self.engine.refresh_monitors();
         self.capture_thread = Some(self.engine.spawn_capture_thread());
         self.telemetry_thread = Some(self.engine.spawn_telemetry_thread());
-        self.engine.usb_mgr.start(&self.rt, self.cfg.port);
+        self.engine.usb_mgr.start(
+            &self.rt,
+            self.cfg.port,
+            self.root_dir.clone(),
+            Arc::clone(&self.engine),
+        );
 
         let router = build_router(Arc::clone(&self.engine));
         let port = self.cfg.port;
@@ -2456,7 +2461,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v3.3")
+                                egui::RichText::new("v4.0")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),

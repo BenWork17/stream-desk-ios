@@ -214,6 +214,12 @@ impl SharedEngine {
         self.keyframe_requested.store(true, Ordering::Relaxed);
     }
 
+    pub fn set_external_fps(&self, fps: f32) {
+        if let Ok(mut fs) = self.frames.write() {
+            fs.capture_fps = fps;
+        }
+    }
+
     pub fn get_status(&self) -> EngineStatus {
         let mons = self.monitors_cache.read().unwrap().clone();
         let idx = if mons.is_empty() {
