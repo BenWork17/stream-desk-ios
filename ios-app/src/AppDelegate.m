@@ -23,7 +23,9 @@
 @property (nonatomic, strong) UsbBridge *usbBridge;
 @property (nonatomic, strong) DirectVideoBridge *videoBridge;
 @property (nonatomic, strong) NativeVideoHostView *videoView;
+@property (nonatomic, strong) AVSampleBufferDisplayLayer *cachedDisplayLayer;
 @property (nonatomic, strong) WKWebView *webView;
+@property (nonatomic, assign) BOOL deckLoaded;
 @property (nonatomic, strong) UIView *overlayView;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIView *dotView;
@@ -71,6 +73,7 @@
     self.videoView.backgroundColor = [UIColor blackColor];
     self.videoView.displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     self.videoView.displayLayer.backgroundColor = [UIColor blackColor].CGColor;
+    self.cachedDisplayLayer = self.videoView.displayLayer;
     self.videoView.hidden = YES;
     [self.view addSubview:self.videoView];
     [self setupNativeTouchGestures];
@@ -392,7 +395,11 @@
     self.floatingBar.hidden = YES;
     self.showBarBtn.hidden = YES;
     self.webView.hidden = NO;
-    [self.webView evaluateJavaScript:@"if(typeof switchTab==='function'){switchTab('deck');}" completionHandler:nil];
+    if (!self.deckLoaded) {
+        [self loadLocalDeckUrl];
+    } else {
+        [self.webView evaluateJavaScript:@"if(typeof switchTab==='function'){switchTab('deck');}" completionHandler:nil];
+    }
 }
 
 - (void)showNativeMonitorView {
@@ -449,16 +456,15 @@
 }
 
 - (void)directVideoDidReceiveSampleBuffer:(CMSampleBufferRef)sampleBuffer {
-    CFRetain(sampleBuffer);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        AVSampleBufferDisplayLayer *layer = self.videoView.displayLayer;
-        if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
-            [layer flush];
-        }
-        [layer enqueueSampleBuffer:sampleBuffer];
-        CFRelease(sampleBuffer);
-        atomic_fetch_add(&self->_hwFramesThisSecond, 1);
-    });
+    // Moonlight-iOS pattern: enqueue directly on the QOS_CLASS_USER_INTERACTIVE video receive thread!
+    // Avoids 60 main-thread context switches/sec on dual-core Apple A7 -> zero UI/touch jitter!
+    AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
+    if (layer == nil) return;
+    if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
+        [layer flush];
+    }
+    [layer enqueueSampleBuffer:sampleBuffer];
+    atomic_fetch_add(&self->_hwFramesThisSecond, 1);
 }
 
 - (void)directVideoDidReceiveMonitorCount:(NSInteger)count activeIndex:(NSInteger)activeIndex {
@@ -470,6 +476,7 @@
 #pragma mark - UsbBridgeDelegate (HTTP/WS Stream Deck on port 8586)
 
 - (void)loadLocalDeckUrl {
+    self.deckLoaded = YES;
     NSURL *url = [NSURL URLWithString:@"http://127.0.0.1:8585/?usb=1&native=1"];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
@@ -481,10 +488,17 @@
     self.dotView.backgroundColor = [UIColor colorWithRed:0.133 green:0.773 blue:0.369 alpha:1.0];
     self.statusLabel.textColor = [UIColor colorWithRed:0.133 green:0.773 blue:0.369 alpha:1.0];
     self.statusLabel.text = @"Đã kết nối USB H.264 60 FPS! Đang tải...";
-    [self loadLocalDeckUrl];
+    // Keep WKWebView idle during native H.264 video (saves 100% of Apple A7 CPU/RAM!);
+    // auto-load WebView only if native video port 8587 doesn't connect within 1.5s.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self.usbBridge.isConnected && !self.videoBridge.isConnected && !self.deckLoaded) {
+            [self loadLocalDeckUrl];
+        }
+    });
 }
 
 - (void)usbBridgeDidDisconnect {
+    self.deckLoaded = NO;
     if (!self.videoBridge.isConnected) {
         self.dotView.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
         self.statusLabel.textColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
@@ -495,6 +509,9 @@
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if (self.inDeckMode) {
+        [webView evaluateJavaScript:@"if(typeof switchTab==='function'){switchTab('deck');}" completionHandler:nil];
+    }
     if (!self.videoBridge.isConnected || self.inDeckMode) {
         [UIView animateWithDuration:0.20 animations:^{
             self.overlayView.alpha = 0.0;

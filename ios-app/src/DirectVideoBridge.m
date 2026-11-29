@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <pthread.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -94,7 +95,8 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
     _running = YES;
     [_lock unlock];
 
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
         [self runAcceptLoop];
     });
 }
@@ -181,7 +183,7 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
 
             setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
             setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-            int rcvBuf = 512 * 1024;
+            int rcvBuf = 1024 * 1024;
             setsockopt(cfd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, sizeof(rcvBuf));
 
             struct timeval tv;
@@ -218,6 +220,7 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
 
             uint8_t *buf = (uint8_t *)malloc(kMaxVideoPacket);
             uint8_t hdr[5];
+            BOOL needResetDecoder = YES;
             while (_running) {
                 if (!vReadExact(cfd, hdr, 5)) break;
                 uint8_t kind = hdr[0];
@@ -245,6 +248,7 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                             if (st == noErr && newDesc != NULL) {
                                 if (_formatDesc != NULL) CFRelease(_formatDesc);
                                 _formatDesc = newDesc;
+                                needResetDecoder = YES;
                                 [self.delegate directVideoDidReceiveConfigWidth:w
                                                                          height:h
                                                                      formatDesc:_formatDesc];
@@ -252,6 +256,7 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                         }
                     }
                 } else if (kind == kPktH264AU && plen > 4 && _formatDesc != NULL) {
+                    BOOL isIdr = (plen >= 5) && ((buf[4] & 0x1F) == 5);
                     void *mem = malloc(plen);
                     if (mem != NULL) {
                         memcpy(mem, buf, plen);
@@ -284,6 +289,12 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                                 if (attachments != NULL && CFArrayGetCount(attachments) > 0) {
                                     CFMutableDictionaryRef dict = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
                                     CFDictionarySetValue(dict, kCMSampleAttachmentKey_DisplayImmediately, kCFBooleanTrue);
+                                    if (!isIdr) {
+                                        CFDictionarySetValue(dict, kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
+                                    } else if (needResetDecoder) {
+                                        CFDictionarySetValue(dict, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, kCFBooleanTrue);
+                                        needResetDecoder = NO;
+                                    }
                                 }
                                 [self.delegate directVideoDidReceiveSampleBuffer:sb];
                                 CFRelease(sb);

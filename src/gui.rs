@@ -350,9 +350,10 @@ impl StreamDeskGui {
             applied_visual_theme: desktop_theme_id,
         };
 
+        let hz_msg = ensure_vdd_display_60hz();
         app.start_all();
-        if let Some(hz_msg) = ensure_vdd_display_60hz() {
-            app.set_log(hz_msg);
+        if let Some(m) = hz_msg {
+            app.set_log(m);
         }
         app
     }
@@ -2466,7 +2467,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v4.2")
+                                egui::RichText::new("v4.3")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),

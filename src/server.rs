@@ -61,6 +61,7 @@ pub struct EngineStatus {
     pub quality: String,
     pub capture_fps: f32,
     pub video_engine: String,
+    pub last_video_error: String,
     pub clients: usize,
     pub touch_ready: bool,
     pub screens: Vec<MonitorDesc>,
@@ -82,6 +83,7 @@ pub struct SharedEngine {
     pub active_ws_video_clients: AtomicUsize,
     pub native_video_active: AtomicBool,
     pub video_engine: RwLock<String>,
+    pub last_video_error: RwLock<String>,
     pub stop_flag: AtomicBool,
     pub keyframe_requested: AtomicBool,
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
@@ -122,6 +124,7 @@ impl SharedEngine {
             active_ws_video_clients: AtomicUsize::new(0),
             native_video_active: AtomicBool::new(false),
             video_engine: RwLock::new(String::new()),
+            last_video_error: RwLock::new(String::new()),
             stop_flag: AtomicBool::new(false),
             keyframe_requested: AtomicBool::new(true),
             monitors_cache: RwLock::new(mons),
@@ -234,6 +237,13 @@ impl SharedEngine {
         }
     }
 
+    pub fn set_last_video_error(&self, err: &str) {
+        if let Ok(mut le) = self.last_video_error.write() {
+            le.clear();
+            le.push_str(err);
+        }
+    }
+
     pub fn get_status(&self) -> EngineStatus {
         let mons = self.monitors_cache.read().unwrap().clone();
         let idx = if mons.is_empty() {
@@ -243,12 +253,14 @@ impl SharedEngine {
         };
         let fps = self.frames.read().unwrap().capture_fps;
         let video_engine = self.video_engine.read().unwrap().clone();
+        let last_video_error = self.last_video_error.read().unwrap().clone();
         EngineStatus {
             count: mons.len(),
             monitor: idx,
             quality: self.quality.read().unwrap().clone(),
             capture_fps: fps,
             video_engine,
+            last_video_error,
             clients: self.active_clients.load(Ordering::Relaxed),
             touch_ready: true,
             screens: mons,
