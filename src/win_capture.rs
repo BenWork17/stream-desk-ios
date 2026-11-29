@@ -767,7 +767,17 @@ pub fn handle_deck_action(action: &str) {
     if let Some(target) = trimmed.strip_prefix("open:") {
         let t = target.trim();
         if !t.is_empty() {
-            shell_execute("open", t, "", "");
+            let normalized = if !t.contains("://")
+                && !t.contains('\\')
+                && !t.ends_with(".exe")
+                && !t.ends_with(':')
+                && t.contains('.')
+            {
+                format!("https://{}", t)
+            } else {
+                t.to_string()
+            };
+            shell_execute("open", &normalized, "", "");
         }
         return;
     }

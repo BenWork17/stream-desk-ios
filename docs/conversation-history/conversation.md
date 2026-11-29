@@ -1269,3 +1269,33 @@ Triển khai chức năng đó cho ứng dụng của tôi
 ### Assistant (2026-11-29T11:05:32Z)
 
 Đang biên dịch `StreamDeskIOS.exe` v3.1 (tích hợp cầu nối `usbmuxd` Type-C to Lightning) và chạy kiểm thử tự động bộ ghép kênh USB...
+
+### Assistant (2026-11-29T11:06:22Z)
+
+Đã biên dịch sạch `StreamDeskIOS.exe` v3.1 (kiểm thử `usbmuxd` + bộ ghép kênh USB thành công) và push lên GitHub (`1c13bd5`). Hiện đang chờ GitHub Actions (`macos-15`) tự biên dịch file `StreamDesk-iOS12.ipa` và tải thẳng về thư mục `D:\stream-desk-ios`...
+
+### Assistant (2026-11-29T11:07:20Z)
+
+Đã triển khai hoàn chỉnh **StreamDesk iOS v3.1 — Truyền trực tiếp qua cáp Type-C to Lightning**, biên dịch thành công cả ứng dụng **Windows Rust** lẫn **app iOS 12 native (`.ipa`)** trên GitHub Actions `macos-15` và tải sẵn file `.ipa` về máy cho bạn!
+
+### 1. Những gì đã xây dựng & kiểm thử
+* **Phía Windows ([StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) — `6.58 MB`):**
+  * Thêm cầu nối `usbmuxd` thuần Rust trong [usb_mux.rs](file:///D:/stream-desk-ios/src/usb_mux.rs) kết nối trực tiếp tới `Apple Mobile Device Service` (`127.0.0.1:27015`), kèm bộ ghép kênh đa luồng HTTP/WebSocket độ trễ `< 2 ms` (`TCP_NODELAY`) và bộ tự phát hiện **USB Tethering (`172.20.10.x`)** nếu cắm iPhone/iPad có SIM.
+  * Thêm chế độ **`Cáp USB (Lightning)`** trong [gui.rs](file:///D:/stream-desk-ios/src/gui.rs) (không cần mở Cloudflare/Wi-Fi), bảng chẩn đoán trực tiếp 3 trạng thái (*Apple Service* ➔ *Thiết bị USB* ➔ *Đường hầm `< 2 ms`*) và nhãn **`⚡ USB Trực tiếp`** trên thanh tiêu đề (tự động nhận ngay cả khi bạn đang ở chế độ mạng khác).
+  * Kiểm thử tự động đạt `EXIT=0x00000000`, `8:usb_mux_loopback=true`, `4:4:4 HD = 805.8 FPS`, và `/api/usb` xác nhận `service_available: true` trên máy tính của bạn.
+* **Phía iPad ([StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) — `36.9 KB`):**
+  * Viết ứng dụng iOS native thuần Objective-C (`arm64`, `iOS 12.0+`) tại [UsbBridge.m](file:///D:/stream-desk-ios/ios-app/src/UsbBridge.m) & [AppDelegate.m](file:///D:/stream-desk-ios/ios-app/src/AppDelegate.m) (tự chống tắt màn hình, toàn màn hình Retina `2048×1536`, nạp trực tiếp toàn bộ giao diện 4:4:4 + Dashboard 2 trang + 6 Theme + 16 nút tùy chỉnh qua proxy nội bộ `127.0.0.1:8585` mà **không cần nhập PIN**).
+  * Tạo workflow tự động build trên macOS tại [build-ios-ipa.yml](file:///D:/stream-desk-ios/.github/workflows/build-ios-ipa.yml) — đã chạy thành công trên `macos-15` trong `30 giây`, đóng gói đầy đủ binary `arm64`, icon iPad Retina và `LaunchScreen.storyboardc`.
+
+### 2. Cách dùng ngay qua cáp Type-C to Lightning (3 bước)
+1. Cài file [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) (đã tải sẵn ngay trong thư mục dự án) lên iPad bằng **Sideloadly** (trên iPad vào *Cài đặt ➔ Cài đặt chung ➔ Quản lý thiết bị* bấm **Tin cậy** chứng chỉ Apple ID của bạn).
+2. Cắm cáp **Type-C to Lightning** từ laptop Windows sang iPad và mở [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) (có thể chọn chế độ **`Cáp USB (Lightning)`** để chạy hoàn toàn offline không cần Internet).
+3. Mở app **StreamDesk** trên iPad ➔ màn hình phụ `4:4:4` và Stream Deck 2 trang sẽ **tự kết nối ngay lập tức** không cần quét QR hay nhập mã PIN!
+
+### 3. Liên kết GitHub
+* **Mã nguồn (`main`, commit `1c13bd5`):** https://github.com/BenWork17/stream-desk-ios
+* **Tải `StreamDesk-iOS12.ipa` (GitHub Release):** https://github.com/BenWork17/stream-desk-ios/releases/tag/ios-latest
+
+## Turn 37 — User (2026-11-29T11:18:04Z)
+
+Trong phần custom app là thêm các nút mở các trang web tôi hay bật trên trình duyệt để tôi tự thêm vào mà hình các nút của tôi

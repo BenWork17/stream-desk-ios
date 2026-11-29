@@ -66,6 +66,29 @@ pub fn default_deck_buttons() -> Vec<DeckButton> {
     ]
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedWebsite {
+    pub name: String,
+    pub url: String,
+    pub icon: String,
+    pub accent: String,
+}
+
+pub fn default_saved_websites() -> Vec<SavedWebsite> {
+    vec![
+        SavedWebsite { name: "YouTube".into(), url: "https://youtube.com".into(), icon: "youtube".into(), accent: "rose".into() },
+        SavedWebsite { name: "Facebook".into(), url: "https://facebook.com".into(), icon: "browser".into(), accent: "media".into() },
+        SavedWebsite { name: "ChatGPT".into(), url: "https://chatgpt.com".into(), icon: "sparkle".into(), accent: "audio".into() },
+        SavedWebsite { name: "Gemini".into(), url: "https://gemini.google.com".into(), icon: "sparkle".into(), accent: "sys".into() },
+        SavedWebsite { name: "GitHub".into(), url: "https://github.com".into(), icon: "code".into(), accent: "neutral".into() },
+        SavedWebsite { name: "Gmail".into(), url: "https://mail.google.com".into(), icon: "mail".into(), accent: "rose".into() },
+        SavedWebsite { name: "Zalo Web".into(), url: "https://chat.zalo.me".into(), icon: "chat".into(), accent: "media".into() },
+        SavedWebsite { name: "Spotify".into(), url: "https://open.spotify.com".into(), icon: "music".into(), accent: "audio".into() },
+        SavedWebsite { name: "Google Drive".into(), url: "https://drive.google.com".into(), icon: "folder".into(), accent: "edit".into() },
+        SavedWebsite { name: "Notion".into(), url: "https://notion.so".into(), icon: "book".into(), accent: "neutral".into() },
+    ]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub pin: String,
@@ -85,6 +108,8 @@ pub struct AppConfig {
     pub sync_desktop_theme: bool,
     #[serde(default = "default_deck_buttons")]
     pub deck_buttons: Vec<DeckButton>,
+    #[serde(default = "default_saved_websites")]
+    pub saved_websites: Vec<SavedWebsite>,
 }
 
 impl AppConfig {
@@ -110,6 +135,7 @@ impl Default for AppConfig {
             theme: default_theme(),
             sync_desktop_theme: true,
             deck_buttons: default_deck_buttons(),
+            saved_websites: default_saved_websites(),
         }
     }
 }

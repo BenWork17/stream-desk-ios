@@ -1,6 +1,6 @@
 use crate::config::{
     default_deck_buttons, generate_pin, get_hostname, get_lan_ip, load_or_create_config,
-    save_config, AppConfig, NetMode,
+    save_config, AppConfig, NetMode, SavedWebsite,
 };
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
@@ -207,7 +207,15 @@ const ACTION_PRESETS: [(&str, &str); 21] = [
     ("switch_monitor_tab", "Chuyển iPad về Màn hình phụ"),
 ];
 
-const ICON_OPTIONS: [(&str, &str); 22] = [
+const ICON_OPTIONS: [(&str, &str); 29] = [
+    ("browser", "Web / Trình duyệt"),
+    ("youtube", "YouTube / Video"),
+    ("sparkle", "AI / ChatGPT / Gemini"),
+    ("code", "Code / GitHub"),
+    ("mail", "Email / Gmail"),
+    ("chat", "Nhắn tin / Zalo"),
+    ("music", "Âm nhạc / Spotify"),
+    ("book", "Ghi chú / Notion"),
     ("mute", "Tắt loa"),
     ("vol_down", "Loa nhỏ"),
     ("vol_up", "Loa lớn"),
@@ -225,11 +233,22 @@ const ICON_OPTIONS: [(&str, &str); 22] = [
     ("undo", "Hoàn tác"),
     ("redo", "Làm lại"),
     ("save", "Lưu tệp"),
-    ("browser", "Trình duyệt"),
-    ("folder", "Thư mục"),
+    ("folder", "Thư mục / Drive"),
     ("terminal", "Dòng lệnh"),
     ("lock", "Khóa máy"),
     ("star", "Ngôi sao"),
+];
+
+const APP_PRESETS: [(&str, &str, &str, &str); 9] = [
+    ("Chrome", "chrome.exe", "browser", "media"),
+    ("Edge", "msedge.exe", "browser", "media"),
+    ("VS Code", "code", "code", "sys"),
+    ("Spotify", "spotify:", "music", "audio"),
+    ("Explorer", "explorer.exe", "folder", "edit"),
+    ("Notepad", "notepad.exe", "book", "neutral"),
+    ("Calculator", "calc.exe", "grid", "neutral"),
+    ("Terminal", "wt.exe", "terminal", "neutral"),
+    ("Cài đặt", "ms-settings:", "star", "sys"),
 ];
 
 const ACCENT_OPTIONS: [(&str, &str); 6] = [
@@ -266,6 +285,9 @@ pub struct StreamDeskGui {
     really_quit: Arc<AtomicBool>,
     active_tab: NavTab,
     selected_btn_idx: usize,
+    btn_editor_mode: u8, // 0 = Web, 1 = Shortcut, 2 = App
+    new_web_name: String,
+    new_web_url: String,
     preview_page: usize, // 0 = Dashboard preview, 1 = Deck preview
     applied_visual_theme: String,
 }
@@ -319,6 +341,9 @@ impl StreamDeskGui {
             really_quit,
             active_tab: NavTab::Connect,
             selected_btn_idx: 0,
+            btn_editor_mode: 1,
+            new_web_name: String::new(),
+            new_web_url: String::new(),
             preview_page: 0,
             applied_visual_theme: desktop_theme_id,
         };
@@ -1536,27 +1561,30 @@ impl StreamDeskGui {
 
     fn render_buttons_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
         let mut changed = false;
+        let idx = self
+            .selected_btn_idx
+            .min(self.cfg.deck_buttons.len().saturating_sub(1));
 
         ui.columns(2, |cols| {
-            // Left: Interactive 4x4 Button Matrix
+            // Left: Interactive 4x4 Button Matrix + Personal Saved Websites Library
             panel_card(pal).show(&mut cols[0], |ui| {
                 ui.set_min_height(500.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
                             egui::RichText::new("Bố cục 16 phím Stream Deck")
-                                .size(16.5)
+                                .size(16.0)
                                 .strong()
                                 .color(pal.ink),
                         );
                         ui.label(
-                            egui::RichText::new("Bấm vào một ô bất kỳ để chỉnh sửa — tự đồng bộ sang iPad.")
-                                .size(11.8)
+                            egui::RichText::new("Chọn 1 ô rồi gán trang web, phím tắt hoặc ứng dụng bên dưới.")
+                                .size(11.5)
                                 .color(pal.ink_2),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Khôi phục mặc định").clicked() {
+                        if ui.small_button("Mặc định").clicked() {
                             self.cfg.deck_buttons = default_deck_buttons();
                             changed = true;
                             self.set_log("Đã khôi phục 16 phím Stream Deck về mặc định.");
@@ -1564,37 +1592,37 @@ impl StreamDeskGui {
                     });
                 });
 
-                ui.add_space(16.0);
+                ui.add_space(10.0);
                 let avail_w = ui.available_width();
-                let gap = 8.0;
-                let cell_w = ((avail_w - gap * 3.0) / 4.0).max(74.0);
-                let cell_h = 84.0;
+                let gap = 6.0;
+                let cell_w = ((avail_w - gap * 3.0) / 4.0).max(70.0);
+                let cell_h = 66.0;
 
                 for row in 0..4 {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         for col in 0..4 {
-                            let idx = row * 4 + col;
-                            let btn = &self.cfg.deck_buttons[idx];
-                            let is_sel = self.selected_btn_idx == idx;
+                            let i = row * 4 + col;
+                            let btn = &self.cfg.deck_buttons[i];
+                            let is_sel = self.selected_btn_idx == i;
                             let ac = accent_color(&btn.accent, pal);
+                            let is_web = is_web_action(&btn.action);
+                            let is_app = !is_web && btn.action.starts_with("open:");
 
                             let (rect, resp) = ui.allocate_exact_size(
                                 egui::vec2(cell_w, cell_h),
                                 egui::Sense::click(),
                             );
                             let p = ui.painter();
-                            let fill = if is_sel {
-                                pal.surface_2
-                            } else if resp.hovered() {
+                            let fill = if is_sel || resp.hovered() {
                                 pal.surface_2
                             } else {
                                 pal.well
                             };
-                            p.rect_filled(rect, 12.0, fill);
+                            p.rect_filled(rect, 11.0, fill);
                             p.rect_stroke(
                                 rect,
-                                12.0,
+                                11.0,
                                 egui::Stroke::new(
                                     if is_sel { 2.0_f32 } else { 1.0_f32 },
                                     if is_sel { pal.accent } else { pal.border },
@@ -1602,195 +1630,487 @@ impl StreamDeskGui {
                                 egui::StrokeKind::Inside,
                             );
 
-                            // Top slot number & color dot
                             p.circle_filled(
-                                egui::pos2(rect.min.x + 12.0, rect.min.y + 14.0),
-                                4.5,
+                                egui::pos2(rect.min.x + 11.0, rect.min.y + 12.0),
+                                4.0,
                                 ac,
                             );
+                            let badge = if is_web {
+                                format!("Web #{}", i + 1)
+                            } else if is_app {
+                                format!("App #{}", i + 1)
+                            } else {
+                                format!("#{}", i + 1)
+                            };
                             p.text(
-                                egui::pos2(rect.max.x - 10.0, rect.min.y + 14.0),
+                                egui::pos2(rect.max.x - 8.0, rect.min.y + 12.0),
                                 egui::Align2::RIGHT_CENTER,
-                                format!("#{}", idx + 1),
-                                egui::FontId::monospace(9.5),
-                                pal.ink_2,
+                                badge,
+                                egui::FontId::monospace(9.0),
+                                if is_web { pal.accent } else { pal.ink_2 },
                             );
 
-                            // Label & sub
                             p.text(
-                                egui::pos2(rect.center().x, rect.center().y + 4.0),
+                                egui::pos2(rect.center().x, rect.center().y + 3.0),
                                 egui::Align2::CENTER_CENTER,
                                 truncate_chars(&btn.label, 11),
-                                egui::FontId::proportional(12.0),
+                                egui::FontId::proportional(11.8),
                                 pal.ink,
                             );
                             p.text(
-                                egui::pos2(rect.center().x, rect.max.y - 14.0),
+                                egui::pos2(rect.center().x, rect.max.y - 12.0),
                                 egui::Align2::CENTER_CENTER,
-                                truncate_chars(&btn.sub, 12),
-                                egui::FontId::proportional(9.5),
+                                truncate_chars(&btn.sub, 13),
+                                egui::FontId::proportional(9.0),
                                 pal.ink_2,
                             );
 
                             if resp.clicked() {
-                                self.selected_btn_idx = idx;
+                                self.selected_btn_idx = i;
+                                self.btn_editor_mode = detect_action_mode(&self.cfg.deck_buttons[i].action);
                             }
                         }
                     });
                     ui.add_space(gap);
                 }
-            });
 
-            // Right: Button Inspector
-            panel_card(pal).show(&mut cols[1], |ui| {
-                ui.set_min_height(500.0);
-                let idx = self.selected_btn_idx.min(self.cfg.deck_buttons.len().saturating_sub(1));
-                ui.label(
-                    egui::RichText::new(format!("Chỉnh sửa phím #{}", idx + 1))
-                        .size(16.5)
-                        .strong()
-                        .color(pal.ink),
-                );
-                ui.label(
-                    egui::RichText::new("Hỗ trợ phím tắt có sẵn, tổ hợp phím tự nhập (hotkey:) hoặc mở ứng dụng/web (open:).")
-                        .size(11.8)
-                        .color(pal.ink_2),
-                );
-                ui.add_space(14.0);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
 
-                let btn = &mut self.cfg.deck_buttons[idx];
+                // Personal Saved Websites Quick-Assign Library
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("Trang web hay bật (bấm để gán vào phím #{})", idx + 1))
+                            .size(12.2)
+                            .strong()
+                            .color(pal.ink),
+                    );
+                });
+                ui.add_space(6.0);
 
-                ui.label(egui::RichText::new("Tên hiển thị trên nút").size(12.5).strong().color(pal.ink));
-                ui.add_space(4.0);
-                if ui
-                    .add(egui::TextEdit::singleline(&mut btn.label).desired_width(ui.available_width()))
-                    .changed()
-                {
+                let mut assign_site: Option<SavedWebsite> = None;
+                let mut remove_site_idx: Option<usize> = None;
+                egui::ScrollArea::vertical()
+                    .id_salt("saved_sites_scroll")
+                    .max_height(88.0)
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                            for (si, site) in self.cfg.saved_websites.iter().enumerate() {
+                                let ac = accent_color(&site.accent, pal);
+                                egui::Frame::NONE
+                                    .fill(pal.well)
+                                    .corner_radius(8.0)
+                                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                                    .inner_margin(egui::Margin::symmetric(7, 4))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 5.0;
+                                            let (dr, _) = ui.allocate_exact_size(
+                                                egui::vec2(6.0, 6.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            ui.painter().circle_filled(dr.center(), 3.0, ac);
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new(&site.name)
+                                                            .size(11.3)
+                                                            .color(pal.ink),
+                                                    )
+                                                    .frame(false),
+                                                )
+                                                .on_hover_text(format!("Gán {} vào phím #{}", site.url, idx + 1))
+                                                .clicked()
+                                            {
+                                                assign_site = Some(site.clone());
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("×")
+                                                            .size(11.0)
+                                                            .color(pal.ink_2),
+                                                    )
+                                                    .frame(false),
+                                                )
+                                                .on_hover_text("Xóa khỏi danh sách web")
+                                                .clicked()
+                                            {
+                                                remove_site_idx = Some(si);
+                                            }
+                                        });
+                                    });
+                            }
+                        });
+                    });
+
+                if let Some(site) = assign_site {
+                    let b = &mut self.cfg.deck_buttons[idx];
+                    b.label = site.name.clone();
+                    b.sub = short_domain(&site.url);
+                    b.icon = site.icon.clone();
+                    b.accent = site.accent.clone();
+                    b.action = format!("open:{}", normalize_url(&site.url));
+                    self.btn_editor_mode = 0;
                     changed = true;
+                    self.set_log(format!("Đã gán trang web '{}' vào phím #{}.", site.name, idx + 1));
+                }
+                if let Some(ri) = remove_site_idx {
+                    if ri < self.cfg.saved_websites.len() {
+                        let removed = self.cfg.saved_websites.remove(ri);
+                        self.save_cfg();
+                        self.set_log(format!("Đã xóa '{}' khỏi danh sách web hay bật.", removed.name));
+                    }
                 }
 
+                ui.add_space(8.0);
+                // Inline "+ Add Your Own Website" bar
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_web_name)
+                            .hint_text("Tên web (vd: Shopee)")
+                            .desired_width(115.0),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_web_url)
+                            .hint_text("Link (vd: shopee.vn)")
+                            .desired_width((ui.available_width() - 96.0).max(100.0)),
+                    );
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("+ Lưu & Gán")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(pal.accent_ink),
+                            )
+                            .fill(pal.accent)
+                            .corner_radius(8.0),
+                        )
+                        .clicked()
+                    {
+                        let url_clean = normalize_url(&self.new_web_url);
+                        if !url_clean.is_empty() {
+                            let label_clean = if self.new_web_name.trim().is_empty() {
+                                short_domain(&url_clean)
+                            } else {
+                                self.new_web_name.trim().to_string()
+                            };
+                            let (guess_icon, guess_accent) = guess_web_style(&url_clean);
+                            let entry = SavedWebsite {
+                                name: label_clean.clone(),
+                                url: url_clean.clone(),
+                                icon: guess_icon.to_string(),
+                                accent: guess_accent.to_string(),
+                            };
+                            if !self
+                                .cfg
+                                .saved_websites
+                                .iter()
+                                .any(|w| w.url.eq_ignore_ascii_case(&url_clean))
+                            {
+                                self.cfg.saved_websites.push(entry.clone());
+                            }
+                            let b = &mut self.cfg.deck_buttons[idx];
+                            b.label = entry.name.clone();
+                            b.sub = short_domain(&url_clean);
+                            b.icon = entry.icon;
+                            b.accent = entry.accent;
+                            b.action = format!("open:{}", url_clean);
+                            self.btn_editor_mode = 0;
+                            self.new_web_name.clear();
+                            self.new_web_url.clear();
+                            changed = true;
+                            self.set_log(format!(
+                                "Đã lưu '{}' và gán vào phím #{} — tự đồng bộ sang iPad!",
+                                label_clean,
+                                idx + 1
+                            ));
+                        }
+                    }
+                });
+            });
+
+            // Right: Button Inspector (3 Clean Modes: Mở trang web / Phím tắt PC / Mở ứng dụng)
+            panel_card(pal).show(&mut cols[1], |ui| {
+                ui.set_min_height(500.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("Chỉnh sửa phím #{}", idx + 1))
+                            .size(16.5)
+                            .strong()
+                            .color(pal.ink),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let cur_act = self.cfg.deck_buttons[idx].action.clone();
+                        if cur_act.starts_with("open:")
+                            && ui.small_button("▶ Thử mở ngay").clicked()
+                        {
+                            crate::win_capture::handle_deck_action(&cur_act);
+                            self.set_log(format!("Đang thử mở: {}", cur_act.trim_start_matches("open:")));
+                        }
+                    });
+                });
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new("Chú thích nhỏ bên dưới").size(12.5).strong().color(pal.ink));
-                ui.add_space(4.0);
-                if ui
-                    .add(egui::TextEdit::singleline(&mut btn.sub).desired_width(ui.available_width()))
-                    .changed()
-                {
-                    changed = true;
+
+                // 3-Mode Action Type Segmented Bar
+                ui.horizontal(|ui| {
+                    let modes = [(0u8, "Mở trang web"), (1u8, "Phím tắt PC"), (2u8, "Mở ứng dụng")];
+                    for (m, lbl) in modes {
+                        let active = self.btn_editor_mode == m;
+                        let pill = egui::Button::new(
+                            egui::RichText::new(lbl)
+                                .size(12.0)
+                                .strong()
+                                .color(if active { pal.accent_ink } else { pal.ink }),
+                        )
+                        .fill(if active { pal.accent } else { pal.surface_2 })
+                        .corner_radius(9.0)
+                        .min_size(egui::vec2(102.0, 30.0));
+                        if ui.add(pill).clicked() {
+                            self.btn_editor_mode = m;
+                        }
+                    }
+                });
+
+                ui.add_space(12.0);
+                let btn = &mut self.cfg.deck_buttons[idx];
+
+                match self.btn_editor_mode {
+                    0 => {
+                        // WEBSITE MODE
+                        ui.label(
+                            egui::RichText::new("Địa chỉ trang web (URL)")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(4.0);
+                        let mut url_val = if is_web_action(&btn.action) {
+                            btn.action.trim_start_matches("open:").to_string()
+                        } else {
+                            String::new()
+                        };
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut url_val)
+                                .hint_text("https://youtube.com hoặc nhập tên miền bất kỳ...")
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(ui.available_width()),
+                        );
+                        if resp.changed() {
+                            let clean = normalize_url(&url_val);
+                            if !clean.is_empty() {
+                                btn.action = format!("open:{}", clean);
+                                btn.sub = short_domain(&clean);
+                                if btn.icon == "mute" || btn.icon == "vol_down" || btn.icon == "vol_up" {
+                                    let (gi, ga) = guess_web_style(&clean);
+                                    btn.icon = gi.to_string();
+                                    btn.accent = ga.to_string();
+                                }
+                                changed = true;
+                            }
+                        }
+                        ui.add_space(5.0);
+                        ui.label(
+                            egui::RichText::new("Khi bấm nút này trên iPad, trang web sẽ mở ngay trên trình duyệt mặc định của laptop.")
+                                .size(11.3)
+                                .color(pal.ink_2),
+                        );
+                    }
+                    1 => {
+                        // SHORTCUT / HOTKEY MODE
+                        ui.label(
+                            egui::RichText::new("Chọn phím tắt có sẵn")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(4.0);
+                        let cur_act_lbl = ACTION_PRESETS
+                            .iter()
+                            .find(|(k, _)| *k == btn.action)
+                            .map(|(_, v)| *v)
+                            .unwrap_or("Tổ hợp phím tự nhập bên dưới");
+
+                        egui::ComboBox::from_id_salt("btn_action_preset")
+                            .selected_text(cur_act_lbl)
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                for &(code, name) in &ACTION_PRESETS {
+                                    if ui.selectable_label(btn.action == code, name).clicked() {
+                                        btn.action = code.to_string();
+                                        changed = true;
+                                    }
+                                }
+                            });
+
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("Hoặc tổ hợp phím tự chọn (vd: CTRL+SHIFT+T, ALT+F4)")
+                                .size(11.8)
+                                .color(pal.ink_2),
+                        );
+                        ui.add_space(4.0);
+                        let mut hk_val = btn
+                            .action
+                            .strip_prefix("hotkey:")
+                            .unwrap_or("")
+                            .to_string();
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut hk_val)
+                                    .hint_text("CTRL+SHIFT+T")
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(ui.available_width()),
+                            )
+                            .changed()
+                        {
+                            let t = hk_val.trim();
+                            if !t.is_empty() {
+                                btn.action = format!("hotkey:{}", t.to_uppercase());
+                                btn.sub = t.to_uppercase();
+                                changed = true;
+                            }
+                        }
+                    }
+                    _ => {
+                        // PC APP LAUNCHER MODE
+                        ui.label(
+                            egui::RichText::new("Chọn nhanh ứng dụng Windows")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for &(name, cmd, ico, acc) in &APP_PRESETS {
+                                let act_str = format!("open:{}", cmd);
+                                let active = btn.action.eq_ignore_ascii_case(&act_str);
+                                let b = egui::Button::new(
+                                    egui::RichText::new(name)
+                                        .size(11.5)
+                                        .color(if active { pal.accent_ink } else { pal.ink }),
+                                )
+                                .fill(if active { pal.accent } else { pal.surface_2 })
+                                .corner_radius(8.0);
+                                if ui.add(b).clicked() {
+                                    btn.label = name.to_string();
+                                    btn.sub = "App".to_string();
+                                    btn.icon = ico.to_string();
+                                    btn.accent = acc.to_string();
+                                    btn.action = act_str;
+                                    changed = true;
+                                }
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("Hoặc đường dẫn file .exe / lệnh hệ thống")
+                                .size(11.8)
+                                .color(pal.ink_2),
+                        );
+                        ui.add_space(4.0);
+                        let mut app_val = if !is_web_action(&btn.action) {
+                            btn.action.strip_prefix("open:").unwrap_or("").to_string()
+                        } else {
+                            String::new()
+                        };
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut app_val)
+                                    .hint_text(r"vd: C:\Program Files\...\app.exe hoặc calc.exe")
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(ui.available_width()),
+                            )
+                            .changed()
+                        {
+                            let t = app_val.trim();
+                            if !t.is_empty() {
+                                btn.action = format!("open:{}", t);
+                                changed = true;
+                            }
+                        }
+                    }
                 }
 
                 ui.add_space(12.0);
-                ui.label(egui::RichText::new("Chọn nhanh hành động có sẵn").size(12.5).strong().color(pal.ink));
-                ui.add_space(4.0);
-                let cur_act_lbl = ACTION_PRESETS
-                    .iter()
-                    .find(|(k, _)| *k == btn.action)
-                    .map(|(_, v)| *v)
-                    .unwrap_or("Tùy chỉnh (hotkey: hoặc open:)");
+                ui.separator();
+                ui.add_space(10.0);
 
-                egui::ComboBox::from_id_salt("btn_action_preset")
-                    .selected_text(cur_act_lbl)
+                // Shared Button Appearance Fields
+                ui.horizontal(|ui| {
+                    let half = (ui.available_width() - 10.0) * 0.5;
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("Tên hiển thị").size(12.0).strong().color(pal.ink));
+                        ui.add_space(3.0);
+                        if ui
+                            .add(egui::TextEdit::singleline(&mut btn.label).desired_width(half))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                    });
+                    ui.add_space(10.0);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("Chú thích nhỏ").size(12.0).strong().color(pal.ink));
+                        ui.add_space(3.0);
+                        if ui
+                            .add(egui::TextEdit::singleline(&mut btn.sub).desired_width(half))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                    });
+                });
+
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Biểu tượng trên nút").size(12.0).strong().color(pal.ink));
+                ui.add_space(4.0);
+                let cur_icon_lbl = ICON_OPTIONS
+                    .iter()
+                    .find(|(k, _)| *k == btn.icon)
+                    .map(|(_, v)| *v)
+                    .unwrap_or("Web / Trình duyệt");
+                egui::ComboBox::from_id_salt("btn_icon_combo")
+                    .selected_text(cur_icon_lbl)
                     .width(ui.available_width())
                     .show_ui(ui, |ui| {
-                        for &(code, name) in &ACTION_PRESETS {
-                            if ui.selectable_label(btn.action == code, name).clicked() {
-                                btn.action = code.to_string();
+                        for &(k, lbl) in &ICON_OPTIONS {
+                            if ui.selectable_label(btn.icon == k, lbl).clicked() {
+                                btn.icon = k.to_string();
                                 changed = true;
                             }
                         }
                     });
 
                 ui.add_space(10.0);
-                ui.label(
-                    egui::RichText::new("Hoặc nhập lệnh nâng cao (hotkey:CTRL+SHIFT+T / open:https://...)")
-                        .size(11.8)
-                        .color(pal.ink_2),
-                );
+                ui.label(egui::RichText::new("Màu điểm nhấn").size(12.0).strong().color(pal.ink));
                 ui.add_space(4.0);
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut btn.action)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(ui.available_width()),
-                    )
-                    .changed()
-                {
-                    changed = true;
-                }
-
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("Biểu tượng").size(12.5).strong().color(pal.ink));
-                        ui.add_space(4.0);
-                        let cur_icon_lbl = ICON_OPTIONS
-                            .iter()
-                            .find(|(k, _)| *k == btn.icon)
-                            .map(|(_, v)| *v)
-                            .unwrap_or("Ngôi sao");
-                        egui::ComboBox::from_id_salt("btn_icon_combo")
-                            .selected_text(cur_icon_lbl)
-                            .width(160.0)
-                            .show_ui(ui, |ui| {
-                                for &(k, lbl) in &ICON_OPTIONS {
-                                    if ui.selectable_label(btn.icon == k, lbl).clicked() {
-                                        btn.icon = k.to_string();
-                                        changed = true;
-                                    }
-                                }
-                            });
-                    });
-
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("Màu điểm nhấn").size(12.5).strong().color(pal.ink));
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            for &(k, lbl) in &ACCENT_OPTIONS {
-                                let active = btn.accent == k;
-                                let col = accent_color(k, pal);
-                                let b = egui::Button::new(
-                                    egui::RichText::new(lbl)
-                                        .size(11.0)
-                                        .color(if active { egui::Color32::WHITE } else { pal.ink }),
-                                )
-                                .fill(if active { col } else { pal.surface_2 })
-                                .corner_radius(7.0);
-                                if ui.add(b).clicked() {
-                                    btn.accent = k.to_string();
-                                    changed = true;
-                                }
-                            }
-                        });
-                    });
+                ui.horizontal_wrapped(|ui| {
+                    for &(k, lbl) in &ACCENT_OPTIONS {
+                        let active = btn.accent == k;
+                        let col = accent_color(k, pal);
+                        let b = egui::Button::new(
+                            egui::RichText::new(lbl)
+                                .size(11.3)
+                                .color(if active { egui::Color32::WHITE } else { pal.ink }),
+                        )
+                        .fill(if active { col } else { pal.surface_2 })
+                        .corner_radius(7.0);
+                        if ui.add(b).clicked() {
+                            btn.accent = k.to_string();
+                            changed = true;
+                        }
+                    }
                 });
-
-                ui.add_space(16.0);
-                egui::Frame::NONE
-                    .fill(pal.well)
-                    .corner_radius(10.0)
-                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new("Ví dụ lệnh nâng cao:")
-                                .size(11.5)
-                                .strong()
-                                .color(pal.ink),
-                        );
-                        ui.label(
-                            egui::RichText::new("• hotkey:CTRL+SHIFT+T  (mở lại tab vừa đóng)\n• open:https://youtube.com  (mở YouTube nhanh)\n• open:notepad.exe  hoặc  open:calc.exe")
-                                .size(11.0)
-                                .monospace()
-                                .color(pal.ink_2),
-                        );
-                    });
             });
         });
 
         if changed {
             self.sync_ui_to_mobile();
-            self.set_log("Đã lưu và đồng bộ thay đổi phím Stream Deck sang iPad.");
+            self.set_log("Đã lưu và đồng bộ thay đổi nút sang iPad ngay lập tức.");
         }
     }
 
@@ -2263,6 +2583,70 @@ fn panel_card(pal: &ThemePalette) -> egui::Frame {
         .corner_radius(16.0)
         .stroke(egui::Stroke::new(1.0_f32, pal.border))
         .inner_margin(egui::Margin::same(18))
+}
+
+fn is_web_action(action: &str) -> bool {
+    if let Some(rest) = action.strip_prefix("open:") {
+        let low = rest.trim().to_lowercase();
+        low.starts_with("http://") || low.starts_with("https://")
+    } else {
+        false
+    }
+}
+
+fn detect_action_mode(action: &str) -> u8 {
+    if is_web_action(action) {
+        0
+    } else if action.starts_with("open:") {
+        2
+    } else {
+        1
+    }
+}
+
+fn normalize_url(raw: &str) -> String {
+    let t = raw.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    let low = t.to_lowercase();
+    if low.starts_with("http://") || low.starts_with("https://") {
+        t.to_string()
+    } else {
+        format!("https://{}", t)
+    }
+}
+
+fn short_domain(url: &str) -> String {
+    let s = url
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("www.");
+    s.split('/').next().unwrap_or(s).to_string()
+}
+
+fn guess_web_style(url: &str) -> (&'static str, &'static str) {
+    let low = url.to_lowercase();
+    if low.contains("youtube") || low.contains("youtu.be") || low.contains("netflix") || low.contains("twitch") {
+        ("youtube", "rose")
+    } else if low.contains("mail.google") || low.contains("gmail") || low.contains("outlook") {
+        ("mail", "rose")
+    } else if low.contains("zalo") || low.contains("messenger") || low.contains("discord") || low.contains("telegram") {
+        ("chat", "media")
+    } else if low.contains("github") || low.contains("gitlab") || low.contains("stackoverflow") {
+        ("code", "neutral")
+    } else if low.contains("spotify") || low.contains("soundcloud") || low.contains("zingmp3") || low.contains("nhaccuatui") {
+        ("music", "audio")
+    } else if low.contains("chatgpt") || low.contains("openai") || low.contains("gemini") || low.contains("claude") {
+        ("sparkle", "sys")
+    } else if low.contains("drive.google") || low.contains("dropbox") || low.contains("onedrive") {
+        ("folder", "edit")
+    } else if low.contains("notion") || low.contains("docs.google") {
+        ("book", "neutral")
+    } else {
+        ("browser", "media")
+    }
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
