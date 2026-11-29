@@ -5,6 +5,7 @@ mod gui;
 mod server;
 mod telemetry;
 mod tray;
+mod usb_mux;
 mod win_capture;
 
 use config::app_root_dir;
@@ -77,6 +78,72 @@ fn main() -> eframe::Result<()> {
             dt * 1000.0 / 120.0,
             delta_bytes as f64 / 120.0 / 1024.0
         ));
+
+        // Verify USB multiplexer round-trip over loopback TCP
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mux_ok: bool = rt.block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            // 1. Dummy local upstream echo server
+            let Ok(up_listener) = tokio::net::TcpListener::bind("127.0.0.1:0").await else {
+                return false;
+            };
+            let up_port = up_listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                if let Ok((mut s, _)) = up_listener.accept().await {
+                    let mut buf = [0u8; 64];
+                    if let Ok(n) = s.read(&mut buf).await {
+                        let _ = s.write_all(&buf[..n]).await;
+                    }
+                }
+            });
+            // 2. Pair of sockets simulating USB pipe
+            let Ok(usb_listener) = tokio::net::TcpListener::bind("127.0.0.1:0").await else {
+                return false;
+            };
+            let usb_port = usb_listener.local_addr().unwrap().port();
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let stop_c = std::sync::Arc::clone(&stop);
+            let st_slot = std::sync::Arc::new(std::sync::RwLock::new(usb_mux::UsbStatus::default()));
+            let cnt = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let srv = tokio::spawn(async move {
+                if let Ok((sock, _)) = usb_listener.accept().await {
+                    let _ = usb_mux::run_mux_session(sock, up_port, stop_c, st_slot, cnt).await;
+                }
+            });
+            let Ok(mut fake_ipad) = tokio::net::TcpStream::connect(("127.0.0.1", usb_port)).await else {
+                return false;
+            };
+            let _ = fake_ipad.write_all(&usb_mux::encode_mux_frame(1, 7, &[])).await;
+            let _ = fake_ipad.write_all(&usb_mux::encode_mux_frame(2, 7, b"HELLO_USB")).await;
+            let mut hdr = [0u8; 9];
+            let mut got = Vec::new();
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+            while tokio::time::Instant::now() < deadline {
+                if tokio::time::timeout(std::time::Duration::from_millis(500), fake_ipad.read_exact(&mut hdr)).await.is_err() {
+                    break;
+                }
+                let kind = hdr[0];
+                let len = u32::from_le_bytes([hdr[5], hdr[6], hdr[7], hdr[8]]) as usize;
+                let mut pay = vec![0u8; len];
+                if len > 0 {
+                    let _ = fake_ipad.read_exact(&mut pay).await;
+                }
+                if kind == 2 {
+                    got.extend_from_slice(&pay);
+                    if got == b"HELLO_USB" {
+                        break;
+                    }
+                }
+            }
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            drop(fake_ipad);
+            let _ = srv.await;
+            got == b"HELLO_USB"
+        });
+        log.push_str(&format!("8:usb_mux_loopback={}\n", mux_ok));
         let _ = std::fs::write("selftest.log", &log);
         return Ok(());
     }

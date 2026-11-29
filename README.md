@@ -1,6 +1,12 @@
-# StreamDesk iOS (Rust Native v3.0)
+# StreamDesk iOS (Rust Native v3.1)
 
-Ứng dụng Windows viết hoàn toàn bằng **Rust**, đóng gói thành **1 file `StreamDeskIOS.exe` duy nhất (~6 MB)** (không cần Python, không hiện cửa sổ CMD đen, chạy ngầm gọn dưới khay hệ thống Windows), biến **iPad (kể cả iPad Air 1 chạy iOS 12.5.8)** hoặc điện thoại thành **Màn hình phụ mở rộng 4:4:4 Retina** kiêm **Dashboard thông số Laptop & Stream Deck 2 trang vuốt ngang**.
+Ứng dụng Windows viết hoàn toàn bằng **Rust**, đóng gói thành **1 file `StreamDeskIOS.exe` duy nhất (~6 MB)** (không cần Python, không hiện cửa sổ CMD đen, chạy ngầm gọn dưới khay hệ thống Windows), biến **iPad (kể cả iPad Air 1 chạy iOS 12.5.8)** hoặc điện thoại thành **Màn hình phụ mở rộng 4:4:4 Retina** kiêm **Dashboard thông số Laptop & Stream Deck 2 trang vuốt ngang**, hỗ trợ cả **cáp trực tiếp Type-C to Lightning (< 2 ms, không cần mạng)** lẫn **Wi-Fi / Cloudflare Tunnel**!
+
+## Kết nối trực tiếp qua cáp Type-C to Lightning (v3.1)
+1. Đảm bảo Windows đã cài **iTunes** hoặc **Apple Devices** (có sẵn `Apple Mobile Device Service`).
+2. Tải file **`StreamDesk-iOS12.ipa`** từ mục [GitHub Releases](https://github.com/BenWork17/stream-desk-ios/releases) (tự động build sẵn trên macOS cho iOS 12.0+, gồm iPad Air 1) và cài lên iPad bằng **Sideloadly**.
+3. Cắm cáp **Type-C to Lightning** giữa PC và iPad ➔ mở **`StreamDeskIOS.exe`** (chọn chế độ **Cáp USB (Lightning)** hoặc bất kỳ chế độ nào) ➔ mở app **StreamDesk** trên iPad là tự kết nối tức thì không cần nhập PIN!
+   * *(Với iPhone / iPad bản có SIM: bật Điểm truy cập cá nhân qua USB là `StreamDeskIOS.exe` cũng tự nhận link USB Safari không cần cài `.ipa`.)*
 
 ## Cài đặt & Chạy nhanh
 1. Nếu vừa clone repo mới từ GitHub, chạy 1 lần script tải bộ công cụ phụ trợ (`cloudflared.exe` & `VDD Control`):

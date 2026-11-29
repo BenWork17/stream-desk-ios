@@ -1,5 +1,6 @@
 use crate::config::MobileUiConfig;
 use crate::telemetry::{read_system_snapshot, CpuSampler, MediaInfo, MediaWatcher, SystemTelemetry};
+use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
     handle_deck_action, handle_touch_input, list_monitors, preset_for, GdiCapturer,
     HighResTimerGuard, MonitorDesc,
@@ -82,6 +83,7 @@ pub struct SharedEngine {
     pub ui_config: RwLock<MobileUiConfig>,
     pub telemetry: RwLock<SystemTelemetry>,
     pub media_slot: Arc<RwLock<MediaInfo>>,
+    pub usb_mgr: Arc<UsbBridgeManager>,
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
     event_tx: broadcast::Sender<String>,
@@ -115,6 +117,7 @@ impl SharedEngine {
             ui_config: RwLock::new(ui_config),
             telemetry: RwLock::new(init_tele),
             media_slot: Arc::new(RwLock::new(MediaInfo::default())),
+            usb_mgr: UsbBridgeManager::new(),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
                 latest_keyframe: None,
@@ -185,6 +188,10 @@ impl SharedEngine {
 
     pub fn get_telemetry(&self) -> SystemTelemetry {
         self.telemetry.read().unwrap().clone()
+    }
+
+    pub fn get_usb_status(&self) -> UsbStatus {
+        self.usb_mgr.get_status()
     }
 
     pub fn request_keyframe(&self) {
@@ -348,6 +355,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/status", get(route_status))
         .route("/api/ui-config", get(route_ui_config))
         .route("/api/telemetry", get(route_telemetry))
+        .route("/api/usb", get(route_usb))
         .route("/api/config", get(route_config))
         .route("/api/input", post(route_input))
         .route("/api/deck", post(route_deck))
@@ -422,6 +430,18 @@ async fn route_telemetry(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     Json(eng.get_telemetry()).into_response()
+}
+
+async fn route_usb(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    Json(eng.get_usb_status()).into_response()
 }
 
 async fn route_config(

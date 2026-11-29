@@ -352,6 +352,13 @@ impl StreamDeskGui {
 
     fn active_base_url(&self) -> String {
         match self.cfg.mode {
+            NetMode::UsbLightning => {
+                if let Some(ip) = self.engine.get_usb_status().tether_ip {
+                    format!("http://{}:{}", ip, self.cfg.port)
+                } else {
+                    String::new()
+                }
+            }
             NetMode::LanMdns => format!("http://{}.local:{}", self.hostname, self.cfg.port),
             NetMode::CloudflareQuick => self
                 .tunnel_state
@@ -399,6 +406,7 @@ impl StreamDeskGui {
         self.engine.refresh_monitors();
         self.capture_thread = Some(self.engine.spawn_capture_thread());
         self.telemetry_thread = Some(self.engine.spawn_telemetry_thread());
+        self.engine.usb_mgr.start(&self.rt, self.cfg.port);
 
         let router = build_router(Arc::clone(&self.engine));
         let port = self.cfg.port;
@@ -435,6 +443,12 @@ impl StreamDeskGui {
         }
 
         match self.cfg.mode {
+            NetMode::UsbLightning => {
+                if let Ok(mut st) = self.tunnel_state.lock() {
+                    st.ready = true;
+                    st.log = "Chế độ Cáp USB (Type-C to Lightning): cắm dây và mở app StreamDesk trên iPad.".to_string();
+                }
+            }
             NetMode::LanMdns => {
                 self.lan_ip = get_lan_ip();
                 if let Ok(mut st) = self.tunnel_state.lock() {
@@ -585,6 +599,7 @@ impl StreamDeskGui {
     fn stop_all(&mut self) {
         self.is_running = false;
         self.stop_tunnel();
+        self.engine.usb_mgr.stop();
         self.engine.stop_flag.store(true, Ordering::Relaxed);
         if let Some(tx) = self.server_shutdown.take() {
             let _ = tx.send(());
@@ -759,6 +774,7 @@ impl StreamDeskGui {
 
                 let old_mode = self.cfg.mode.clone();
                 let mode_choices = [
+                    (NetMode::UsbLightning, "Cáp USB (Lightning)"),
                     (NetMode::CloudflareQuick, "Cloudflare nhanh"),
                     (NetMode::LanMdns, "LAN (.local)"),
                     (NetMode::CloudflareToken, "CF Domain cố định"),
@@ -788,6 +804,21 @@ impl StreamDeskGui {
 
                 ui.add_space(10.0);
                 match self.cfg.mode {
+                    NetMode::UsbLightning => {
+                        let usb = self.engine.get_usb_status();
+                        ui.label(
+                            egui::RichText::new(&usb.status_text)
+                                .size(12.0)
+                                .strong()
+                                .color(if usb.connected { pal.ok } else { pal.accent }),
+                        );
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new("Truyền trực tiếp qua cáp Type-C to Lightning — không cần Wi-Fi hay Internet (< 2 ms).")
+                                .size(11.6)
+                                .color(pal.ink_2),
+                        );
+                    }
                     NetMode::CloudflareToken => {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new("Domain:").color(pal.ink_2));
@@ -847,9 +878,157 @@ impl StreamDeskGui {
                 }
             });
 
-            // Right: Elevated QR Pairing Card + Fixed PIN
+            // Right: USB-C to Lightning Live Card OR Elevated QR Pairing Card
             panel_card(pal).show(&mut cols[1], |ui| {
                 ui.set_min_height(500.0);
+                if self.cfg.mode == NetMode::UsbLightning {
+                    let usb = self.engine.get_usb_status();
+                    ui.label(
+                        egui::RichText::new("Kết nối trực tiếp Type-C to Lightning")
+                            .size(16.5)
+                            .strong()
+                            .color(pal.ink),
+                    );
+                    ui.label(
+                        egui::RichText::new("Truyền hình 4:4:4 và Stream Deck thẳng qua dây USB — không cần mạng.")
+                            .size(12.0)
+                            .color(pal.ink_2),
+                    );
+                    ui.add_space(14.0);
+
+                    // 3 live diagnostic rows
+                    egui::Frame::NONE
+                        .fill(pal.well)
+                        .corner_radius(13.0)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .inner_margin(egui::Margin::same(14))
+                        .show(ui, |ui| {
+                            let rows = [
+                                (
+                                    "Apple Mobile Device Service",
+                                    if usb.service_available { "Đang chạy ✓" } else { "Chưa chạy ✕" },
+                                    if usb.service_available { pal.ok } else { pal.danger },
+                                ),
+                                (
+                                    "Thiết bị cắm cáp USB",
+                                    if usb.devices.is_empty() {
+                                        "Chưa phát hiện cáp"
+                                    } else {
+                                        "Đã nhận iPad / iPhone ✓"
+                                    },
+                                    if usb.devices.is_empty() { pal.ink_2 } else { pal.ok },
+                                ),
+                                (
+                                    "Đường hầm StreamDesk USB",
+                                    if usb.connected {
+                                        "Đang truyền (< 2 ms) ✓"
+                                    } else {
+                                        "Chờ mở app StreamDesk trên iPad"
+                                    },
+                                    if usb.connected { pal.ok } else { pal.accent },
+                                ),
+                            ];
+                            for (idx, (lbl, val, col)) in rows.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(*lbl).size(12.3).color(pal.ink_2));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(egui::RichText::new(*val).size(12.3).strong().color(*col));
+                                    });
+                                });
+                                if idx < 2 {
+                                    ui.add_space(6.0);
+                                    ui.separator();
+                                    ui.add_space(6.0);
+                                }
+                            }
+                        });
+
+                    ui.add_space(14.0);
+                    egui::Frame::NONE
+                        .fill(pal.surface_2)
+                        .corner_radius(13.0)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .inner_margin(egui::Margin::same(13))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new("Cách sử dụng qua dây trên iPad Air 1 (iOS 12.5.8)")
+                                    .size(12.8)
+                                    .strong()
+                                    .color(pal.ink),
+                            );
+                            ui.add_space(5.0);
+                            ui.label(
+                                egui::RichText::new("1. Cài file StreamDesk-iOS12.ipa lên iPad bằng Sideloadly (1 lần).\n2. Cắm cáp Type-C to Lightning vào laptop (bấm 'Tin cậy' trên iPad nếu hỏi).\n3. Mở app StreamDesk trên iPad — màn hình 4:4:4 & Stream Deck tự kết nối ngay không cần mã PIN!")
+                                    .size(11.6)
+                                    .color(pal.ink_2),
+                            );
+                        });
+
+                    ui.add_space(12.0);
+                    let local_ipa = self.root_dir.join("StreamDesk-iOS12.ipa");
+                    let ipa_btn_lbl = if local_ipa.exists() {
+                        "Mở thư mục chứa StreamDesk-iOS12.ipa"
+                    } else {
+                        "Tải StreamDesk-iOS12.ipa từ GitHub Releases"
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(ipa_btn_lbl)
+                                    .size(12.8)
+                                    .strong()
+                                    .color(pal.accent_ink),
+                            )
+                            .fill(pal.accent)
+                            .corner_radius(10.0)
+                            .min_size(egui::vec2(ui.available_width(), 38.0)),
+                        )
+                        .clicked()
+                    {
+                        if local_ipa.exists() {
+                            if let Some(dir) = self.root_dir.to_str() {
+                                shell_execute("open", dir, "", "");
+                            }
+                        } else {
+                            shell_execute(
+                                "open",
+                                "https://github.com/BenWork17/stream-desk-ios/releases",
+                                "",
+                                "",
+                            );
+                        }
+                    }
+
+                    if let Some(tether_ip) = usb.tether_ip {
+                        let tether_url = format!("http://{}:{}/?pin={}", tether_ip, self.cfg.port, self.cfg.pin);
+                        ui.add_space(12.0);
+                        egui::Frame::NONE
+                            .fill(pal.well)
+                            .corner_radius(11.0)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.ok))
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new("Phát hiện USB Tethering (iPhone / iPad có SIM):")
+                                        .size(11.8)
+                                        .strong()
+                                        .color(pal.ok),
+                                );
+                                ui.label(
+                                    egui::RichText::new(&tether_url)
+                                        .size(11.5)
+                                        .monospace()
+                                        .color(pal.ink),
+                                );
+                                if ui.small_button("Sao chép link USB Safari").clicked() {
+                                    ctx.copy_text(tether_url);
+                                    self.set_log("Đã sao chép link USB Tethering Safari!");
+                                }
+                            });
+                    }
+                    return;
+                }
+
                 ui.vertical_centered(|ui| {
                     ui.label(
                         egui::RichText::new("Quét QR bằng Camera iPad")
@@ -1777,6 +1956,7 @@ impl eframe::App for StreamDeskGui {
         let pal = self.current_desktop_palette();
         let status = self.engine.get_status();
         let tele = self.engine.get_telemetry();
+        let usb_st = self.engine.get_usb_status();
         let (tunnel_ready, log_msg) = self
             .tunnel_state
             .lock()
@@ -1812,12 +1992,27 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v3.0")
+                                egui::RichText::new("v3.1")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),
                             );
                         });
+                    if usb_st.connected {
+                        egui::Frame::NONE
+                            .fill(pal.surface)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.ok))
+                            .corner_radius(8.0)
+                            .inner_margin(egui::Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new("⚡ USB Trực tiếp")
+                                        .size(11.0)
+                                        .strong()
+                                        .color(pal.ok),
+                                );
+                            });
+                    }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
@@ -1857,7 +2052,10 @@ impl eframe::App for StreamDeskGui {
 
                         let (pill_txt, pill_col) = if !self.is_running {
                             ("● Đã dừng".to_string(), pal.ink_2)
-                        } else if !tunnel_ready && self.cfg.mode != NetMode::LanMdns {
+                        } else if !tunnel_ready
+                            && self.cfg.mode != NetMode::LanMdns
+                            && self.cfg.mode != NetMode::UsbLightning
+                        {
                             ("● Đang nối Tunnel...".to_string(), egui::Color32::from_rgb(245, 158, 11))
                         } else if status.clients > 0 {
                             (

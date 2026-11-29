@@ -1,5 +1,6 @@
-# Rust build artifacts
+# Rust & iOS build artifacts
 /target/
+ios-app/build/
 
 # Personal config with PIN & private tunnel tokens
 config.json
