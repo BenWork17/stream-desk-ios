@@ -55,3 +55,4 @@ zip -qry "$BUILD_DIR/StreamDesk-iOS12.ipa" Payload
 echo "Built IPA successfully:"
 ls -lh "$BUILD_DIR/StreamDesk-iOS12.ipa"
 file "$APP_DIR/StreamDesk"
+otool -l "$APP_DIR/StreamDesk" | grep -A 3 -E "LC_VERSION_MIN_IPHONEOS|LC_BUILD_VERSION|LC_DYLD" | head -n 20 || true
