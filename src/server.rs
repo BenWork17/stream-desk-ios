@@ -78,6 +78,8 @@ pub struct SharedEngine {
     pub preferred_monitor: AtomicUsize,
     pub quality: RwLock<String>,
     pub active_clients: AtomicUsize,
+    pub active_ws_video_clients: AtomicUsize,
+    pub native_video_active: AtomicBool,
     pub stop_flag: AtomicBool,
     pub keyframe_requested: AtomicBool,
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
@@ -115,6 +117,8 @@ impl SharedEngine {
             preferred_monitor: AtomicUsize::new(monitor_index),
             quality: RwLock::new(quality),
             active_clients: AtomicUsize::new(0),
+            active_ws_video_clients: AtomicUsize::new(0),
+            native_video_active: AtomicBool::new(false),
             stop_flag: AtomicBool::new(false),
             keyframe_requested: AtomicBool::new(true),
             monitors_cache: RwLock::new(mons),
@@ -305,8 +309,13 @@ impl SharedEngine {
             let mut fps_window = Instant::now();
 
             while !eng.stop_flag.load(Ordering::Relaxed) {
-                if eng.active_clients.load(Ordering::Relaxed) == 0 {
-                    eng.frames.write().unwrap().capture_fps = 0.0;
+                // Sleep at 0% CPU whenever no WebSocket JPEG video client is active OR native USB H.264 is streaming!
+                if eng.active_ws_video_clients.load(Ordering::Relaxed) == 0
+                    || eng.native_video_active.load(Ordering::Relaxed)
+                {
+                    if !eng.native_video_active.load(Ordering::Relaxed) {
+                        eng.frames.write().unwrap().capture_fps = 0.0;
+                    }
                     fps_frames = 0;
                     fps_window = Instant::now();
                     std::thread::sleep(Duration::from_millis(80));
@@ -577,6 +586,7 @@ async fn route_ws(
 
 async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_usb: bool) {
     eng.active_clients.fetch_add(1, Ordering::Relaxed);
+    eng.active_ws_video_clients.fetch_add(1, Ordering::Relaxed);
     eng.request_keyframe();
 
     let (mut ws_tx, mut ws_rx) = socket.split();
@@ -617,11 +627,18 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                     continue;
                 }
                 if s == "p" {
-                    paused_recv.store(true, Ordering::Relaxed);
+                    if !paused_recv.swap(true, Ordering::Relaxed) {
+                        let prev = eng_recv.active_ws_video_clients.load(Ordering::Relaxed);
+                        if prev > 0 {
+                            eng_recv.active_ws_video_clients.fetch_sub(1, Ordering::Relaxed);
+                        }
+                    }
                     continue;
                 }
                 if s == "r" {
-                    paused_recv.store(false, Ordering::Relaxed);
+                    if paused_recv.swap(false, Ordering::Relaxed) {
+                        eng_recv.active_ws_video_clients.fetch_add(1, Ordering::Relaxed);
+                    }
                     eng_recv.request_keyframe();
                     eng_recv.frame_notify.notify_waiters();
                     continue;
@@ -778,4 +795,10 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
     }
 
     eng.active_clients.fetch_sub(1, Ordering::Relaxed);
+    if !paused.load(Ordering::Relaxed) {
+        let prev = eng.active_ws_video_clients.load(Ordering::Relaxed);
+        if prev > 0 {
+            eng.active_ws_video_clients.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
 }

@@ -151,18 +151,18 @@ fn spawn_h264_ffmpeg(ffmpeg_exe: &Path, mon: &MonitorDesc, use_dda: bool) -> Opt
     let h = (mon.height & !1).max(2);
 
     let mut cmd = Command::new(ffmpeg_exe);
-    cmd.args(["-hide_banner", "-loglevel", "error"]);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay"]);
 
     if use_dda {
         if let Some((adapter_idx, output_idx)) = find_dxgi_for_monitor(mon) {
+            // CRITICAL: `-filter_hw_device` ONLY applies to `-filter_complex` (NOT `-f lavfi -i`!)
+            // Using `-filter_complex` routes `ddagrab` to the exact AMD/NVIDIA DXGI adapter & output!
             cmd.args([
                 "-init_hw_device",
                 &format!("d3d11va=dda:{}", adapter_idx),
                 "-filter_hw_device",
                 "dda",
-                "-f",
-                "lavfi",
-                "-i",
+                "-filter_complex",
                 &format!(
                     "ddagrab=output_idx={}:framerate=60:draw_mouse=1:dup_frames=1,hwdownload,format=bgra",
                     output_idx
@@ -208,13 +208,15 @@ fn spawn_h264_ffmpeg(ffmpeg_exe: &Path, mon: &MonitorDesc, use_dda: bool) -> Opt
         "-keyint_min",
         "60",
         "-crf",
-        "17",
+        "19",
         "-maxrate",
-        "35M",
+        "20M",
         "-bufsize",
-        "18M",
+        "4M",
         "-x264-params",
-        "repeat-headers=1:annexb=1:sliced-threads=0",
+        "repeat-headers=1:annexb=1:sliced-threads=0:rc-lookahead=0:sync-lookahead=0",
+        "-flush_packets",
+        "1",
         "-f",
         "h264",
         "pipe:1",
@@ -276,7 +278,9 @@ async fn run_video_session(
     let session_stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
     let mon_generation = Arc::new(AtomicU64::new(0));
-    let (tx_pkt, mut rx_pkt) = mpsc::channel::<Vec<u8>>(16);
+    // Ultra-tight 3-frame channel: zero H.264 queue delay over <1ms USB!
+    let (tx_pkt, mut rx_pkt) = mpsc::channel::<Vec<u8>>(3);
+    engine.native_video_active.store(true, Ordering::Relaxed);
 
     // Send initial monitor info
     send_mon_info(&engine, &tx_pkt).await;
@@ -568,6 +572,7 @@ async fn run_video_session(
     };
 
     session_stop.store(true, Ordering::Relaxed);
+    engine.native_video_active.store(false, Ordering::Relaxed);
     drop(tx_pkt);
     let _ = writer_task.await;
     let _ = producer_handle.join();
