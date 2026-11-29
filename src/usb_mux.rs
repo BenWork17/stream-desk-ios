@@ -359,8 +359,8 @@ pub async fn run_mux_session(
     let _ = usb_stream.set_nodelay(true);
     let (mut usb_rd, mut usb_wr) = usb_stream.into_split();
 
-    // Channel of framed packets to write to the USB socket
-    let (tx_usb, mut rx_usb) = mpsc::channel::<Vec<u8>>(256);
+    // Tight channel prevents multi-megabyte USB bufferbloat while keeping pipe saturated
+    let (tx_usb, mut rx_usb) = mpsc::channel::<Vec<u8>>(24);
 
     let stop_wr = Arc::clone(&stop_flag);
     let writer_task = tokio::spawn(async move {
@@ -433,7 +433,7 @@ pub async fn run_mux_session(
 
         match kind {
             FRAME_OPEN => {
-                let (s_tx, mut s_rx) = mpsc::channel::<Vec<u8>>(64);
+                let (s_tx, mut s_rx) = mpsc::channel::<Vec<u8>>(16);
                 {
                     let mut map = streams.lock().await;
                     map.insert(stream_id, s_tx);
@@ -467,7 +467,7 @@ pub async fn run_mux_session(
 
                             let tx_usb_rd = tx_usb_c.clone();
                             let rd_local = tokio::spawn(async move {
-                                let mut buf = vec![0u8; 32 * 1024];
+                                let mut buf = vec![0u8; 64 * 1024];
                                 loop {
                                     match l_rd.read(&mut buf).await {
                                         Ok(0) | Err(_) => break,

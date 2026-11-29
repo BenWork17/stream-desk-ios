@@ -562,10 +562,14 @@ async fn route_ws(
     if !check_auth(&eng, addr, &headers, &query) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    ws.on_upgrade(move |socket| handle_ws_client(socket, eng))
+    // USB / local clients have <2ms RTT: tight in-flight window prevents multi-frame queue lag!
+    let is_local_usb = addr.ip().is_loopback()
+        && !headers.contains_key("cf-connecting-ip")
+        && !headers.contains_key("x-forwarded-for");
+    ws.on_upgrade(move |socket| handle_ws_client(socket, eng, is_local_usb))
 }
 
-async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
+async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_usb: bool) {
     eng.active_clients.fetch_add(1, Ordering::Relaxed);
     eng.request_keyframe();
 
@@ -672,7 +676,8 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>) {
     let ack_send = Arc::clone(&ack_notify);
 
     let send_task = tokio::spawn(async move {
-        let max_in_flight: usize = 6;
+        // 2 frames in-flight on <2ms USB (zero queue bloat!); 4 frames on Wi-Fi/Cloudflare
+        let max_in_flight: usize = if is_local_usb { 2 } else { 4 };
         let mut last_seq: u64 = 0;
         let mut sent_first = false;
 

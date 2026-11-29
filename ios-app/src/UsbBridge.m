@@ -158,29 +158,29 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
 }
 
 - (void)sendFrameKind:(uint8_t)kind streamId:(uint32_t)sid data:(NSData *)payload {
+    uint32_t len = payload ? (uint32_t)payload.length : 0;
+    NSMutableData *packet = [NSMutableData dataWithLength:9 + len];
+    uint8_t *dst = (uint8_t *)packet.mutableBytes;
+    dst[0] = kind;
+    dst[1] = (uint8_t)(sid & 0xFF);
+    dst[2] = (uint8_t)((sid >> 8) & 0xFF);
+    dst[3] = (uint8_t)((sid >> 16) & 0xFF);
+    dst[4] = (uint8_t)((sid >> 24) & 0xFF);
+    dst[5] = (uint8_t)(len & 0xFF);
+    dst[6] = (uint8_t)((len >> 8) & 0xFF);
+    dst[7] = (uint8_t)((len >> 16) & 0xFF);
+    dst[8] = (uint8_t)((len >> 24) & 0xFF);
+    if (len > 0) {
+        memcpy(dst + 9, payload.bytes, len);
+    }
+
     dispatch_async(_usbWriteQueue, ^{
         [self->_lock lock];
         int usbFd = self->_activeUsbFd;
         [self->_lock unlock];
         if (usbFd < 0) return;
 
-        uint32_t len = payload ? (uint32_t)payload.length : 0;
-        uint8_t hdr[9];
-        hdr[0] = kind;
-        hdr[1] = (uint8_t)(sid & 0xFF);
-        hdr[2] = (uint8_t)((sid >> 8) & 0xFF);
-        hdr[3] = (uint8_t)((sid >> 16) & 0xFF);
-        hdr[4] = (uint8_t)((sid >> 24) & 0xFF);
-        hdr[5] = (uint8_t)(len & 0xFF);
-        hdr[6] = (uint8_t)((len >> 8) & 0xFF);
-        hdr[7] = (uint8_t)((len >> 16) & 0xFF);
-        hdr[8] = (uint8_t)((len >> 24) & 0xFF);
-
-        BOOL ok = writeAll(usbFd, hdr, 9);
-        if (ok && len > 0) {
-            ok = writeAll(usbFd, (const uint8_t *)payload.bytes, len);
-        }
-        if (!ok) {
+        if (!writeAll(usbFd, (const uint8_t *)packet.bytes, packet.length)) {
             shutdown(usbFd, SHUT_RDWR);
         }
     });

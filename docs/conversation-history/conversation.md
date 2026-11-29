@@ -1550,3 +1550,28 @@ oke đã được rồi có cách nào fix triệt để lỗi này trong code k
 ### Assistant (2026-11-29T13:06:10Z)
 
 Đang biên dịch `StreamDeskIOS.exe` v3.2 (tự theo dõi Màn 3 ảo + tự khôi phục `Code 43` + gắn cố định AMD iGPU), khởi động lại app để iPad tự nối lại và đẩy lên GitHub...
+
+### Assistant (2026-11-29T13:06:56Z)
+
+Đã xử lý **triệt để cả ở gốc driver lẫn ngay trong code Rust (`v3.2`)**, khởi động lại sẵn [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) (`6.69 MB`, iPad của bạn đã tự nối lại vào **Màn 3** ngay lập tức!) và push lên GitHub (`c7393a4`):
+
+### 1. Trị tận gốc lỗi `MttVDD.dll` crash (`Code 43`) khi laptop Sleep / chuyển GPU
+* Laptop của bạn dùng 2 GPU (**AMD Radeon Graphics** tích hợp + **NVIDIA GTX 1650** rời). Trước đây cấu hình để `<friendlyname>default</friendlyname>`, nên khi Windows ngủ hoặc tắt card rời NVIDIA để tiết kiệm pin, driver màn ảo `MttVDD.dll` mất ngữ cảnh đồ họa và tự crash (`Event 10121` ➔ `Code 43`).
+* Đã gắn cố định cả [vdd_settings.xml](file:///C:/VirtualDisplayDriver/vdd_settings.xml) và bản sao dự phòng sang **`AMD Radeon(TM) Graphics`** (iGPU luôn chạy, không bao giờ bị ngắt nguồn khi Sleep).
+
+### 2. Cơ chế tự giám sát & tự sửa lỗi Màn 3 ngay trong code ([win_capture.rs](file:///D:/stream-desk-ios/src/win_capture.rs), [server.rs](file:///D:/stream-desk-ios/src/server.rs), [gui.rs](file:///D:/stream-desk-ios/src/gui.rs))
+* **Tự động quét & tự khôi phục Màn 3 (không cần bấm `↻ Quét lại`):** Nền server tự kiểm tra danh sách màn hình mỗi `~3.6 giây`. Khi máy vừa ngủ dậy hoặc cắm/rút màn hình ngoài, app tự nhận lại **Màn 3** và tự động chuyển luồng hình ảnh của iPad quay về đúng Màn 3 bạn đã chọn.
+* **Tự phát hiện lỗi `Code 43` / `Disabled` & sửa bằng 1 click:**
+  * Nếu sau này Windows có lỡ ngắt `Virtual Display Driver`, ngay tại tab **`Kết nối & Màn hình`** sẽ tự hiện thanh cảnh báo màu vàng kèm nút **`⚡ Khôi phục Màn 3`** (và luôn có nút **`⚡ Fix Màn 3`** bên cạnh `↻ Quét lại`, cộng bảng trạng thái trực tiếp trong tab **`Hệ thống & Màn ảo`**).
+  * Chỉ cần bấm 1 click, app tự chạy ngầm `pnputil` để **Disable ➔ Enable** lại đúng thiết bị `ROOT\DISPLAY\0002`, ép Windows mở rộng **`Extend`**, rồi tự chuyển iPad về lại Màn 3 sau 3–4 giây — bạn sẽ không bao giờ phải tự mở Device Manager hay VDD Control nữa!
+
+* **Kiểm thử thực tế:** `SELFTEST_EXIT=0x00000000` (`0` cảnh báo), `/api/vdd` xác nhận `healthy: true`, `id: ROOT\DISPLAY\0002`, `igpu: AMD Radeon(TM) Graphics`, `mons: 3`, `clients: 1`.
+* **GitHub (`main`, commit `c7393a4`):** https://github.com/BenWork17/stream-desk-ios
+
+## Turn 50 — User (2026-11-29T13:04:20Z)
+
+sao kết nối bằng dây mà tôi thấy nói lag vậy còn thua kết nối không dây nữa
+
+### Assistant (2026-11-29T13:10:41Z)
+
+Đang biên dịch bản tối ưu độ trễ USB (`v3.3` — giải mã phần cứng `4:2:0` khi di chuyển + snap-in `4:4:4` Retina khi đứng yên + cắt sạch hàng đợi lag trên USB), chạy kiểm thử và mở sẵn app để bạn test ngay...

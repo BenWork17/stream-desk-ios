@@ -1644,6 +1644,7 @@
           var url = URL.createObjectURL(blob);
           var img = new Image();
           img.onload = function () {
+            if (ctx) { ctx.imageSmoothingEnabled = (img.width < w || img.height < h); }
             ctx.drawImage(img, x, y, w, h);
             try { URL.revokeObjectURL(url); } catch (e) {}
             tileDone();
