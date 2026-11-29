@@ -2467,7 +2467,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v4.3")
+                                egui::RichText::new("v4.4")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),

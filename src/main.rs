@@ -7,6 +7,7 @@ mod telemetry;
 mod tray;
 mod usb_mux;
 mod usb_video;
+mod wgc_capture;
 mod win_capture;
 
 use config::app_root_dir;
@@ -169,9 +170,10 @@ fn main() -> eframe::Result<()> {
         let filtered = usb_video::filter_avcc_slices(sample_au, &mut s_sps, &mut s_pps, &mut dirty);
         let slices_ok = filtered == [0, 0, 0, 3, 0x65, 0x88, 0x84] && s_sps.is_some() && dirty;
         log.push_str(&format!(
-            "10:usb_h264_ready:dxgi_outputs={} ffmpeg={} avcc_cfg={} avcc_slices={}\n",
+            "10:usb_h264_ready:dxgi_outputs={} ffmpeg={} wgc_supported={} avcc_cfg={} avcc_slices={}\n",
             dxgi_outs.len(),
             ff_found,
+            wgc_capture::is_wgc_supported(),
             cfg_parsed,
             slices_ok
         ));

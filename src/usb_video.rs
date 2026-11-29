@@ -1,12 +1,13 @@
 use crate::server::SharedEngine;
 use crate::usb_mux::{connect_usbmux_raw, IPAD_VIDEO_PORT};
+use crate::wgc_capture::{is_wgc_supported, run_wgc_nv12_pump};
 use crate::win_capture::{find_dxgi_for_monitor, handle_touch_input, MonitorDesc};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -31,34 +32,53 @@ const PKT_MON_INFO: u8 = 9;   // Host -> iPad: UTF-8 JSON {"count":3,"monitor":2
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CapturePlan {
-    /// Tier 1 (Best): DXGI capture -> direct kernel pipe -> DirectX 12 Video Encode (NVIDIA/Primary GPU, 0-frame flush, 60 FPS!)
-    DdaD3d12Gpu,
-    /// Tier 2: Single-process DXGI capture -> NV12 -> AMD Radeon VCN hardware H.264
+    /// Tier 1 (Best): Native Windows.Graphics.Capture (OBS-grade async, zero DWM lock!)
+    ///                + GPU VideoProcessor NV12 + DirectX 12 Video Encode (NVIDIA/Primary GPU, 60 FPS!)
+    WgcD3d12Gpu,
+    /// Tier 2: Native WGC async capture + AMD VCN hardware H.264
+    WgcAmfGpu,
+    /// Tier 3: Native WGC async capture + Windows Media Foundation hardware H.264
+    WgcMfGpu,
+    /// Tier 4: Native WGC async capture + safe 3-thread Below-Normal x264
+    WgcX264,
+    /// Tier 5: Legacy DXGI ddagrab + AMD VCN NV12 (fallback if WGC unavailable)
     DdaAmfNv12,
-    /// Tier 3: Single-process DXGI capture -> NV12 -> Windows Media Foundation hardware H.264
-    DdaMfHw,
-    /// Tier 4: DXGI capture -> safe 3-thread Below-Normal x264
+    /// Tier 6: Legacy DXGI ddagrab + safe 3-thread x264
     DdaX264,
-    /// Tier 5: Universal GDI fallback -> safe 3-thread Below-Normal x264
+    /// Tier 7: Universal GDI fallback + safe 3-thread x264
     GdiX264,
 }
 
 impl CapturePlan {
     fn label(self) -> &'static str {
         match self {
-            CapturePlan::DdaD3d12Gpu => "DXGI + D3D12 GPU",
+            CapturePlan::WgcD3d12Gpu => "WGC + D3D12 GPU",
+            CapturePlan::WgcAmfGpu => "WGC + AMD GPU",
+            CapturePlan::WgcMfGpu => "WGC + WinMF GPU",
+            CapturePlan::WgcX264 => "WGC + x264 (3T)",
             CapturePlan::DdaAmfNv12 => "DXGI + AMD GPU",
-            CapturePlan::DdaMfHw => "DXGI + WinMF GPU",
             CapturePlan::DdaX264 => "DXGI + x264 (3T)",
             CapturePlan::GdiX264 => "GDI + x264 (3T)",
         }
     }
 
+    fn uses_wgc(self) -> bool {
+        matches!(
+            self,
+            CapturePlan::WgcD3d12Gpu
+                | CapturePlan::WgcAmfGpu
+                | CapturePlan::WgcMfGpu
+                | CapturePlan::WgcX264
+        )
+    }
+
     fn next_fallback(self) -> Option<CapturePlan> {
         match self {
-            CapturePlan::DdaD3d12Gpu => Some(CapturePlan::DdaAmfNv12),
-            CapturePlan::DdaAmfNv12 => Some(CapturePlan::DdaMfHw),
-            CapturePlan::DdaMfHw => Some(CapturePlan::DdaX264),
+            CapturePlan::WgcD3d12Gpu => Some(CapturePlan::WgcAmfGpu),
+            CapturePlan::WgcAmfGpu => Some(CapturePlan::WgcMfGpu),
+            CapturePlan::WgcMfGpu => Some(CapturePlan::WgcX264),
+            CapturePlan::WgcX264 => Some(CapturePlan::DdaAmfNv12),
+            CapturePlan::DdaAmfNv12 => Some(CapturePlan::DdaX264),
             CapturePlan::DdaX264 => Some(CapturePlan::GdiX264),
             CapturePlan::GdiX264 => None,
         }
@@ -66,25 +86,24 @@ impl CapturePlan {
 }
 
 struct SpawnedPipeline {
-    /// Optional upstream DXGI capture child (for 2-stage kernel-piped D3D12VA)
-    capture_child: Option<Child>,
-    /// Downstream H.264 FLV encoder child (stdout -> FLV stream)
     encode_child: Child,
+    wgc_stop: Option<Arc<AtomicBool>>,
+    wgc_thread: Option<std::thread::JoinHandle<()>>,
+    wgc_err: Arc<Mutex<String>>,
 }
 
 impl SpawnedPipeline {
-    fn pids(&self) -> Vec<u32> {
-        let mut v = Vec::with_capacity(2);
-        if let Some(c) = &self.capture_child {
-            v.push(c.id());
-        }
-        v.push(self.encode_child.id());
-        v
+    fn pid(&self) -> u32 {
+        self.encode_child.id()
     }
 
     fn cleanup(mut self) -> String {
+        if let Some(st) = &self.wgc_stop {
+            st.store(true, Ordering::Relaxed);
+        }
         let _ = self.encode_child.kill();
         let _ = self.encode_child.wait();
+
         let mut err_text = String::new();
         if let Some(mut se) = self.encode_child.stderr.take() {
             let mut buf = [0u8; 1024];
@@ -92,17 +111,16 @@ impl SpawnedPipeline {
                 err_text.push_str(&String::from_utf8_lossy(&buf[..n]));
             }
         }
-        if let Some(mut c) = self.capture_child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
-            if err_text.trim().is_empty() {
-                if let Some(mut se) = c.stderr.take() {
-                    let mut buf = [0u8; 1024];
-                    if let Ok(n) = se.read(&mut buf) {
-                        err_text.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    }
-                }
-            }
+        if let Some(th) = self.wgc_thread.take() {
+            let _ = th.join();
+        }
+        let wgc_msg = self
+            .wgc_err
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        if !wgc_msg.is_empty() {
+            return wgc_msg;
         }
         err_text
             .lines()
@@ -233,7 +251,8 @@ pub fn filter_avcc_slices(
     let mut slices = Vec::with_capacity(data.len());
     let mut pos = 0usize;
     while pos + 4 <= data.len() {
-        let len = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        let len =
+            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
         pos += 4;
         if len == 0 || pos + len > data.len() {
             break;
@@ -258,9 +277,7 @@ pub fn filter_avcc_slices(
                 slices.extend_from_slice(&(len as u32).to_be_bytes());
                 slices.extend_from_slice(nal);
             }
-            _ => {
-                // Skip AUD (9), SEI (6), filler (12), etc. for clean iOS 12 AVSampleBufferDisplayLayer decode
-            }
+            _ => {}
         }
     }
     slices
@@ -310,137 +327,208 @@ fn spawn_h264_pipeline(
     mon: &MonitorDesc,
     plan: CapturePlan,
 ) -> Option<SpawnedPipeline> {
-    let w = (mon.width & !1).max(2);
-    let h = (mon.height & !1).max(2);
+    let w = (mon.width & !1).max(2) as u32;
+    let h = (mon.height & !1).max(2) as u32;
+    let wgc_err = Arc::new(Mutex::new(String::new()));
 
-    if plan == CapturePlan::DdaD3d12Gpu {
-        // Tier 1: DirectX 12 Video Encode (e.g. NVIDIA GTX 1650 Turing NVENC via D3D12VA!)
-        // Stage 1 captures exact DXGI output via d3d11va -> direct OS kernel pipe -> Stage 2 D3D12VA GPU encoder!
-        // Benefits: 0-frame flush (<10ms), 80+ FPS headroom, offloads encoding OFF AMD iGPU onto discrete GPU!
-        let (adapter_idx, output_idx) = find_dxgi_for_monitor(mon)?;
-
-        let mut cap_cmd = Command::new(ffmpeg_exe);
-        cap_cmd
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-threads",
-                "2",
-                "-filter_threads",
-                "2",
-                "-fflags",
-                "nobuffer",
-                "-flags",
-                "low_delay",
-                "-init_hw_device",
-                &format!("d3d11va=dda:{}", adapter_idx),
-                "-filter_hw_device",
-                "dda",
-                "-filter_complex",
-                &format!(
-                    "ddagrab=output_idx={}:framerate=60:draw_mouse=1:dup_frames=1,hwdownload,format=bgra,format=nv12",
-                    output_idx
-                ),
-                "-avioflags",
-                "direct",
-                "-flush_packets",
-                "1",
-                "-f",
-                "rawvideo",
-                "pipe:1",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW);
-
-        let mut cap_child = cap_cmd.spawn().ok()?;
-        let cap_stdout = cap_child.stdout.take()?;
-
-        let mut enc_cmd = Command::new(ffmpeg_exe);
-        enc_cmd
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-threads",
-                "2",
-                "-probesize",
-                "32",
-                "-analyzeduration",
-                "0",
-                "-avioflags",
-                "direct",
-                "-fflags",
-                "nobuffer",
-                "-flags",
-                "low_delay",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "nv12",
-                "-s",
-                &format!("{}x{}", w, h),
-                "-framerate",
-                "60",
-                "-i",
-                "pipe:0",
-                "-init_hw_device",
-                "d3d12va=enc:0",
-                "-filter_hw_device",
-                "enc",
-                "-vf",
-                "hwupload",
-                "-fps_mode",
-                "passthrough",
-                "-c:v",
-                "h264_d3d12va",
-                "-profile:v",
-                "high",
-                "-bf",
-                "0",
-                "-async_depth",
-                "1",
-                "-rc_mode",
-                "VBR",
-                "-b:v",
-                "16M",
-                "-maxrate",
-                "22M",
-                "-bufsize",
-                "3M",
-                "-g",
-                "60",
-                "-flvflags",
-                "no_duration_filesize",
-                "-flush_packets",
-                "1",
-                "-f",
-                "flv",
-                "pipe:1",
-            ])
-            .stdin(Stdio::from(cap_stdout))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW);
-
-        match enc_cmd.spawn() {
-            Ok(enc_child) => {
-                return Some(SpawnedPipeline {
-                    capture_child: Some(cap_child),
-                    encode_child: enc_child,
-                });
-            }
-            Err(_) => {
-                let _ = cap_child.kill();
-                let _ = cap_child.wait();
-                return None;
-            }
+    if plan.uses_wgc() {
+        if !is_wgc_supported() {
+            return None;
         }
+        let is_sw = plan == CapturePlan::WgcX264;
+        let mut cmd = Command::new(ffmpeg_exe);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-threads",
+            if is_sw { "3" } else { "2" },
+            "-probesize",
+            "32",
+            "-analyzeduration",
+            "0",
+            "-fflags",
+            "nobuffer",
+            "-flags",
+            "low_delay",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "nv12",
+            "-s",
+            &format!("{}x{}", w, h),
+            "-framerate",
+            "60",
+            "-i",
+            "pipe:0",
+        ]);
+
+        match plan {
+            CapturePlan::WgcD3d12Gpu => {
+                // DirectX 12 Video Encode on Adapter 0 (NVIDIA GTX 1650 on dual-GPU laptops!):
+                // 0% AMD iGPU load, 0-frame flush (<10ms), 80+ FPS headroom!
+                cmd.args([
+                    "-init_hw_device",
+                    "d3d12va=enc:0",
+                    "-filter_hw_device",
+                    "enc",
+                    "-vf",
+                    "hwupload",
+                    "-fps_mode",
+                    "passthrough",
+                    "-c:v",
+                    "h264_d3d12va",
+                    "-profile:v",
+                    "high",
+                    "-bf",
+                    "0",
+                    "-async_depth",
+                    "1",
+                    "-rc_mode",
+                    "VBR",
+                    "-b:v",
+                    "16M",
+                    "-maxrate",
+                    "22M",
+                    "-bufsize",
+                    "3M",
+                    "-g",
+                    "60",
+                ]);
+            }
+            CapturePlan::WgcAmfGpu => {
+                cmd.args([
+                    "-fps_mode",
+                    "passthrough",
+                    "-c:v",
+                    "h264_amf",
+                    "-usage",
+                    "ultralowlatency",
+                    "-quality",
+                    "speed",
+                    "-async_depth",
+                    "1",
+                    "-preanalysis",
+                    "0",
+                    "-preencode",
+                    "0",
+                    "-vbaq",
+                    "0",
+                    "-bf",
+                    "0",
+                    "-profile:v",
+                    "high",
+                    "-rc",
+                    "vbr_latency",
+                    "-b:v",
+                    "16M",
+                    "-maxrate",
+                    "22M",
+                    "-bufsize",
+                    "3M",
+                    "-g",
+                    "60",
+                ]);
+            }
+            CapturePlan::WgcMfGpu => {
+                cmd.args([
+                    "-fps_mode",
+                    "passthrough",
+                    "-c:v",
+                    "h264_mf",
+                    "-hw_encoding",
+                    "1",
+                    "-scenario",
+                    "display_remoting",
+                    "-rate_control",
+                    "ld_vbr",
+                    "-b:v",
+                    "16M",
+                    "-maxrate",
+                    "22M",
+                    "-g",
+                    "60",
+                    "-bf",
+                    "0",
+                ]);
+            }
+            CapturePlan::WgcX264 => {
+                cmd.args([
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:v",
+                    "libx264",
+                    "-threads",
+                    "3",
+                    "-preset",
+                    "ultrafast",
+                    "-tune",
+                    "zerolatency",
+                    "-profile:v",
+                    "high",
+                    "-bf",
+                    "0",
+                    "-g",
+                    "60",
+                    "-keyint_min",
+                    "60",
+                    "-crf",
+                    "20",
+                    "-maxrate",
+                    "20M",
+                    "-bufsize",
+                    "4M",
+                    "-x264-params",
+                    "sliced-threads=0:rc-lookahead=0:sync-lookahead=0",
+                ]);
+            }
+            _ => unreachable!(),
+        }
+
+        cmd.args([
+            "-flvflags",
+            "no_duration_filesize",
+            "-flush_packets",
+            "1",
+            "-f",
+            "flv",
+            "pipe:1",
+        ]);
+
+        let cflags = if is_sw {
+            CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        } else {
+            CREATE_NO_WINDOW
+        };
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(cflags);
+
+        let mut encode_child = cmd.spawn().ok()?;
+        let stdin = encode_child.stdin.take()?;
+
+        let wgc_stop = Arc::new(AtomicBool::new(false));
+        let stop_th = Arc::clone(&wgc_stop);
+        let err_th = Arc::clone(&wgc_err);
+        let mon_clone = mon.clone();
+        let wgc_thread = std::thread::spawn(move || {
+            if let Err(e) = run_wgc_nv12_pump(&mon_clone, w, h, stop_th, stdin) {
+                if let Ok(mut g) = err_th.lock() {
+                    *g = e;
+                }
+            }
+        });
+
+        return Some(SpawnedPipeline {
+            encode_child,
+            wgc_stop: Some(wgc_stop),
+            wgc_thread: Some(wgc_thread),
+            wgc_err,
+        });
     }
 
-    // Single-process tiers (DdaAmfNv12, DdaMfHw, DdaX264, GdiX264)
+    // Legacy fallback tiers (DdaAmfNv12, DdaX264, GdiX264) if WGC is unavailable
     let mut cmd = Command::new(ffmpeg_exe);
     let is_sw = matches!(plan, CapturePlan::DdaX264 | CapturePlan::GdiX264);
     cmd.args([
@@ -476,15 +564,16 @@ fn spawn_h264_pipeline(
         ]);
     } else {
         let (adapter_idx, output_idx) = find_dxgi_for_monitor(mon)?;
-        let filter_chain = match plan {
-            CapturePlan::DdaAmfNv12 | CapturePlan::DdaMfHw => format!(
+        let filter_chain = if plan == CapturePlan::DdaAmfNv12 {
+            format!(
                 "ddagrab=output_idx={}:framerate=60:draw_mouse=1:dup_frames=1,hwdownload,format=bgra,format=nv12",
                 output_idx
-            ),
-            _ => format!(
+            )
+        } else {
+            format!(
                 "ddagrab=output_idx={}:framerate=60:draw_mouse=1:dup_frames=1,hwdownload,format=bgra",
                 output_idx
-            ),
+            )
         };
         cmd.args([
             "-init_hw_device",
@@ -496,126 +585,85 @@ fn spawn_h264_pipeline(
         ]);
     }
 
-    match plan {
-        CapturePlan::DdaAmfNv12 => {
-            // Fixed AMD VCN Hardware H.264: uses NV12 input (avoids AMF error 29 on 2048x1536 BGRA)
-            cmd.args([
-                "-fps_mode",
-                "passthrough",
-                "-c:v",
-                "h264_amf",
-                "-usage",
-                "ultralowlatency",
-                "-quality",
-                "speed",
-                "-async_depth",
-                "1",
-                "-preanalysis",
-                "0",
-                "-preencode",
-                "0",
-                "-vbaq",
-                "0",
-                "-bf",
-                "0",
-                "-profile:v",
-                "high",
-                "-rc",
-                "vbr_latency",
-                "-b:v",
-                "16M",
-                "-maxrate",
-                "22M",
-                "-bufsize",
-                "3M",
-                "-g",
-                "60",
-                "-flvflags",
-                "no_duration_filesize",
-                "-flush_packets",
-                "1",
-                "-f",
-                "flv",
-                "pipe:1",
-            ]);
-        }
-        CapturePlan::DdaMfHw => {
-            // Windows Media Foundation Hardware H.264 (works on AMD/Intel/NVIDIA)
-            cmd.args([
-                "-fps_mode",
-                "passthrough",
-                "-c:v",
-                "h264_mf",
-                "-hw_encoding",
-                "1",
-                "-scenario",
-                "display_remoting",
-                "-rate_control",
-                "ld_vbr",
-                "-b:v",
-                "16M",
-                "-maxrate",
-                "22M",
-                "-g",
-                "60",
-                "-bf",
-                "0",
-                "-flvflags",
-                "no_duration_filesize",
-                "-flush_packets",
-                "1",
-                "-f",
-                "flv",
-                "pipe:1",
-            ]);
-        }
-        CapturePlan::DdaX264 | CapturePlan::GdiX264 => {
-            // Safe CPU fallback: strictly capped to 3 threads + Below-Normal priority
-            cmd.args([
-                "-pix_fmt",
-                "yuv420p",
-                "-c:v",
-                "libx264",
-                "-threads",
-                "3",
-                "-preset",
-                "ultrafast",
-                "-tune",
-                "zerolatency",
-                "-profile:v",
-                "high",
-                "-bf",
-                "0",
-                "-g",
-                "60",
-                "-keyint_min",
-                "60",
-                "-crf",
-                "20",
-                "-maxrate",
-                "20M",
-                "-bufsize",
-                "4M",
-                "-x264-params",
-                "sliced-threads=0:rc-lookahead=0:sync-lookahead=0",
-                "-flvflags",
-                "no_duration_filesize",
-                "-flush_packets",
-                "1",
-                "-f",
-                "flv",
-                "pipe:1",
-            ]);
-        }
-        CapturePlan::DdaD3d12Gpu => unreachable!(),
+    if plan == CapturePlan::DdaAmfNv12 {
+        cmd.args([
+            "-fps_mode",
+            "passthrough",
+            "-c:v",
+            "h264_amf",
+            "-usage",
+            "ultralowlatency",
+            "-quality",
+            "speed",
+            "-async_depth",
+            "1",
+            "-preanalysis",
+            "0",
+            "-preencode",
+            "0",
+            "-vbaq",
+            "0",
+            "-bf",
+            "0",
+            "-profile:v",
+            "high",
+            "-rc",
+            "vbr_latency",
+            "-b:v",
+            "16M",
+            "-maxrate",
+            "22M",
+            "-bufsize",
+            "3M",
+            "-g",
+            "60",
+        ]);
+    } else {
+        cmd.args([
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "3",
+            "-preset",
+            "ultrafast",
+            "-tune",
+            "zerolatency",
+            "-profile:v",
+            "high",
+            "-bf",
+            "0",
+            "-g",
+            "60",
+            "-keyint_min",
+            "60",
+            "-crf",
+            "20",
+            "-maxrate",
+            "20M",
+            "-bufsize",
+            "4M",
+            "-x264-params",
+            "sliced-threads=0:rc-lookahead=0:sync-lookahead=0",
+        ]);
     }
+
+    cmd.args([
+        "-flvflags",
+        "no_duration_filesize",
+        "-flush_packets",
+        "1",
+        "-f",
+        "flv",
+        "pipe:1",
+    ]);
 
     let cflags = if is_sw {
         CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
     } else {
         CREATE_NO_WINDOW
     };
-
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -623,8 +671,10 @@ fn spawn_h264_pipeline(
 
     let encode_child = cmd.spawn().ok()?;
     Some(SpawnedPipeline {
-        capture_child: None,
         encode_child,
+        wgc_stop: None,
+        wgc_thread: None,
+        wgc_err,
     })
 }
 
@@ -714,7 +764,7 @@ async fn run_video_session(
         sess_w.store(true, Ordering::Relaxed);
     });
 
-    // Producer blocking thread: hardware-first DXGI + D3D12VA / AMD GPU pipeline over zero-lag FLV
+    // Producer blocking thread: OBS-grade async WGC + NVIDIA D3D12VA GPU H.264 over zero-lag FLV
     let eng_prod = Arc::clone(&engine);
     let stop_p = Arc::clone(&stop_flag);
     let sess_p = Arc::clone(&session_stop);
@@ -723,7 +773,7 @@ async fn run_video_session(
     let tx_prod = tx_pkt.clone();
 
     let producer_handle = std::thread::spawn(move || {
-        let mut plan = CapturePlan::DdaD3d12Gpu;
+        let mut plan = CapturePlan::WgcD3d12Gpu;
         let mut last_mon_idx: Option<usize> = None;
 
         while !stop_p.load(Ordering::Relaxed) && !sess_p.load(Ordering::Relaxed) {
@@ -739,7 +789,7 @@ async fn run_video_session(
                 continue;
             };
             if last_mon_idx != Some(mon_idx) {
-                plan = CapturePlan::DdaD3d12Gpu;
+                plan = CapturePlan::WgcD3d12Gpu;
                 last_mon_idx = Some(mon_idx);
             }
             let start_gen = gen_p.load(Ordering::Relaxed);
@@ -780,7 +830,7 @@ async fn run_video_session(
 
             eng_prod.set_video_engine(active_plan.label());
 
-            // Watchdog kills ALL pipeline PIDs (capture + encode) immediately on monitor change / pause / exit
+            // Watchdog stops WGC feeder & kills FFmpeg immediately on monitor change / pause / exit
             let child_kill_flag = Arc::new(AtomicBool::new(false));
             let kill_done = Arc::clone(&child_kill_flag);
             let stop_wd = Arc::clone(&stop_p);
@@ -788,7 +838,8 @@ async fn run_video_session(
             let paused_wd = Arc::clone(&paused_p);
             let eng_wd = Arc::clone(&eng_prod);
             let gen_wd = Arc::clone(&gen_p);
-            let child_pids = pipe.pids();
+            let child_pid = pipe.pid();
+            let wgc_stop_wd = pipe.wgc_stop.clone();
             let mon_rect = (mon.x, mon.y, mon.width, mon.height);
 
             let wd = std::thread::spawn(move || {
@@ -805,14 +856,15 @@ async fn run_video_session(
                         || gen_wd.load(Ordering::Relaxed) != start_gen
                         || mon_changed
                     {
-                        for pid in &child_pids {
-                            let _ = Command::new("taskkill")
-                                .args(["/PID", &pid.to_string(), "/F"])
-                                .stdout(Stdio::null())
-                                .stderr(Stdio::null())
-                                .creation_flags(CREATE_NO_WINDOW)
-                                .status();
+                        if let Some(ws) = &wgc_stop_wd {
+                            ws.store(true, Ordering::Relaxed);
                         }
+                        let _ = Command::new("taskkill")
+                            .args(["/PID", &child_pid.to_string(), "/F"])
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .creation_flags(CREATE_NO_WINDOW)
+                            .status();
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(80));
@@ -916,7 +968,8 @@ async fn run_video_session(
                 && !paused_p.load(Ordering::Relaxed)
             {
                 if !last_err.is_empty() {
-                    eng_prod.set_last_video_error(&format!("{}: {}", active_plan.label(), last_err));
+                    eng_prod
+                        .set_last_video_error(&format!("{}: {}", active_plan.label(), last_err));
                 }
                 if let Some(next) = active_plan.next_fallback() {
                     plan = next;
