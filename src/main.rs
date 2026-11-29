@@ -144,6 +144,11 @@ fn main() -> eframe::Result<()> {
             got == b"HELLO_USB"
         });
         log.push_str(&format!("8:usb_mux_loopback={}\n", mux_ok));
+        let vdd = win_capture::check_vdd_health();
+        log.push_str(&format!(
+            "9:vdd_health:installed={} healthy={} id={} igpu={:?}\n",
+            vdd.installed, vdd.healthy, vdd.instance_id, vdd.integrated_gpu
+        ));
         let _ = std::fs::write("selftest.log", &log);
         return Ok(());
     }

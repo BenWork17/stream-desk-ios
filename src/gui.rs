@@ -4,7 +4,7 @@ use crate::config::{
 };
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
-use crate::win_capture::shell_execute;
+use crate::win_capture::{pin_vdd_xml_to_igpu, repair_vdd_driver, shell_execute};
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
 use std::io::{BufRead, BufReader};
@@ -720,14 +720,78 @@ impl StreamDeskGui {
                     }
                 }
 
-                ui.add_space(16.0);
+                ui.add_space(14.0);
+                // Live Màn 3 (Virtual Display Driver) Auto-Heal Alert Banner whenever Code 43 / Disabled is detected!
+                let vdd = self.engine.get_vdd_health();
+                if vdd.installed && !vdd.healthy {
+                    egui::Frame::NONE
+                        .fill(pal.well)
+                        .corner_radius(11.0)
+                        .stroke(egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(245, 158, 11)))
+                        .inner_margin(egui::Margin::symmetric(11, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Màn 3 ảo đang bị lỗi / tắt")
+                                            .size(12.2)
+                                            .strong()
+                                            .color(egui::Color32::from_rgb(245, 158, 11)),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(&vdd.status_label)
+                                            .size(11.0)
+                                            .color(pal.ink_2),
+                                    );
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("⚡ Khôi phục Màn 3")
+                                                    .size(11.8)
+                                                    .strong()
+                                                    .color(egui::Color32::from_rgb(17, 18, 20)),
+                                            )
+                                            .fill(egui::Color32::from_rgb(245, 158, 11))
+                                            .corner_radius(8.0),
+                                        )
+                                        .clicked()
+                                    {
+                                        repair_vdd_driver(
+                                            &self.root_dir,
+                                            &vdd.instance_id,
+                                            vdd.integrated_gpu.as_deref(),
+                                        );
+                                        self.set_log("Đang tự động khởi động lại Màn 3 ảo (tự cập nhật sau 4 giây)...");
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(10.0);
+                }
+
                 // Display Picker
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Màn hình gửi sang iPad").size(13.0).strong().color(pal.ink));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("↻ Quét lại").clicked() {
                             self.engine.refresh_monitors();
-                            self.set_log("Đã quét lại danh sách màn hình Windows.");
+                            self.engine.refresh_vdd_health();
+                            self.set_log("Đã quét lại màn hình và kiểm tra driver Màn 3.");
+                        }
+                        if vdd.installed
+                            && ui
+                                .small_button("⚡ Fix Màn 3")
+                                .on_hover_text("Tự động Disable ➔ Enable lại Virtual Display Driver & bật Extend")
+                                .clicked()
+                        {
+                            repair_vdd_driver(
+                                &self.root_dir,
+                                &vdd.instance_id,
+                                vdd.integrated_gpu.as_deref(),
+                            );
+                            self.set_log("Đang khởi động lại Màn 3 ảo (sẽ tự chọn lại Màn 3 sau ~4 giây)...");
                         }
                     });
                 });
@@ -2115,6 +2179,7 @@ impl StreamDeskGui {
     }
 
     fn render_system_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
+        let vdd = self.engine.get_vdd_health();
         ui.columns(2, |cols| {
             panel_card(pal).show(&mut cols[0], |ui| {
                 ui.set_min_height(460.0);
@@ -2125,35 +2190,114 @@ impl StreamDeskGui {
                         .color(pal.ink),
                 );
                 ui.label(
-                    egui::RichText::new("Tạo màn hình mở rộng thứ 3 cho iPad và cấu hình tường lửa mạng LAN.")
+                    egui::RichText::new("Tự động theo dõi driver Màn 3 ảo, chống lỗi Code 43 khi ngủ máy và cấu hình tường lửa.")
                         .size(12.0)
                         .color(pal.ink_2),
                 );
-                ui.add_space(16.0);
+                ui.add_space(14.0);
 
+                // Live VDD Health Diagnostics Box
+                egui::Frame::NONE
+                    .fill(pal.well)
+                    .corner_radius(12.0)
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        if vdd.healthy { pal.ok } else { pal.border },
+                    ))
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Trạng thái Màn 3 ảo").size(12.2).color(pal.ink_2));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(
+                                    egui::RichText::new(&vdd.status_label)
+                                        .size(12.2)
+                                        .strong()
+                                        .color(if vdd.healthy { pal.ok } else { egui::Color32::from_rgb(245, 158, 11) }),
+                                );
+                            });
+                        });
+                        if let Some(gpu) = &vdd.integrated_gpu {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(format!("iGPU cố định chống crash Sleep: {}", gpu))
+                                    .size(11.3)
+                                    .color(pal.ink_2),
+                            );
+                        }
+                    });
+
+                ui.add_space(12.0);
                 if ui
                     .add(
                         egui::Button::new(
-                            egui::RichText::new("Mở VDD Control (Bật/Tắt Màn 3 ảo)")
+                            egui::RichText::new("⚡ Khởi động lại Màn 3 ảo (Tự sửa lỗi Code 43)")
                                 .size(13.0)
                                 .strong()
                                 .color(pal.accent_ink),
                         )
                         .fill(pal.accent)
                         .corner_radius(10.0)
-                        .min_size(egui::vec2(ui.available_width(), 38.0)),
+                        .min_size(egui::vec2(ui.available_width(), 40.0)),
                     )
                     .clicked()
                 {
-                    let vdd = self
+                    repair_vdd_driver(
+                        &self.root_dir,
+                        &vdd.instance_id,
+                        vdd.integrated_gpu.as_deref(),
+                    );
+                    self.set_log("Đang tự Disable ➔ Enable lại Virtual Display Driver và bật Extend Màn 3...");
+                }
+
+                ui.add_space(8.0);
+                if let Some(gpu) = &vdd.integrated_gpu {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Gắn cố định Màn 3 vào iGPU (Chống crash khi Sleep)")
+                                    .size(12.3)
+                                    .color(pal.ink),
+                            )
+                            .fill(pal.surface_2)
+                            .corner_radius(10.0)
+                            .min_size(egui::vec2(ui.available_width(), 34.0)),
+                        )
+                        .clicked()
+                    {
+                        let ok = pin_vdd_xml_to_igpu(&self.root_dir, gpu);
+                        if ok {
+                            self.set_log(format!("Đã gắn cố định vdd_settings.xml vào {}.", gpu));
+                        } else {
+                            self.set_log(format!("vdd_settings.xml đã được gắn sẵn vào {}.", gpu));
+                        }
+                    }
+                    ui.add_space(8.0);
+                }
+
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Mở VDD Control (Cài / Gỡ driver)")
+                                .size(12.8)
+                                .color(pal.ink),
+                        )
+                        .fill(pal.surface_2)
+                        .corner_radius(10.0)
+                        .min_size(egui::vec2(ui.available_width(), 36.0)),
+                    )
+                    .clicked()
+                {
+                    let vdd_exe = self
                         .root_dir
                         .join("bin")
                         .join("VDD-Control")
                         .join("VDD Control.exe");
-                    if let (Some(f), Some(d)) = (vdd.to_str(), vdd.parent().and_then(|p| p.to_str()))
+                    if let (Some(f), Some(d)) =
+                        (vdd_exe.to_str(), vdd_exe.parent().and_then(|p| p.to_str()))
                     {
                         shell_execute("runas", f, "", d);
-                        self.set_log("Đã mở VDD Control — sau khi bật Màn 3 hãy bấm Quét lại ở tab Kết nối.");
+                        self.set_log("Đã mở VDD Control.");
                     }
                 }
 
@@ -2312,7 +2456,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v3.1")
+                                egui::RichText::new("v3.2")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),

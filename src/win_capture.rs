@@ -22,7 +22,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Y, VK_Z,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, SW_SHOWNORMAL};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, SW_HIDE, SW_SHOWNORMAL};
 
 // Finer 8x6 grid with automatic horizontal strip merging: smaller dirty patches + fewer Safari Image decodes!
 pub const GRID_COLS: usize = 8;
@@ -47,7 +47,7 @@ impl Drop for HighResTimerGuard {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct MonitorDesc {
     pub index: usize,
     pub x: i32,
@@ -815,6 +815,14 @@ fn to_wide(s: &str) -> Vec<u16> {
 }
 
 pub fn shell_execute(verb: &str, file: &str, params: &str, dir: &str) {
+    shell_execute_show(verb, file, params, dir, SW_SHOWNORMAL);
+}
+
+pub fn shell_execute_hidden(verb: &str, file: &str, params: &str, dir: &str) {
+    shell_execute_show(verb, file, params, dir, SW_HIDE);
+}
+
+fn shell_execute_show(verb: &str, file: &str, params: &str, dir: &str, show_cmd: i32) {
     let v = to_wide(verb);
     let f = to_wide(file);
     let p = to_wide(params);
@@ -826,7 +834,220 @@ pub fn shell_execute(verb: &str, file: &str, params: &str, dir: &str) {
             f.as_ptr(),
             if params.is_empty() { ptr::null() } else { p.as_ptr() },
             if dir.is_empty() { ptr::null() } else { d.as_ptr() },
-            SW_SHOWNORMAL,
+            show_cmd,
         );
     }
+}
+
+// --- Virtual Display Driver (Màn 3 ảo) Auto-Health & 1-Click Self-Healing ---
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct VddHealth {
+    pub installed: bool,
+    pub healthy: bool,
+    pub instance_id: String,
+    pub status_label: String,
+    pub integrated_gpu: Option<String>,
+}
+
+impl Default for VddHealth {
+    fn default() -> Self {
+        Self {
+            installed: false,
+            healthy: false,
+            instance_id: String::new(),
+            status_label: "Đang kiểm tra Màn 3 ảo...".to_string(),
+            integrated_gpu: None,
+        }
+    }
+}
+
+/// Inspect Windows Display adapters via built-in `pnputil.exe` (no admin required, ~20ms).
+pub fn check_vdd_health() -> VddHealth {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let Ok(out) = Command::new("pnputil.exe")
+        .args(["/enum-devices", "/class", "Display"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return VddHealth::default();
+    };
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut integrated_gpu: Option<String> = None;
+    let mut vdd_found = false;
+    let mut vdd_id = String::new();
+    let mut vdd_status = String::new();
+    let mut vdd_problem = String::new();
+
+    // Parse blocks separated by blank lines
+    let mut cur_id = String::new();
+    let mut cur_desc = String::new();
+    let mut cur_mfg = String::new();
+    let mut cur_status = String::new();
+    let mut cur_prob = String::new();
+
+    let flush_block = |id: &str,
+                       desc: &str,
+                       mfg: &str,
+                       status: &str,
+                       prob: &str,
+                       igpu: &mut Option<String>,
+                       found: &mut bool,
+                       vid: &mut String,
+                       vst: &mut String,
+                       vpr: &mut String| {
+        if id.is_empty() {
+            return;
+        }
+        let d_low = desc.to_lowercase();
+        let m_low = mfg.to_lowercase();
+        if (d_low.contains("amd radeon") || d_low.contains("intel(r)"))
+            && !d_low.contains("virtual")
+            && igpu.is_none()
+        {
+            *igpu = Some(desc.to_string());
+        }
+        if d_low.contains("virtual display driver") || m_low.contains("mikethetech") {
+            *found = true;
+            *vid = id.to_string();
+            *vst = status.to_string();
+            *vpr = prob.to_string();
+        }
+    };
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            flush_block(
+                &cur_id,
+                &cur_desc,
+                &cur_mfg,
+                &cur_status,
+                &cur_prob,
+                &mut integrated_gpu,
+                &mut vdd_found,
+                &mut vdd_id,
+                &mut vdd_status,
+                &mut vdd_problem,
+            );
+            cur_id.clear();
+            cur_desc.clear();
+            cur_mfg.clear();
+            cur_status.clear();
+            cur_prob.clear();
+            continue;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim().to_lowercase();
+            let val = v.trim().to_string();
+            match key.as_str() {
+                "instance id" => cur_id = val,
+                "device description" => cur_desc = val,
+                "manufacturer name" => cur_mfg = val,
+                "status" => cur_status = val,
+                "problem code" => cur_prob = val,
+                _ => {}
+            }
+        }
+    }
+    flush_block(
+        &cur_id,
+        &cur_desc,
+        &cur_mfg,
+        &cur_status,
+        &cur_prob,
+        &mut integrated_gpu,
+        &mut vdd_found,
+        &mut vdd_id,
+        &mut vdd_status,
+        &mut vdd_problem,
+    );
+
+    if !vdd_found {
+        return VddHealth {
+            installed: false,
+            healthy: false,
+            instance_id: String::new(),
+            status_label: "Chưa cài Virtual Display Driver (Màn 3 ảo)".to_string(),
+            integrated_gpu,
+        };
+    }
+
+    let healthy = vdd_status.eq_ignore_ascii_case("Started");
+    let status_label = if healthy {
+        "Hoạt động ổn định ✓".to_string()
+    } else if !vdd_problem.is_empty() {
+        format!("Đang lỗi ({}) — cần khởi động lại", vdd_problem)
+    } else if vdd_status.eq_ignore_ascii_case("Disabled") {
+        "Đang bị tắt (Disabled)".to_string()
+    } else {
+        format!("Đang dừng ({})", vdd_status)
+    };
+
+    VddHealth {
+        installed: true,
+        healthy,
+        instance_id: vdd_id,
+        status_label,
+        integrated_gpu,
+    }
+}
+
+/// Pin `vdd_settings.xml` from `default` to the always-on integrated GPU to stop dual-GPU Sleep Code 43 crashes.
+pub fn pin_vdd_xml_to_igpu(root_dir: &std::path::Path, igpu: &str) -> bool {
+    if igpu.trim().is_empty() {
+        return false;
+    }
+    let paths = [
+        std::path::PathBuf::from(r"C:\VirtualDisplayDriver\vdd_settings.xml"),
+        root_dir
+            .join("bin")
+            .join("VDD-Control")
+            .join("Dependencies")
+            .join("vdd_settings.xml"),
+    ];
+    let mut updated = false;
+    let replacement = format!("<friendlyname>{}</friendlyname>", igpu.trim());
+    for p in paths {
+        if let Ok(txt) = std::fs::read_to_string(&p) {
+            if txt.contains("<friendlyname>default</friendlyname>") {
+                let new_txt = txt.replace("<friendlyname>default</friendlyname>", &replacement);
+                if std::fs::write(&p, new_txt).is_ok() {
+                    updated = true;
+                }
+            }
+        }
+    }
+    updated
+}
+
+/// 1-click self-healing for Virtual Display Driver Code 43 / Disabled:
+/// Pins to iGPU, disables + re-enables the PnP display adapter via `pnputil`, then ensures Windows Extend mode.
+pub fn repair_vdd_driver(root_dir: &std::path::Path, instance_id: &str, igpu: Option<&str>) {
+    if let Some(gpu) = igpu {
+        let _ = pin_vdd_xml_to_igpu(root_dir, gpu);
+    }
+
+    let safe_id: String = instance_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '\\' | '_' | '-' | '&'))
+        .collect();
+
+    let params = if !safe_id.is_empty() {
+        format!(
+            "/c pnputil /disable-device \"{0}\" >nul 2>&1 & timeout /t 2 /nobreak >nul & pnputil /enable-device \"{0}\" >nul 2>&1 & timeout /t 2 /nobreak >nul & DisplaySwitch.exe /extend",
+            safe_id
+        )
+    } else {
+        "/c powershell -NoProfile -WindowStyle Hidden -Command \"Get-PnpDevice -FriendlyName 'Virtual Display Driver' -ErrorAction SilentlyContinue | ForEach-Object { Disable-PnpDevice -InstanceId $_.InstanceId -Confirm:$false; Start-Sleep 2; Enable-PnpDevice -InstanceId $_.InstanceId -Confirm:$false }\" & timeout /t 2 /nobreak >nul & DisplaySwitch.exe /extend".to_string()
+    };
+
+    shell_execute_hidden("runas", "cmd.exe", &params, "");
 }

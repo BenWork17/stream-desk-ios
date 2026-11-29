@@ -2,8 +2,8 @@ use crate::config::MobileUiConfig;
 use crate::telemetry::{read_system_snapshot, CpuSampler, MediaInfo, MediaWatcher, SystemTelemetry};
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
-    handle_deck_action, handle_touch_input, list_monitors, preset_for, GdiCapturer,
-    HighResTimerGuard, MonitorDesc,
+    check_vdd_health, handle_deck_action, handle_touch_input, list_monitors, preset_for,
+    GdiCapturer, HighResTimerGuard, MonitorDesc, VddHealth,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -75,11 +75,13 @@ struct FrameStore {
 pub struct SharedEngine {
     pub pin: RwLock<String>,
     pub monitor_index: AtomicUsize,
+    pub preferred_monitor: AtomicUsize,
     pub quality: RwLock<String>,
     pub active_clients: AtomicUsize,
     pub stop_flag: AtomicBool,
     pub keyframe_requested: AtomicBool,
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
+    pub vdd_health: RwLock<VddHealth>,
     pub ui_config: RwLock<MobileUiConfig>,
     pub telemetry: RwLock<SystemTelemetry>,
     pub media_slot: Arc<RwLock<MediaInfo>>,
@@ -105,15 +107,18 @@ impl SharedEngine {
         let (event_tx, _) = broadcast::channel(48);
         let mut init_cpu = CpuSampler::new();
         let init_tele = read_system_snapshot(&mut init_cpu, MediaInfo::default());
+        let init_vdd = check_vdd_health();
 
         Arc::new(Self {
             pin: RwLock::new(pin),
             monitor_index: AtomicUsize::new(clamped),
+            preferred_monitor: AtomicUsize::new(monitor_index),
             quality: RwLock::new(quality),
             active_clients: AtomicUsize::new(0),
             stop_flag: AtomicBool::new(false),
             keyframe_requested: AtomicBool::new(true),
             monitors_cache: RwLock::new(mons),
+            vdd_health: RwLock::new(init_vdd),
             ui_config: RwLock::new(ui_config),
             telemetry: RwLock::new(init_tele),
             media_slot: Arc::new(RwLock::new(MediaInfo::default())),
@@ -159,6 +164,7 @@ impl SharedEngine {
 
     pub fn set_monitor(&self, idx: usize) {
         self.monitor_index.store(idx, Ordering::Relaxed);
+        self.preferred_monitor.store(idx, Ordering::Relaxed);
         self.keyframe_requested.store(true, Ordering::Relaxed);
         let mut fs = self.frames.write().unwrap();
         fs.latest_packet = None;
@@ -194,6 +200,16 @@ impl SharedEngine {
         self.usb_mgr.get_status()
     }
 
+    pub fn get_vdd_health(&self) -> VddHealth {
+        self.vdd_health.read().unwrap().clone()
+    }
+
+    pub fn refresh_vdd_health(&self) -> VddHealth {
+        let h = check_vdd_health();
+        *self.vdd_health.write().unwrap() = h.clone();
+        h
+    }
+
     pub fn request_keyframe(&self) {
         self.keyframe_requested.store(true, Ordering::Relaxed);
     }
@@ -223,12 +239,37 @@ impl SharedEngine {
             let mut cpu = CpuSampler::new();
             let media_watcher = MediaWatcher::spawn(Arc::clone(&eng.media_slot));
             let mut last_broadcast = Instant::now() - Duration::from_secs(10);
+            let mut tick_count: u64 = 0;
 
             while !eng.stop_flag.load(Ordering::Relaxed) {
                 let media = eng.media_slot.read().unwrap().clone();
                 let snap = read_system_snapshot(&mut cpu, media);
                 let prev = eng.telemetry.read().unwrap().clone();
                 *eng.telemetry.write().unwrap() = snap.clone();
+
+                // Every ~3.6s: automatically detect display hot-plug / wake-from-sleep & VDD driver health
+                if tick_count % 3 == 0 {
+                    let fresh_mons = list_monitors();
+                    let old_mons = eng.monitors_cache.read().unwrap().clone();
+                    if fresh_mons != old_mons {
+                        *eng.monitors_cache.write().unwrap() = fresh_mons.clone();
+                        let pref = eng.preferred_monitor.load(Ordering::Relaxed);
+                        if !fresh_mons.is_empty() {
+                            // Auto-restore preferred monitor (e.g. Màn 3) as soon as it comes back online!
+                            let target = if pref < fresh_mons.len() {
+                                pref
+                            } else {
+                                fresh_mons.len() - 1
+                            };
+                            eng.monitor_index.store(target, Ordering::Relaxed);
+                            eng.request_keyframe();
+                        }
+                        eng.broadcast_json(&serde_json::json!({"type": "status", "data": eng.get_status()}));
+                    }
+                    let vdd = check_vdd_health();
+                    *eng.vdd_health.write().unwrap() = vdd;
+                }
+                tick_count = tick_count.wrapping_add(1);
 
                 if eng.active_clients.load(Ordering::Relaxed) > 0
                     && (snap != prev || last_broadcast.elapsed() >= Duration::from_secs(3))
@@ -356,6 +397,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/ui-config", get(route_ui_config))
         .route("/api/telemetry", get(route_telemetry))
         .route("/api/usb", get(route_usb))
+        .route("/api/vdd", get(route_vdd))
         .route("/api/config", get(route_config))
         .route("/api/input", post(route_input))
         .route("/api/deck", post(route_deck))
@@ -442,6 +484,18 @@ async fn route_usb(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     Json(eng.get_usb_status()).into_response()
+}
+
+async fn route_vdd(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    Json(eng.get_vdd_health()).into_response()
 }
 
 async fn route_config(

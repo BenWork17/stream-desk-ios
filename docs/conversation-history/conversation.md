@@ -1326,3 +1326,227 @@ Trong phần custom app là thêm các nút mở các trang web tôi hay bật t
 ## Turn 38 — User (2026-11-29T11:31:07Z)
 
 Commit và push lên git giúp tôi
+
+### Assistant (2026-11-29T11:31:30Z)
+
+Đã commit và push toàn bộ thay đổi mới nhất lên GitHub (`main`):
+
+* **Repository:** https://github.com/BenWork17/stream-desk-ios
+* **Các commit mới nhất:**
+  * `492a50e` — `docs: sync latest conversation history and workspace state` ([conversation.md](file:///D:/stream-desk-ios/docs/conversation-history/conversation.md), [transcript.jsonl](file:///D:/stream-desk-ios/docs/conversation-history/transcript.jsonl))
+  * `06c808d` — `feat: add Website Launcher library & 3-mode button customizer (Web / Shortcut / App)`
+  * `1c13bd5` — `feat(v3.1): direct USB Type-C to Lightning bridge (Rust usbmuxd + iOS 12 companion IPA + macOS CI)`
+* **Trạng thái Git:** `main...origin/main` (sạch).
+
+## Turn 39 — User (2026-11-29T12:31:59Z)
+
+cáp tôi cáp C tôi lighning có sử dụng dduocj chức năng cáp usb lighing k
+
+### Assistant (2026-11-29T12:32:21Z)
+
+**CÓ, dùng được bình thường!** Chức năng **Cáp USB (Lightning)** trong [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) hoạt động tốt với **cả cáp USB-C to Lightning lẫn USB-A to Lightning**.
+
+Chỉ cần 2 điều kiện nhỏ sau:
+
+1. **Cáp C-to-Lightning của bạn có hỗ trợ truyền dữ liệu (Data):**
+   * Hầu hết cáp Apple chính hãng / MFi / Anker / Ugreen / Baseus đều truyền dữ liệu chuẩn USB 2.0 (`480 Mbps`, dư sức cho 4:4:4 60 FPS). Chỉ các loại dây giá rẻ **chỉ sạc (charge-only)** mới không truyền được.
+   * **Cách test nhanh trong 5 giây:** Cắm cáp từ cổng Type-C laptop vào iPad ➔ mở [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) ➔ chọn **`Cáp USB (Lightning)`**. Nếu trên iPad hiện bảng hỏi **"Tin cậy máy tính này?"** (bấm **Tin cậy**) và app trên Windows hiện xanh **`Đã nhận iPad / iPhone ✓`** là cáp của bạn dùng ngon 100%!
+2. **Đã cài [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) lên iPad (qua Sideloadly):**
+   * Sau khi cài xong và mở app **StreamDesk** trên iPad, mục **"Đường hầm StreamDesk USB"** sẽ tự chuyển xanh **`Đang truyền (< 2 ms) ✓`** và tự vào thẳng màn hình phụ + Stream Deck mà không cần Wi-Fi hay mã PIN.
+
+*(Mình vừa kiểm tra nhanh thì `Apple Mobile Device Service` trên máy bạn đã chạy sẵn, chỉ chưa thấy iPad đang cắm dây — bạn cứ cắm cáp vào thử luôn nhé!)*
+
+## Turn 40 — User (2026-11-29T12:36:21Z)
+
+sao tôi bấm file ipa để tải về ipad nhưng tải bị fail
+
+### Assistant (2026-11-29T12:38:03Z)
+
+Mình đang vừa kiểm tra cấu trúc file `.ipa` vừa bổ sung thêm khóa chuẩn `CFBundleSupportedPlatforms` cho iOS 12 trên macOS CI (~30 giây) để đảm bảo cài được sạch qua Sideloadly / 3uTools, xong ngay mình giải thích nguyên nhân bị fail và hướng dẫn cách cài chi tiết cho bạn!
+
+### Assistant (2026-11-29T12:39:17Z)
+
+Có **2 nguyên nhân phổ biến** khiến việc tải/cài file `.ipa` lên iPad báo fail (kèm cách fix — và mình cũng vừa bổ sung sẵn khóa `CFBundleSupportedPlatforms` + `arm64` rồi build lại file [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) chuẩn iOS `12.0` (`LC_DYLD_INFO_ONLY`) cho iPad Air 1 của bạn):
+
+### Nguyên nhân bị fail
+1. **Nếu bạn bấm tải trực tiếp trên Safari của iPad:** Safari trên iOS 12.5.8 **không hỗ trợ tải hay cài thẳng file `.ipa`** nên sẽ báo fail ngay. Bạn **không cần tải trên iPad** — file mới nhất đã có sẵn trên máy tính của bạn tại [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa).
+2. **Nếu bạn bấm `Install IPA` trực tiếp trong `3uTools` trên Windows:** iPad không jailbreak **từ chối cài file `.ipa` chưa ký (unsigned)** — phải ký bằng Apple ID trước thì iOS 12.5.8 mới cho cài. *(Ngoài ra bản `.ipa` trước thiếu khóa `CFBundleSupportedPlatforms` trong `Info.plist`, mình vừa vá và cập nhật xong trong [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa).)*
+
+---
+
+### Cách cài chuẩn lên iPad Air 1 (từ máy tính Windows)
+
+**Cách 1 — Dùng Sideloadly (khuyên dùng, tự ký & tự cài trong 1 nút):**
+1. Tải **Sideloadly (Windows 64-bit)** tại https://sideloadly.io và cài lên PC.
+2. Cắm cáp **Type-C to Lightning** giữa laptop và iPad (bấm **Tin cậy / Trust** trên iPad nếu hiện hỏi).
+3. Mở **Sideloadly** ➔ kéo thả file [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) vào ô IPA ➔ nhập **Apple ID** của bạn ➔ bấm **Start** (nhập mã xác minh 2 lớp nếu Apple hỏi).
+4. Cài xong, trên iPad vào **Cài đặt ➔ Cài đặt chung ➔ Quản lý thiết bị** ➔ bấm **Tin cậy** chứng chỉ Apple ID của bạn ➔ mở app **StreamDesk** là tự kết nối qua dây USB!
+
+**Cách 2 — Nếu dùng `3uTools` có sẵn trên máy:**
+* Mở **3uTools ➔ Toolbox ➔ IPA Signature** ➔ thêm file [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) và ký bằng Apple ID trước, rồi mới cài file `.ipa` đã ký sang iPad. *(Nếu 3uTools báo lỗi đăng nhập Apple ID như lần trước thì bạn chuyển sang Sideloadly ở Cách 1 sẽ chạy ổn định hơn nhiều.)*
+
+Nếu bạn đang cài trên PC mà hiện dòng lỗi cụ thể nào, cứ dán lại (hoặc gửi ảnh) để mình kiểm tra fix ngay cho bạn nhé!
+
+## Turn 41 — User (2026-11-29T12:44:32Z)
+
+là giwof cần làm gì
+
+### Assistant (2026-11-29T12:44:33Z)
+
+Cáp **Type-C to Lightning** của bạn đã nhận iPad ngon lành rồi (`iPad của Tùng (12.5.8)`), giờ chỉ cần đúng **4 bước ngắn** là xong:
+
+1. **Chọn file IPA:** Bấm vào **biểu tượng tờ giấy có chữ `IPA`** ở góc trên bên trái (chỗ đang hiện `<none>`) ➔ chọn file **`D:\stream-desk-ios\StreamDesk-iOS12.ipa`** ([StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa)). *(Mọi mục trong `Advanced Options` cứ giữ nguyên mặc định, không cần tick thêm gì.)*
+2. **Bấm `Start`:** Nút **`Start`** ở dưới cùng sẽ sáng lên ➔ bấm **`Start`** ➔ nhập mật khẩu Apple ID (và mã xác minh 6 số nếu Apple hỏi) ➔ chờ ~15 giây đến khi Sideloadly báo **`Done.`**.
+3. **Tin cậy ứng dụng trên iPad (làm 1 lần):** Trên iPad vào **Cài đặt ➔ Cài đặt chung ➔ Quản lý thiết bị** ➔ bấm vào email Apple ID của bạn ➔ chọn **Tin cậy (Trust)**.
+4. **Kết nối qua dây:** Mở [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) trên PC (chọn chế độ **`Cáp USB (Lightning)`**) rồi mở biểu tượng **StreamDesk** vừa xuất hiện trên iPad ➔ màn hình phụ `4:4:4` và Stream Deck 2 trang sẽ tự kết nối ngay qua dây không cần mạng hay mã PIN!
+
+## Turn 42 — User (2026-11-29T12:46:13Z)
+
+nhờ app này tải ipa cho cả youtube và facebook hay mess tiktok đồ được k
+
+### Assistant (2026-11-29T12:46:14Z)
+
+**Về lý thuyết Sideloadly cài được**, nhưng trên **iPad Air 1 (`iOS 12.5.8`, RAM 1 GB)** có **3 giới hạn thực tế** bạn nên biết trước để đỡ mất công:
+
+1. **Giới hạn 3 app & 7 ngày (Apple ID miễn phí):**
+   * Apple chỉ cho sideload tối đa **3 ứng dụng cùng lúc** bằng Apple ID thường (nếu cài `StreamDesk` rồi thì chỉ còn **2 suất**), và mỗi **7 ngày** cần ký lại (có thể để Sideloadly tự gia hạn qua Wi-Fi khi PC mở).
+2. **YouTube / Facebook / Messenger / TikTok bản iOS 12 rất hay bị khóa từ máy chủ:**
+   * **YouTube:** Các bản `.ipa` cũ chạy trên iOS 12 thường bị Google báo *"Cần cập nhật ứng dụng"* khi mở; sửa `Info.plist` để lách vẫn hay lỗi hoặc văng.
+   * **Facebook / Messenger / TikTok:** API của Meta và TikTok đã ngừng hỗ trợ các phiên bản quá cũ từ thời iOS 12 nên đa số sẽ không đăng nhập được hoặc crash do thiếu RAM (1 GB).
+   * *Lưu ý bảo mật:* Tránh tải file `.ipa` Facebook/Messenger/YouTube không rõ nguồn gốc trên mạng vì dễ bị chèn mã đánh cắp tài khoản.
+
+### 2 cách ngon và bền hơn để dùng trên iPad Air 1
+* **Cách 1 — Tải bản tương thích cuối cùng chính chủ từ App Store (dùng vĩnh viễn, không tốn suất Sideloadly):**
+  1. Đăng nhập cùng **Apple ID** của bạn trên một chiếc iPhone/iPad đời mới hơn (hoặc máy người thân), tải thử YouTube / Facebook / Messenger / TikTok 1 lần để app lưu vào lịch sử **Đã mua**, xong xóa trên máy kia đi.
+  2. Quay lại **App Store** trên iPad Air 1 ➔ vào mục **Đã mua (Purchased)** ➔ bấm biểu tượng đám mây tải xuống ➔ Apple sẽ hỏi **"Tải về phiên bản tương thích cuối cùng?"** ➔ bấm **Tải về**.
+* **Cách 2 — Nhẹ nhất cho iPad Air 1 (RAM 1 GB):**
+  * Mở `m.youtube.com` / `m.facebook.com` bằng **Safari** rồi bấm **Thêm vào Màn hình chính**, hoặc dùng ngay **StreamDesk qua cáp USB** để xem YouTube / Facebook / TikTok mượt 60 FPS trực tiếp từ trình duyệt laptop!
+
+Hiện tại bạn đã bấm **Start** cài xong `StreamDesk-iOS12.ipa` lên iPad chưa? Nếu cài xong rồi cứ thử cắm cáp bật [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) xem độ mượt thực tế nhé!
+
+## Turn 43 — User (2026-11-29T12:48:13Z)
+
+ủa thế cứ 7 ngày là tôi phải kí lại à
+
+### Assistant (2026-11-29T12:48:14Z)
+
+**Đúng rồi**, đó là quy định cứng của Apple cho **Apple ID miễn phí** trên máy không jailbreak: chứng chỉ ký file `.ipa` chỉ có hạn **7 ngày**.
+
+**Nhưng bạn KHÔNG cần phải mở ra ký lại bằng tay mỗi tuần đâu**, vì chính **Sideloadly v0.72** bạn đang dùng đã có sẵn **Tự động gia hạn (Auto-Refresh)**:
+* Khi cài xong `StreamDesk-iOS12.ipa`, Sideloadly sẽ tự động thêm app vào danh sách theo dõi ngầm dưới khay hệ thống Windows (**Sideloadly Daemon**).
+* Vì bạn vốn **cắm cáp Type-C to Lightning** vào laptop khi dùng StreamDesk (hoặc cùng Wi-Fi), cứ vài ngày Sideloadly sẽ **tự âm thầm ký gia hạn lại 7 ngày mới** mà bạn **không cần bấm gì** (lưu ý đừng gỡ Sideloadly và cho nó chạy cùng Windows).
+
+*(Tóm gọn 3 lựa chọn để bạn dễ cân nhắc:)*
+1. **Dùng cáp USB + Sideloadly Auto-Refresh (khuyên dùng):** Nhàn nhất, an toàn, không đụng hệ thống iPad, cắm dây dùng bình thường là tự gia hạn ngầm, độ trễ `< 2 ms`.
+2. **Dùng qua trình duyệt Safari (Wi-Fi / Cloudflare):** Vĩnh viễn không bao giờ hết hạn 7 ngày, nhưng không truyền được qua dây Lightning.
+3. **Jailbreak iOS 12.5.8 / Apple Developer trả phí (\$99/năm):** Không bị giới hạn 7 ngày, nhưng tốn công hoặc tốn phí không cần thiết nếu Sideloadly đã tự gia hạn hộ rồi.
+
+Bạn bấm **Start** cài xong `StreamDesk` lên iPad chưa, cắm dây test thử thấy mượt không?
+
+## Turn 44 — User (2026-11-29T12:49:48Z)
+
+ủa sao tôi thấy mất chức năng màn phụ (màn hình thứ 3) rồi
+
+### Assistant (2026-11-29T12:51:20Z)
+
+Chức năng **Màn phụ (Màn 3 ảo)** **không hề bị mất** đâu — mình vừa kiểm tra máy bạn thì thấy đúng **2 lý do**:
+
+1. **Driver màn ảo Windows đang bị lỗi tạm `Code 43`:** Kiểm tra trực tiếp trên hệ thống cho thấy thiết bị `Virtual Display Driver` (`ROOT\DISPLAY\0002`) đang ở trạng thái **`Error (Code 43)`** (hay xảy ra sau khi laptop Sleep/Restart), nên Windows tạm chỉ còn 2 màn hình (`DISPLAY1` & `DISPLAY3`) — trong khi tệp cấu hình [vdd_settings.xml](file:///C:/VirtualDisplayDriver/vdd_settings.xml) (`1440×1080` & `2048×1536`) vẫn còn nguyên vẹn.
+2. **Vị trí nút mở màn ảo trên giao diện mới v3.1:** Nút **`Mở VDD Control (Bật/Tắt Màn 3 ảo)`** đã được chuyển sang mục thứ 4 **`Hệ thống & Màn ảo`** ở thanh menu bên trái của [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe).
+
+---
+
+### Cách bật lại Màn 3 ngay trong 10 giây
+1. Trong [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe), bấm sang tab **`Hệ thống & Màn ảo`** ở thanh bên trái ➔ bấm **`Mở VDD Control (Bật/Tắt Màn 3 ảo)`** (chọn **Yes** khi Windows hỏi quyền Admin).
+2. Trong cửa sổ **VDD Control**, bấm **`Toggle Driver`** (Tắt rồi Bật lại driver) để xóa lỗi `Code 43` — Windows sẽ hiện lại **Màn 3** ngay.
+   *(Hoặc mở **Device Manager ➔ Display adapters** ➔ chuột phải **`Virtual Display Driver`** ➔ **Disable device**, chờ 2 giây rồi bấm **Enable device**.)*
+3. Quay lại tab **`Kết nối & Màn hình`** ➔ bấm **`↻ Quét lại`** ngay bên cạnh mục *Màn hình gửi sang iPad* ➔ chọn lại **Màn 3** là xong!
+
+*(Mẹo: Nếu bạn muốn mình thêm luôn một nút **"Khởi động lại Màn 3 (Fix nhanh)"** đặt ngay ở tab Kết nối để bấm 1 phát là tự tắt/bật lại driver xóa `Code 43` không cần mở VDD Control, cứ bảo mình nhé!)*
+
+## Turn 45 — User (2026-11-29T12:54:00Z)
+
+toggle driver ở đâu
+
+### Assistant (2026-11-29T12:54:01Z)
+
+Ngay ở **góc dưới cùng bên phải** trong ảnh của bạn đó:
+
+1. Bấm nút **`Restart Driver`** (nút chữ xanh lá ở góc dưới bên phải, nằm cạnh nút `Install Driver`).
+   *(Ngoài ra, trong mục **`Virtual Display Driver`** ở thanh menu trên cùng cũng có nút bật/tắt màn hình ảo.)*
+2. Chờ khoảng 2–3 giây để thanh `Task Progress` chạy xong (màn hình sẽ nháy nhẹ khi Windows bật lại Màn 3).
+3. Quay lại **StreamDeskIOS.exe ➔ tab `Kết nối & Màn hình` ➔ bấm `↻ Quét lại`** là **Màn 3** xuất hiện lại ngay!
+
+## Turn 46 — User (2026-11-29T12:55:52Z)
+
+tôi bấm quét lại rồi mà không thấy màn thứ 3
+
+## Turn 47 — User (2026-11-29T12:56:05Z)
+
+[INFO] XML configuration loaded successfully
+[DEBUG] Updating menu items
+[INFO] Attempting to connect to driver via named pipe...
+[INFO] Attempting to connect to driver pipe (Attempt 1/5)...
+[ERROR] Pipe exists but cannot communicate: Pipe hasn't been connected yet.
+[INFO] Driver not connected. Using XML settings for menu items.
+[DEBUG] Updating menu items
+[INFO] Menu items set from XML settings.
+[INFO] Settings file found at fallback location: C:\VirtualDisplayDriver\vdd_settings.xml
+Virtual Driver Control Initialized.
+[INFO] Attempting to connect to driver via named pipe...
+[INFO] Attempting to connect to driver pipe (Attempt 1/5)...
+[ERROR] Pipe exists but cannot communicate: Pipe hasn't been connected yet.
+[WARNING] Virtual Display Driver is not detected or not responding.
+[INFO] The driver may not be installed, or may be starting up.
+[INFO] You can still configure settings - they will be applied when the driver starts.
+[INFO] Restart button clicked. Initiating driver restart...
+[ACTION] Reloading driver...
+[INFO] Attempting to connect to driver via named pipe...
+[INFO] Attempting to connect to driver pipe (Attempt 1/5)...
+[INFO] Restart operation complete.
+[ERROR] Pipe exists but cannot communicate: Pipe hasn't been connected yet.
+[INFO] Attempting to connect to driver via named pipe...
+[INFO] Attempting to connect to driver pipe (Attempt 1/5)...
+[ERROR] Pipe exists but cannot communicate: Pipe hasn't been connected yet.
+[WARNING] Driver reloaded but connection could not be verified. Check driver status.
+
+### Assistant (2026-11-29T12:56:49Z)
+
+Tìm ra đúng nguyên nhân rồi! Xem nhật ký hệ thống Windows của bạn thì **`MttVDD.dll` (`Virtual Display Driver`) bị crash lúc `11:10 AM`**, làm Windows đưa thiết bị về trạng thái offline (`Code 43`).
+
+Vì driver đang offline nên nút **`Restart Driver`** trong VDD Control chỉ gọi lệnh reload qua *pipe* (và báo `Pipe hasn't been connected yet`) chứ **chưa thực sự khởi động lại driver Windows**.
+
+### Cách bật lại Màn 3 trong 5 giây (chọn 1 trong 2 cách)
+
+**Cách 1 — Nhanh nhất qua Device Manager (chắc chắn 100%):**
+1. Bấm tổ hợp **`Win + X`** ➔ chọn **Device Manager**.
+2. Mở mục **Display adapters** ➔ bạn sẽ thấy **`Virtual Display Driver`** đang có dấu chấm than vàng.
+3. Chuột phải **`Virtual Display Driver`** ➔ chọn **Disable device** (bấm *Yes*), chờ **2 giây**, rồi chuột phải chọn lại **Enable device**.
+4. Quay lại **StreamDeskIOS.exe ➔ tab `Kết nối & Màn hình` ➔ bấm `↻ Quét lại`** ➔ chọn **Màn 3**!
+
+**Cách 2 — Ngay trên cửa sổ Virtual Driver Control bạn đang mở:**
+* Bấm mục **`Virtual Display Driver`** trên thanh menu phía trên cùng ➔ chọn **Uninstall / Remove** hoặc bấm nút **`Install Driver`** ở góc dưới phải (nút này mới thực sự gọi `devcon` khởi chạy lại driver khi nó đang bị offline).
+
+*(Nếu bạn muốn mình thêm luôn 1 nút **"Khởi động lại Màn 3 (Sửa nhanh)"** ngay trong `StreamDeskIOS.exe` để sau này máy có ngủ dậy bị mất Màn 3 chỉ cần bấm 1 click là tự Disable/Enable lại driver, cứ bảo mình làm luôn nhé!)*
+
+## Turn 48 — User (2026-11-29T12:59:53Z)
+
+tôi đã làm theo và quét lại nhưng k thấy màn 3
+
+### Assistant (2026-11-29T13:00:08Z)
+
+Mình vừa kiểm tra trạng thái driver trên máy thì thấy **`Virtual Display Driver`** hiện đang ở trạng thái **đang tắt (`CM_PROB_DISABLED`)** — tức là mới bấm *Disable* chứ chưa bật lại (**Enable**)!
+
+Bạn làm nốt đúng 2 bước này là **Màn 3** hiện ra ngay:
+
+1. Mở lại **Device Manager ➔ Display adapters** ➔ chuột phải vào **`Virtual Display Driver`** (đang có biểu tượng mũi tên nhỏ chỉ xuống) ➔ bấm **`Enable device`**.
+2. Quay lại **StreamDeskIOS.exe ➔ tab `Kết nối & Màn hình` ➔ bấm `↻ Quét lại`**.
+   *(Nếu vẫn chỉ thấy 2 màn sau khi Enable, bấm tổ hợp **`Win + P`** ➔ chọn **Extend**, hoặc mở **Display Settings** kéo xuống chọn **Extend desktop to this display** cho màn số 3 rồi bấm **`↻ Quét lại`** nhé!)*
+
+## Turn 49 — User (2026-11-29T13:02:24Z)
+
+oke đã được rồi có cách nào fix triệt để lỗi này trong code không để lần sau tôi không gặp lỗi này nữa
+
+### Assistant (2026-11-29T13:06:10Z)
+
+Đang biên dịch `StreamDeskIOS.exe` v3.2 (tự theo dõi Màn 3 ảo + tự khôi phục `Code 43` + gắn cố định AMD iGPU), khởi động lại app để iPad tự nối lại và đẩy lên GitHub...
