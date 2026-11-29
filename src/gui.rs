@@ -4,7 +4,9 @@ use crate::config::{
 };
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
-use crate::win_capture::{pin_vdd_xml_to_igpu, repair_vdd_driver, shell_execute};
+use crate::win_capture::{
+    ensure_vdd_display_60hz, pin_vdd_xml_to_igpu, repair_vdd_driver, shell_execute,
+};
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
 use std::io::{BufRead, BufReader};
@@ -349,6 +351,9 @@ impl StreamDeskGui {
         };
 
         app.start_all();
+        if let Some(hz_msg) = ensure_vdd_display_60hz() {
+            app.set_log(hz_msg);
+        }
         app
     }
 
@@ -2461,13 +2466,18 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v4.1")
+                                egui::RichText::new("v4.2")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),
                             );
                         });
                     if usb_st.connected {
+                        let usb_badge = if !status.video_engine.is_empty() {
+                            format!("⚡ USB · {}", status.video_engine)
+                        } else {
+                            "⚡ USB Trực tiếp".to_string()
+                        };
                         egui::Frame::NONE
                             .fill(pal.surface)
                             .stroke(egui::Stroke::new(1.0_f32, pal.ok))
@@ -2475,7 +2485,7 @@ impl eframe::App for StreamDeskGui {
                             .inner_margin(egui::Margin::symmetric(8, 2))
                             .show(ui, |ui| {
                                 ui.label(
-                                    egui::RichText::new("⚡ USB Trực tiếp")
+                                    egui::RichText::new(usb_badge)
                                         .size(11.0)
                                         .strong()
                                         .color(pal.ok),

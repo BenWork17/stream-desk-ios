@@ -6,9 +6,11 @@ use std::ptr;
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{BOOL, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
-    GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO, SRCCOPY,
+    BitBlt, ChangeDisplaySettingsExW, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetMonitorInfoW,
+    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CDS_UPDATEREGISTRY, DEVMODEW,
+    DIB_RGB_COLORS, DISPLAY_DEVICEW, DISP_CHANGE_SUCCESSFUL, DM_DISPLAYFREQUENCY,
+    ENUM_CURRENT_SETTINGS, HBITMAP, HDC, HMONITOR, MONITORINFO, SRCCOPY,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwareness, PROCESS_PER_MONITOR_DPI_AWARE};
@@ -1182,6 +1184,92 @@ pub fn find_dxgi_for_monitor(mon: &MonitorDesc) -> Option<(u32, u32)> {
     for o in &outputs {
         if o.rect.0 == mon.x && o.rect.1 == mon.y {
             return Some((o.adapter_idx, o.output_idx));
+        }
+    }
+    None
+}
+
+/// Automatically lock Virtual Display Driver (Monitor 3) to 60 Hz when Windows defaulted it to 90–244 Hz.
+/// Matches iPad's native 60 Hz panel 1:1, removes 90->60Hz 3:2 frame-pacing judder, and reduces AMD iGPU DWM load.
+/// Strictly ignores all physical monitors (NVIDIA 240Hz, laptop 144Hz, etc.).
+pub fn ensure_vdd_display_60hz() -> Option<String> {
+    let mut dev_idx = 0u32;
+    loop {
+        let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
+        if unsafe { EnumDisplayDevicesW(ptr::null(), dev_idx, &mut dd, 0) } == 0 {
+            break;
+        }
+        dev_idx += 1;
+
+        // Only active attached displays
+        if (dd.StateFlags & 1) == 0 {
+            continue;
+        }
+        let desc_end = dd
+            .DeviceString
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(dd.DeviceString.len());
+        let desc = String::from_utf16_lossy(&dd.DeviceString[..desc_end]);
+        let low = desc.to_lowercase();
+        if !low.contains("virtual display") && !low.contains("idd") && !low.contains("mtt") {
+            continue;
+        }
+
+        let mut cur_dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        cur_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if unsafe {
+            EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur_dm)
+        } == 0
+        {
+            continue;
+        }
+
+        if cur_dm.dmDisplayFrequency <= 60 {
+            continue;
+        }
+        let orig_hz = cur_dm.dmDisplayFrequency;
+        let target_w = cur_dm.dmPelsWidth;
+        let target_h = cur_dm.dmPelsHeight;
+
+        // Verify a 60 Hz mode exists at the exact same resolution before switching
+        let mut mode_idx = 0u32;
+        let mut found_60: Option<DEVMODEW> = None;
+        loop {
+            let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), mode_idx, &mut dm) } == 0 {
+                break;
+            }
+            mode_idx += 1;
+            if dm.dmPelsWidth == target_w
+                && dm.dmPelsHeight == target_h
+                && dm.dmDisplayFrequency == 60
+                && dm.dmBitsPerPel == cur_dm.dmBitsPerPel
+            {
+                found_60 = Some(dm);
+                break;
+            }
+        }
+
+        if let Some(mut dm60) = found_60 {
+            dm60.dmFields = DM_DISPLAYFREQUENCY;
+            let rc = unsafe {
+                ChangeDisplaySettingsExW(
+                    dd.DeviceName.as_ptr(),
+                    &dm60,
+                    ptr::null_mut(),
+                    CDS_UPDATEREGISTRY,
+                    ptr::null(),
+                )
+            };
+            if rc == DISP_CHANGE_SUCCESSFUL {
+                return Some(format!(
+                    "Đã tối ưu Màn ảo ({}×{}): {}Hz → 60Hz (khớp 1:1 iPad, giảm tải GPU)",
+                    target_w, target_h, orig_hz
+                ));
+            }
         }
     }
     None

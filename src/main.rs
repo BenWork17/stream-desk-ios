@@ -152,14 +152,28 @@ fn main() -> eframe::Result<()> {
         ));
         let dxgi_outs = win_capture::list_dxgi_outputs();
         let ff_found = usb_video::find_ffmpeg_exe(&root_dir).is_some();
-        let mut ab = usb_video::AnnexBParser::new();
-        let sample_nals = ab.push(b"\x00\x00\x00\x01\x67\x42\x00\x1e\x00\x00\x01\x68\xce\x3c\x80\x00\x00\x00\x01\x65\x88\x84\x00\x00\x00\x01");
-        let nal_types: Vec<u8> = sample_nals.iter().map(|n| n[0] & 0x1F).collect();
+        // Verify AVCDecoderConfigurationRecord + AVCC slice filtering
+        let sample_cfg: &[u8] = &[
+            1, 100, 0, 50, 0xFF, 0xE1, 0, 4, 0x67, 0x64, 0x00, 0x32, 1, 0, 4, 0x68, 0xEE, 0x3C,
+            0x80,
+        ];
+        let cfg_parsed = usb_video::parse_avcc_decoder_config(sample_cfg).is_some();
+        // AUD (9) + inline SPS (7) + IDR slice (5)
+        let sample_au: &[u8] = &[
+            0, 0, 0, 2, 0x09, 0x10, 0, 0, 0, 4, 0x67, 0x64, 0x00, 0x32, 0, 0, 0, 3, 0x65, 0x88,
+            0x84,
+        ];
+        let mut s_sps = None;
+        let mut s_pps = None;
+        let mut dirty = false;
+        let filtered = usb_video::filter_avcc_slices(sample_au, &mut s_sps, &mut s_pps, &mut dirty);
+        let slices_ok = filtered == [0, 0, 0, 3, 0x65, 0x88, 0x84] && s_sps.is_some() && dirty;
         log.push_str(&format!(
-            "10:usb_h264_ready:dxgi_outputs={} ffmpeg={} annexb_nals={:?}\n",
+            "10:usb_h264_ready:dxgi_outputs={} ffmpeg={} avcc_cfg={} avcc_slices={}\n",
             dxgi_outs.len(),
             ff_found,
-            nal_types
+            cfg_parsed,
+            slices_ok
         ));
         let _ = std::fs::write("selftest.log", &log);
         return Ok(());

@@ -60,6 +60,7 @@ pub struct EngineStatus {
     pub monitor: usize,
     pub quality: String,
     pub capture_fps: f32,
+    pub video_engine: String,
     pub clients: usize,
     pub touch_ready: bool,
     pub screens: Vec<MonitorDesc>,
@@ -80,6 +81,7 @@ pub struct SharedEngine {
     pub active_clients: AtomicUsize,
     pub active_ws_video_clients: AtomicUsize,
     pub native_video_active: AtomicBool,
+    pub video_engine: RwLock<String>,
     pub stop_flag: AtomicBool,
     pub keyframe_requested: AtomicBool,
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
@@ -119,6 +121,7 @@ impl SharedEngine {
             active_clients: AtomicUsize::new(0),
             active_ws_video_clients: AtomicUsize::new(0),
             native_video_active: AtomicBool::new(false),
+            video_engine: RwLock::new(String::new()),
             stop_flag: AtomicBool::new(false),
             keyframe_requested: AtomicBool::new(true),
             monitors_cache: RwLock::new(mons),
@@ -224,6 +227,13 @@ impl SharedEngine {
         }
     }
 
+    pub fn set_video_engine(&self, label: &str) {
+        if let Ok(mut ve) = self.video_engine.write() {
+            ve.clear();
+            ve.push_str(label);
+        }
+    }
+
     pub fn get_status(&self) -> EngineStatus {
         let mons = self.monitors_cache.read().unwrap().clone();
         let idx = if mons.is_empty() {
@@ -232,11 +242,13 @@ impl SharedEngine {
             self.monitor_index.load(Ordering::Relaxed).min(mons.len() - 1)
         };
         let fps = self.frames.read().unwrap().capture_fps;
+        let video_engine = self.video_engine.read().unwrap().clone();
         EngineStatus {
             count: mons.len(),
             monitor: idx,
             quality: self.quality.read().unwrap().clone(),
             capture_fps: fps,
+            video_engine,
             clients: self.active_clients.load(Ordering::Relaxed),
             touch_ready: true,
             screens: mons,
@@ -276,8 +288,11 @@ impl SharedEngine {
                         }
                         eng.broadcast_json(&serde_json::json!({"type": "status", "data": eng.get_status()}));
                     }
-                    let vdd = check_vdd_health();
-                    *eng.vdd_health.write().unwrap() = vdd;
+                    let prev_healthy = eng.vdd_health.read().map(|v| v.healthy).unwrap_or(false);
+                    if !prev_healthy || tick_count % 15 == 0 {
+                        let vdd = check_vdd_health();
+                        *eng.vdd_health.write().unwrap() = vdd;
+                    }
                 }
                 tick_count = tick_count.wrapping_add(1);
 
