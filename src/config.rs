@@ -110,6 +110,16 @@ pub struct AppConfig {
     pub deck_buttons: Vec<DeckButton>,
     #[serde(default = "default_saved_websites")]
     pub saved_websites: Vec<SavedWebsite>,
+    #[serde(default = "default_true")]
+    pub auto_toggle_vdd_with_app: bool,
+    #[serde(default)]
+    pub vdd_saved_x: i32,
+    #[serde(default)]
+    pub vdd_saved_y: i32,
+    #[serde(default)]
+    pub vdd_saved_w: u32,
+    #[serde(default)]
+    pub vdd_saved_h: u32,
 }
 
 impl AppConfig {
@@ -136,6 +146,11 @@ impl Default for AppConfig {
             sync_desktop_theme: true,
             deck_buttons: default_deck_buttons(),
             saved_websites: default_saved_websites(),
+            auto_toggle_vdd_with_app: true,
+            vdd_saved_x: 0,
+            vdd_saved_y: 1080,
+            vdd_saved_w: 2048,
+            vdd_saved_h: 1536,
         }
     }
 }

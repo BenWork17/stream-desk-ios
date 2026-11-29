@@ -126,7 +126,7 @@ unsafe extern "system" fn tray_wnd_proc(
             let menu = CreatePopupMenu();
             if !menu.is_null() {
                 let lbl_show = to_wide("Mở giao diện StreamDesk iOS");
-                let lbl_quit = to_wide("Thoát hẳn (Ngắt kết nối iPad)");
+                let lbl_quit = to_wide("Thoát hẳn (Ngắt iPad & tắt Màn 3 ảo)");
                 AppendMenuW(menu, MF_STRING, CMD_SHOW, lbl_show.as_ptr());
                 AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
                 AppendMenuW(menu, MF_STRING, CMD_QUIT, lbl_quit.as_ptr());

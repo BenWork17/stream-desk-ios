@@ -147,9 +147,10 @@ fn main() -> eframe::Result<()> {
         });
         log.push_str(&format!("8:usb_mux_loopback={}\n", mux_ok));
         let vdd = win_capture::check_vdd_health();
+        let vdd_disp = win_capture::get_vdd_display_state();
         log.push_str(&format!(
-            "9:vdd_health:installed={} healthy={} id={} igpu={:?}\n",
-            vdd.installed, vdd.healthy, vdd.instance_id, vdd.integrated_gpu
+            "9:vdd_health:installed={} healthy={} id={} igpu={:?} disp={:?}\n",
+            vdd.installed, vdd.healthy, vdd.instance_id, vdd.integrated_gpu, vdd_disp
         ));
         let dxgi_outs = win_capture::list_dxgi_outputs();
         let ff_found = usb_video::find_ffmpeg_exe(&root_dir).is_some();

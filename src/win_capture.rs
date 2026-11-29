@@ -2,15 +2,17 @@ use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
 use std::ptr;
 use std::time::Instant;
-use windows_sys::Win32::Foundation::{BOOL, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{BOOL, LPARAM, POINT, POINTL, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, ChangeDisplaySettingsExW, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
     EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetMonitorInfoW,
-    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CDS_UPDATEREGISTRY, DEVMODEW,
-    DIB_RGB_COLORS, DISPLAY_DEVICEW, DISP_CHANGE_SUCCESSFUL, DM_DISPLAYFREQUENCY,
-    ENUM_CURRENT_SETTINGS, HBITMAP, HDC, HMONITOR, MONITORINFO, SRCCOPY,
+    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CDS_NORESET, CDS_UPDATEREGISTRY,
+    DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, DISP_CHANGE_SUCCESSFUL, DM_DISPLAYFREQUENCY,
+    DM_PELSHEIGHT, DM_PELSWIDTH, DM_POSITION, ENUM_CURRENT_SETTINGS, ENUM_REGISTRY_SETTINGS,
+    HBITMAP, HDC, HMONITOR, MONITORINFO, SRCCOPY,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwareness, PROCESS_PER_MONITOR_DPI_AWARE};
@@ -1189,10 +1191,40 @@ pub fn find_dxgi_for_monitor(mon: &MonitorDesc) -> Option<(u32, u32)> {
     None
 }
 
-/// Automatically lock Virtual Display Driver (Monitor 3) to 60 Hz when Windows defaulted it to 90–244 Hz.
-/// Matches iPad's native 60 Hz panel 1:1, removes 90->60Hz 3:2 frame-pacing judder, and reduces AMD iGPU DWM load.
-/// Strictly ignores all physical monitors (NVIDIA 240Hz, laptop 144Hz, etc.).
-pub fn ensure_vdd_display_60hz() -> Option<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VddDisplayState {
+    pub attached: bool,
+    pub width: u32,
+    pub height: u32,
+    pub hz: u32,
+    pub pos_x: i32,
+    pub pos_y: i32,
+}
+
+/// Strictly match ONLY MikeTheTech's Virtual Display Driver (`Root\MttVDD` / `"Virtual Display Driver"`),
+/// ignoring physical GPUs and third-party adapters (MuMuPlayer, SudoMaker, etc.).
+fn is_mtt_vdd_device(dd: &DISPLAY_DEVICEW) -> bool {
+    let id_end = dd
+        .DeviceID
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(dd.DeviceID.len());
+    let id = String::from_utf16_lossy(&dd.DeviceID[..id_end]).to_lowercase();
+    if id.contains("mttvdd") {
+        return true;
+    }
+    let desc_end = dd
+        .DeviceString
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(dd.DeviceString.len());
+    let desc = String::from_utf16_lossy(&dd.DeviceString[..desc_end])
+        .trim()
+        .to_lowercase();
+    desc == "virtual display driver"
+}
+
+fn find_mtt_vdd_device() -> Option<DISPLAY_DEVICEW> {
     let mut dev_idx = 0u32;
     loop {
         let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
@@ -1201,75 +1233,265 @@ pub fn ensure_vdd_display_60hz() -> Option<String> {
             break;
         }
         dev_idx += 1;
-
-        // Only active attached displays
-        if (dd.StateFlags & 1) == 0 {
-            continue;
+        if is_mtt_vdd_device(&dd) {
+            return Some(dd);
         }
-        let desc_end = dd
-            .DeviceString
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(dd.DeviceString.len());
-        let desc = String::from_utf16_lossy(&dd.DeviceString[..desc_end]);
-        let low = desc.to_lowercase();
-        if !low.contains("virtual display") && !low.contains("idd") && !low.contains("mtt") {
-            continue;
-        }
+    }
+    None
+}
 
-        let mut cur_dm: DEVMODEW = unsafe { std::mem::zeroed() };
-        cur_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-        if unsafe {
-            EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur_dm)
-        } == 0
+/// Inspect current Windows desktop attachment status, resolution, Hz and position of Virtual Display Driver (Màn 3).
+pub fn get_vdd_display_state() -> Option<VddDisplayState> {
+    let dd = find_mtt_vdd_device()?;
+    let attached = (dd.StateFlags & 1) != 0;
+    if !attached {
+        return Some(VddDisplayState {
+            attached: false,
+            width: 0,
+            height: 0,
+            hz: 0,
+            pos_x: 0,
+            pos_y: 0,
+        });
+    }
+    let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+    dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) } != 0
+    {
+        let pos = unsafe { dm.Anonymous1.Anonymous2.dmPosition };
+        Some(VddDisplayState {
+            attached: true,
+            width: dm.dmPelsWidth,
+            height: dm.dmPelsHeight,
+            hz: dm.dmDisplayFrequency,
+            pos_x: pos.x,
+            pos_y: pos.y,
+        })
+    } else {
+        Some(VddDisplayState {
+            attached: true,
+            width: 2048,
+            height: 1536,
+            hz: 60,
+            pos_x: 0,
+            pos_y: 1080,
+        })
+    }
+}
+
+/// Disconnect ONLY the Virtual Display Driver (Màn 3) from Windows desktop without UAC/Admin prompt!
+/// Returns its previous `(pos, res, hz)` so it can be restored at the exact same spot later.
+pub fn detach_vdd_display() -> Result<VddDisplayState, String> {
+    if list_monitors().len() < 2 {
+        return Err("Chỉ còn 1 màn hình đang hoạt động — không thể tắt thêm.".to_string());
+    }
+    let Some(dd) = find_mtt_vdd_device() else {
+        return Err("Không tìm thấy Virtual Display Driver trên Windows.".to_string());
+    };
+    let prev = get_vdd_display_state().unwrap_or(VddDisplayState {
+        attached: false,
+        width: 2048,
+        height: 1536,
+        hz: 60,
+        pos_x: 0,
+        pos_y: 1080,
+    });
+    if !prev.attached {
+        return Ok(prev);
+    }
+
+    let mut dm_off: DEVMODEW = unsafe { std::mem::zeroed() };
+    dm_off.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    dm_off.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT;
+    dm_off.dmPelsWidth = 0;
+    dm_off.dmPelsHeight = 0;
+    dm_off.Anonymous1.Anonymous2.dmPosition = POINTL { x: 0, y: 0 };
+
+    let rc1 = unsafe {
+        ChangeDisplaySettingsExW(
+            dd.DeviceName.as_ptr(),
+            &dm_off,
+            ptr::null_mut(),
+            CDS_UPDATEREGISTRY | CDS_NORESET,
+            ptr::null(),
+        )
+    };
+    let rc2 = unsafe {
+        ChangeDisplaySettingsExW(ptr::null(), ptr::null(), ptr::null_mut(), 0, ptr::null())
+    };
+    if rc1 == DISP_CHANGE_SUCCESSFUL && rc2 == DISP_CHANGE_SUCCESSFUL {
+        Ok(prev)
+    } else {
+        Err(format!("Windows từ chối ngắt Màn 3 (mã {}, {}).", rc1, rc2))
+    }
+}
+
+/// Re-attach Virtual Display Driver (Màn 3) to Windows desktop without UAC/Admin prompt,
+/// restoring its saved `(x, y)` position and `2048×1536 @ 60Hz` resolution!
+pub fn attach_vdd_display(saved_x: i32, saved_y: i32, saved_w: u32, saved_h: u32) -> Result<String, String> {
+    let Some(dd) = find_mtt_vdd_device() else {
+        return Err("Chưa cài hoặc driver Virtual Display Driver đang tắt.".to_string());
+    };
+    if (dd.StateFlags & 1) != 0 {
+        let _ = ensure_vdd_display_60hz();
+        return Ok("Màn 3 ảo đang bật sẵn.".to_string());
+    }
+
+    let target_w = if saved_w >= 640 { saved_w } else { 2048 };
+    let target_h = if saved_h >= 480 { saved_h } else { 1536 };
+
+    // Prefer exact saved resolution @ 60Hz (32bpp), then any Hz at saved res, then registry default
+    let mut chosen: Option<DEVMODEW> = None;
+    let mut fallback_res: Option<DEVMODEW> = None;
+    let mut mode_idx = 0u32;
+    loop {
+        let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), mode_idx, &mut dm) } == 0 {
+            break;
+        }
+        mode_idx += 1;
+        if dm.dmPelsWidth == target_w && dm.dmPelsHeight == target_h && dm.dmBitsPerPel == 32 {
+            if dm.dmDisplayFrequency == 60 {
+                chosen = Some(dm);
+                break;
+            }
+            if fallback_res.is_none() {
+                fallback_res = Some(dm);
+            }
+        }
+    }
+
+    let mut dm = if let Some(m) = chosen.or(fallback_res) {
+        m
+    } else {
+        let mut reg_dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        reg_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_REGISTRY_SETTINGS, &mut reg_dm) }
+            != 0
+            && reg_dm.dmPelsWidth > 0
+            && reg_dm.dmPelsHeight > 0
         {
-            continue;
+            reg_dm
+        } else {
+            let mut d: DEVMODEW = unsafe { std::mem::zeroed() };
+            d.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            d.dmPelsWidth = target_w;
+            d.dmPelsHeight = target_h;
+            d.dmBitsPerPel = 32;
+            d.dmDisplayFrequency = 60;
+            d
         }
+    };
 
-        if cur_dm.dmDisplayFrequency <= 60 {
-            continue;
+    let (pos_x, pos_y) = if saved_w >= 640 && saved_h >= 480 {
+        (saved_x, saved_y)
+    } else {
+        let primary_h = list_monitors()
+            .into_iter()
+            .find(|m| m.primary)
+            .map(|m| m.height)
+            .unwrap_or(1080);
+        (0, primary_h)
+    };
+
+    dm.Anonymous1.Anonymous2.dmPosition = POINTL { x: pos_x, y: pos_y };
+    dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+
+    let rc1 = unsafe {
+        ChangeDisplaySettingsExW(
+            dd.DeviceName.as_ptr(),
+            &dm,
+            ptr::null_mut(),
+            CDS_UPDATEREGISTRY | CDS_NORESET,
+            ptr::null(),
+        )
+    };
+    let rc2 = unsafe {
+        ChangeDisplaySettingsExW(ptr::null(), ptr::null(), ptr::null_mut(), 0, ptr::null())
+    };
+
+    if rc1 == DISP_CHANGE_SUCCESSFUL && rc2 == DISP_CHANGE_SUCCESSFUL {
+        return Ok(format!(
+            "Đã bật lại Màn 3 ảo ({}×{} @ {}Hz).",
+            dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency
+        ));
+    }
+
+    // Fallback: ask Windows DisplaySwitch to extend desktop cleanly (zero UAC!)
+    let _ = std::process::Command::new("DisplaySwitch.exe")
+        .arg("/extend")
+        .creation_flags(0x0800_0000)
+        .status();
+    std::thread::sleep(std::time::Duration::from_millis(650));
+    let _ = ensure_vdd_display_60hz();
+    if get_vdd_display_state().map(|s| s.attached).unwrap_or(false) {
+        Ok("Đã bật lại Màn 3 ảo qua chế độ Extend.".to_string())
+    } else {
+        Err(format!("Không bật lại được Màn 3 ảo (mã {}, {}).", rc1, rc2))
+    }
+}
+
+/// Automatically lock Virtual Display Driver (Monitor 3) to 60 Hz when Windows defaulted it to 90–244 Hz.
+/// Matches iPad's native 60 Hz panel 1:1, removes 90->60Hz 3:2 frame-pacing judder, and reduces AMD iGPU DWM load.
+/// Strictly ignores all physical monitors (NVIDIA 240Hz, laptop 144Hz, etc.).
+pub fn ensure_vdd_display_60hz() -> Option<String> {
+    let dd = find_mtt_vdd_device()?;
+    if (dd.StateFlags & 1) == 0 {
+        return None;
+    }
+
+    let mut cur_dm: DEVMODEW = unsafe { std::mem::zeroed() };
+    cur_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur_dm) }
+        == 0
+    {
+        return None;
+    }
+
+    if cur_dm.dmDisplayFrequency <= 60 {
+        return None;
+    }
+    let orig_hz = cur_dm.dmDisplayFrequency;
+    let target_w = cur_dm.dmPelsWidth;
+    let target_h = cur_dm.dmPelsHeight;
+
+    // Verify a 60 Hz mode exists at the exact same resolution before switching
+    let mut mode_idx = 0u32;
+    let mut found_60: Option<DEVMODEW> = None;
+    loop {
+        let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), mode_idx, &mut dm) } == 0 {
+            break;
         }
-        let orig_hz = cur_dm.dmDisplayFrequency;
-        let target_w = cur_dm.dmPelsWidth;
-        let target_h = cur_dm.dmPelsHeight;
-
-        // Verify a 60 Hz mode exists at the exact same resolution before switching
-        let mut mode_idx = 0u32;
-        let mut found_60: Option<DEVMODEW> = None;
-        loop {
-            let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
-            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-            if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), mode_idx, &mut dm) } == 0 {
-                break;
-            }
-            mode_idx += 1;
-            if dm.dmPelsWidth == target_w
-                && dm.dmPelsHeight == target_h
-                && dm.dmDisplayFrequency == 60
-                && dm.dmBitsPerPel == cur_dm.dmBitsPerPel
-            {
-                found_60 = Some(dm);
-                break;
-            }
+        mode_idx += 1;
+        if dm.dmPelsWidth == target_w
+            && dm.dmPelsHeight == target_h
+            && dm.dmDisplayFrequency == 60
+            && dm.dmBitsPerPel == cur_dm.dmBitsPerPel
+        {
+            found_60 = Some(dm);
+            break;
         }
+    }
 
-        if let Some(mut dm60) = found_60 {
-            dm60.dmFields = DM_DISPLAYFREQUENCY;
-            let rc = unsafe {
-                ChangeDisplaySettingsExW(
-                    dd.DeviceName.as_ptr(),
-                    &dm60,
-                    ptr::null_mut(),
-                    CDS_UPDATEREGISTRY,
-                    ptr::null(),
-                )
-            };
-            if rc == DISP_CHANGE_SUCCESSFUL {
-                return Some(format!(
-                    "Đã tối ưu Màn ảo ({}×{}): {}Hz → 60Hz (khớp 1:1 iPad, giảm tải GPU)",
-                    target_w, target_h, orig_hz
-                ));
-            }
+    if let Some(mut dm60) = found_60 {
+        dm60.dmFields = DM_DISPLAYFREQUENCY;
+        let rc = unsafe {
+            ChangeDisplaySettingsExW(
+                dd.DeviceName.as_ptr(),
+                &dm60,
+                ptr::null_mut(),
+                CDS_UPDATEREGISTRY,
+                ptr::null(),
+            )
+        };
+        if rc == DISP_CHANGE_SUCCESSFUL {
+            return Some(format!(
+                "Đã tối ưu Màn ảo ({}×{}): {}Hz → 60Hz (khớp 1:1 iPad, giảm tải GPU)",
+                target_w, target_h, orig_hz
+            ));
         }
     }
     None

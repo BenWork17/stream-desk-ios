@@ -5,7 +5,8 @@ use crate::config::{
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
 use crate::win_capture::{
-    ensure_vdd_display_60hz, pin_vdd_xml_to_igpu, repair_vdd_driver, shell_execute,
+    attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz, get_vdd_display_state,
+    pin_vdd_xml_to_igpu, repair_vdd_driver, shell_execute, VddDisplayState,
 };
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
@@ -292,6 +293,7 @@ pub struct StreamDeskGui {
     new_web_url: String,
     preview_page: usize, // 0 = Dashboard preview, 1 = Deck preview
     applied_visual_theme: String,
+    vdd_display_state: Option<VddDisplayState>,
 }
 
 impl StreamDeskGui {
@@ -348,14 +350,87 @@ impl StreamDeskGui {
             new_web_url: String::new(),
             preview_page: 0,
             applied_visual_theme: desktop_theme_id,
+            vdd_display_state: get_vdd_display_state(),
         };
 
+        let mut startup_note: Option<String> = None;
+        if app.cfg.auto_toggle_vdd_with_app
+            && app.vdd_display_state.map(|s| !s.attached).unwrap_or(false)
+        {
+            if let Ok(msg) = attach_vdd_display(
+                app.cfg.vdd_saved_x,
+                app.cfg.vdd_saved_y,
+                app.cfg.vdd_saved_w,
+                app.cfg.vdd_saved_h,
+            ) {
+                std::thread::sleep(Duration::from_millis(200));
+                app.vdd_display_state = get_vdd_display_state();
+                startup_note = Some(msg);
+            }
+        }
+        if let Some(st) = app.vdd_display_state {
+            if st.attached && st.width >= 640 && st.height >= 480 {
+                app.cfg.vdd_saved_x = st.pos_x;
+                app.cfg.vdd_saved_y = st.pos_y;
+                app.cfg.vdd_saved_w = st.width;
+                app.cfg.vdd_saved_h = st.height;
+                app.save_cfg();
+            }
+        }
         let hz_msg = ensure_vdd_display_60hz();
+        app.vdd_display_state = get_vdd_display_state();
         app.start_all();
-        if let Some(m) = hz_msg {
+        if let Some(m) = hz_msg.or(startup_note) {
             app.set_log(m);
         }
         app
+    }
+
+    fn detach_vdd_now(&mut self) {
+        match detach_vdd_display() {
+            Ok(prev) => {
+                if prev.width >= 640 && prev.height >= 480 {
+                    self.cfg.vdd_saved_x = prev.pos_x;
+                    self.cfg.vdd_saved_y = prev.pos_y;
+                    self.cfg.vdd_saved_w = prev.width;
+                    self.cfg.vdd_saved_h = prev.height;
+                    self.save_cfg();
+                }
+                std::thread::sleep(Duration::from_millis(120));
+                self.engine.refresh_monitors();
+                self.vdd_display_state = get_vdd_display_state();
+                self.set_log("Đã tắt Màn 3 ảo khỏi laptop (gọn còn 2 màn hình). Bấm 'Bật Màn 3' khi cần dùng lại.");
+            }
+            Err(e) => {
+                self.set_log(format!("Không thể tắt Màn 3 ảo: {}", e));
+            }
+        }
+    }
+
+    fn attach_vdd_now(&mut self) {
+        match attach_vdd_display(
+            self.cfg.vdd_saved_x,
+            self.cfg.vdd_saved_y,
+            self.cfg.vdd_saved_w,
+            self.cfg.vdd_saved_h,
+        ) {
+            Ok(msg) => {
+                std::thread::sleep(Duration::from_millis(200));
+                let _ = ensure_vdd_display_60hz();
+                let mons = self.engine.refresh_monitors();
+                if mons.len() >= 3 {
+                    let m3 = mons.len() - 1;
+                    self.cfg.monitor_index = m3;
+                    self.engine.set_monitor(m3);
+                    self.save_cfg();
+                }
+                self.vdd_display_state = get_vdd_display_state();
+                self.set_log(msg);
+            }
+            Err(e) => {
+                self.set_log(format!("Không thể bật Màn 3 ảo: {}", e));
+            }
+        }
     }
 
     fn current_desktop_palette(&self) -> ThemePalette {
@@ -842,6 +917,80 @@ impl StreamDeskGui {
                             }
                         }
                     });
+
+                // Quick 1-click Virtual Monitor 3 ON / OFF control (zero UAC!)
+                if let Some(vstate) = self.vdd_display_state {
+                    ui.add_space(10.0);
+                    egui::Frame::NONE
+                        .fill(pal.well)
+                        .corner_radius(10.0)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (st_txt, st_col) = if vstate.attached {
+                                    (
+                                        format!(
+                                            "Màn 3 ảo: Đang bật ({}×{} • {}Hz)",
+                                            vstate.width, vstate.height, vstate.hz
+                                        ),
+                                        pal.ok,
+                                    )
+                                } else {
+                                    ("Màn 3 ảo: Đã tắt (laptop gọn 2 màn)".to_string(), pal.ink_2)
+                                };
+                                ui.label(egui::RichText::new(st_txt).size(11.6).strong().color(st_col));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if vstate.attached {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new("Tắt Màn 3 ảo")
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(pal.danger),
+                                                )
+                                                .fill(pal.surface)
+                                                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                                                .corner_radius(8.0),
+                                            )
+                                            .on_hover_text("Ngắt Màn 3 khỏi Windows ngay lập tức (không cần quyền Admin)")
+                                            .clicked()
+                                        {
+                                            self.detach_vdd_now();
+                                        }
+                                    } else if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("Bật Màn 3 ảo")
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(pal.accent_ink),
+                                            )
+                                            .fill(pal.accent)
+                                            .corner_radius(8.0),
+                                        )
+                                        .on_hover_text("Bật lại Màn 3 ảo 2048×1536 @ 60Hz và tự chọn phát sang iPad")
+                                        .clicked()
+                                    {
+                                        self.attach_vdd_now();
+                                    }
+                                });
+                            });
+                            ui.add_space(4.0);
+                            if ui
+                                .checkbox(
+                                    &mut self.cfg.auto_toggle_vdd_with_app,
+                                    egui::RichText::new("Tự bật Màn 3 khi mở app & tự tắt khi Thoát hẳn")
+                                        .size(11.3)
+                                        .color(pal.ink_2),
+                                )
+                                .changed()
+                            {
+                                self.save_cfg();
+                            }
+                        });
+                }
 
                 ui.add_space(14.0);
                 ui.label(egui::RichText::new("Chất lượng hình ảnh & FPS").size(13.0).strong().color(pal.ink));
@@ -2239,6 +2388,43 @@ impl StreamDeskGui {
                     });
 
                 ui.add_space(12.0);
+                if let Some(vstate) = self.vdd_display_state {
+                    let (t_lbl, t_bg, t_fg) = if vstate.attached {
+                        ("Ngắt Màn 3 ảo khỏi Windows (Gọn còn 2 màn hình)", pal.surface_2, pal.danger)
+                    } else {
+                        ("Bật lại Màn 3 ảo (2048×1536 • 60Hz)", pal.ok, egui::Color32::from_rgb(10, 20, 14))
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(egui::RichText::new(t_lbl).size(12.8).strong().color(t_fg))
+                                .fill(t_bg)
+                                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                                .corner_radius(10.0)
+                                .min_size(egui::vec2(ui.available_width(), 38.0)),
+                        )
+                        .clicked()
+                    {
+                        if vstate.attached {
+                            self.detach_vdd_now();
+                        } else {
+                            self.attach_vdd_now();
+                        }
+                    }
+                    ui.add_space(6.0);
+                    if ui
+                        .checkbox(
+                            &mut self.cfg.auto_toggle_vdd_with_app,
+                            egui::RichText::new("Tự bật Màn 3 ảo khi mở app & tự tắt khi Thoát hẳn")
+                                .size(11.8)
+                                .color(pal.ink),
+                        )
+                        .changed()
+                    {
+                        self.save_cfg();
+                    }
+                    ui.add_space(10.0);
+                }
+
                 if ui
                     .add(
                         egui::Button::new(
@@ -2399,6 +2585,17 @@ impl Drop for StreamDeskGui {
     fn drop(&mut self) {
         self.stop_all();
         tray::remove_tray_icon();
+        if self.cfg.auto_toggle_vdd_with_app {
+            if let Ok(prev) = detach_vdd_display() {
+                if prev.width >= 640 && prev.height >= 480 {
+                    self.cfg.vdd_saved_x = prev.pos_x;
+                    self.cfg.vdd_saved_y = prev.pos_y;
+                    self.cfg.vdd_saved_w = prev.width;
+                    self.cfg.vdd_saved_h = prev.height;
+                    self.save_cfg();
+                }
+            }
+        }
     }
 }
 
@@ -2425,6 +2622,7 @@ impl eframe::App for StreamDeskGui {
 
         if self.last_repaint.elapsed() >= Duration::from_millis(500) {
             self.last_repaint = Instant::now();
+            self.vdd_display_state = get_vdd_display_state();
             ctx.request_repaint_after(Duration::from_millis(500));
         }
 
@@ -2467,7 +2665,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v4.4")
+                                egui::RichText::new("v4.5")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),
@@ -2504,7 +2702,7 @@ impl eframe::App for StreamDeskGui {
                                 .stroke(egui::Stroke::new(1.0_f32, pal.border))
                                 .corner_radius(9.0),
                             )
-                            .on_hover_text("Dừng hẳn Server, ngắt iPad và đóng ứng dụng")
+                            .on_hover_text("Dừng Server, ngắt iPad, tự tắt Màn 3 ảo (nếu bật tùy chọn) và đóng app")
                             .clicked()
                         {
                             self.really_quit.store(true, Ordering::SeqCst);
@@ -2522,12 +2720,48 @@ impl eframe::App for StreamDeskGui {
                                 .fill(pal.surface_2)
                                 .corner_radius(9.0),
                             )
-                            .on_hover_text("Ẩn cửa sổ xuống khay hệ thống — iPad vẫn kết nối bình thường")
+                            .on_hover_text("Ẩn cửa sổ xuống khay hệ thống — iPad và Màn 3 vẫn chạy bình thường")
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                             tray::hide_main_window();
                             self.set_log("Đang chạy ngầm trong khay hệ thống (click icon góc phải để mở lại).");
+                        }
+
+                        if let Some(vstate) = self.vdd_display_state {
+                            if vstate.attached {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new("Tắt Màn 3")
+                                                .size(12.0)
+                                                .color(pal.ink_2),
+                                        )
+                                        .fill(pal.surface)
+                                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                                        .corner_radius(9.0),
+                                    )
+                                    .on_hover_text("Ngắt nhanh Màn 3 ảo khỏi laptop (gọn còn 2 màn hình)")
+                                    .clicked()
+                                {
+                                    self.detach_vdd_now();
+                                }
+                            } else if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Bật Màn 3")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(pal.accent_ink),
+                                    )
+                                    .fill(pal.accent)
+                                    .corner_radius(9.0),
+                                )
+                                .on_hover_text("Bật lại Màn 3 ảo (2048×1536 @ 60Hz) để phát sang iPad")
+                                .clicked()
+                            {
+                                self.attach_vdd_now();
+                            }
                         }
 
                         let (pill_txt, pill_col) = if !self.is_running {
