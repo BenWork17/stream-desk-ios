@@ -1299,3 +1299,30 @@ Triển khai chức năng đó cho ứng dụng của tôi
 ## Turn 37 — User (2026-11-29T11:18:04Z)
 
 Trong phần custom app là thêm các nút mở các trang web tôi hay bật trên trình duyệt để tôi tự thêm vào mà hình các nút của tôi
+
+### Assistant (2026-11-29T11:21:20Z)
+
+Đang biên dịch `StreamDeskIOS.exe` (thêm kho trang web hay bật + trình gán nút 3 chế độ), kiểm thử tự động và đẩy lên GitHub...
+
+### Assistant (2026-11-29T11:21:38Z)
+
+Đã nâng cấp mục **Tùy chỉnh nút** trong [StreamDeskIOS.exe](file:///D:/stream-desk-ios/StreamDeskIOS.exe) (`6.65 MB`), biên dịch sạch `0` cảnh báo, kiểm thử thành công và push lên GitHub (`06c808d`)!
+
+### Tính năng mới trong mục **Tùy chỉnh nút** ([gui.rs](file:///D:/stream-desk-ios/src/gui.rs))
+1. **Kho "Trang web hay bật" (ngay dưới lưới 16 phím):**
+   * Có sẵn 10 trang phổ biến (*YouTube, Facebook, ChatGPT, Gemini, GitHub, Gmail, Zalo Web, Spotify, Google Drive, Notion*) lưu trong [config.rs](file:///D:/stream-desk-ios/src/config.rs) (`config.json`).
+   * **Tự thêm web riêng của bạn:** Gõ **Tên web** + **Link** (chỉ cần gõ `shopee.vn`, `coursera.org`… app tự thêm `https://` và tự nhận diện biểu tượng/màu phù hợp) rồi bấm **`+ Lưu & Gán`** ➔ tự lưu vĩnh viễn vào kho web của bạn và gán ngay vào ô phím `#1`–`#16` đang chọn!
+   * Bấm trực tiếp vào bất kỳ chip web nào để gán 1 chạm vào phím đang chọn (có dấu `×` nếu muốn xóa bớt khỏi kho).
+2. **Trình chỉnh phím 3 chế độ rõ ràng:**
+   * **`Mở trang web`**: Nhập thẳng URL không cần nhớ cú pháp `open:`, kèm nút **`▶ Thử mở ngay`** để test trực tiếp trên trình duyệt laptop.
+   * **`Phím tắt PC`**: Chọn nhanh 21 phím tắt có sẵn hoặc gõ thẳng tổ hợp (`CTRL+SHIFT+T`, `ALT+F4`…).
+   * **`Mở ứng dụng`**: Bấm chọn nhanh `Chrome`, `Edge`, `VS Code`, `Spotify`, `Explorer`, `Notepad`, `Calculator`, `Terminal`, `Cài đặt` hoặc dán đường dẫn `.exe` bất kỳ.
+3. **Đồng bộ tức thì sang iPad ([index.html](file:///D:/stream-desk-ios/src/web/index.html)):**
+   * Bổ sung thêm `7` biểu tượng SVG đồng bộ cho web (`YouTube`, `AI/Sparkle`, `Code/GitHub`, `Mail`, `Chat/Zalo`, `Music/Spotify`, `Book/Notion` — tổng cộng `29` biểu tượng).
+   * Mọi nút web bạn thêm sẽ gắn nhãn `Web #N` trên Windows và xuất hiện **ngay lập tức** trên iPad; chạm vào nút trên iPad là trình duyệt mặc định của laptop tự bật đúng trang web đó.
+
+* **GitHub (`main`, commit `06c808d`):** https://github.com/BenWork17/stream-desk-ios (đã đồng bộ cả [StreamDesk-iOS12.ipa](file:///D:/stream-desk-ios/StreamDesk-iOS12.ipa) và lịch sử hội thoại mới nhất).
+
+## Turn 38 — User (2026-11-29T11:31:07Z)
+
+Commit và push lên git giúp tôi
