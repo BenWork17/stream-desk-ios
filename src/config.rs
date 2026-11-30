@@ -28,10 +28,57 @@ pub struct DeckButton {
     pub action: String,
 }
 
+pub fn default_dash_layout() -> String {
+    "studio".to_string()
+}
+
+pub fn default_clock_style() -> String {
+    "24h_sec".to_string()
+}
+
+pub fn default_pinned_indices() -> Vec<usize> {
+    vec![6, 7, 8, 9] // Screenshot, Task View, Desktop, Alt+Tab
+}
+
+pub fn default_usb_video_profile() -> String {
+    "ultra_60".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DashboardConfig {
+    #[serde(default = "default_dash_layout")]
+    pub layout: String, // "studio" | "media_focus" | "command"
+    #[serde(default = "default_clock_style")]
+    pub clock_style: String, // "24h_sec" | "24h" | "12h"
+    #[serde(default = "default_true")]
+    pub show_media_backdrop: bool,
+    #[serde(default = "default_true")]
+    pub show_media_timeline: bool,
+    #[serde(default = "default_true")]
+    pub show_quick_dock: bool,
+    #[serde(default = "default_pinned_indices")]
+    pub pinned_indices: Vec<usize>,
+}
+
+impl Default for DashboardConfig {
+    fn default() -> Self {
+        Self {
+            layout: default_dash_layout(),
+            clock_style: default_clock_style(),
+            show_media_backdrop: true,
+            show_media_timeline: true,
+            show_quick_dock: true,
+            pinned_indices: default_pinned_indices(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MobileUiConfig {
     pub theme: String,
     pub buttons: Vec<DeckButton>,
+    #[serde(default)]
+    pub dashboard: DashboardConfig,
 }
 
 pub fn default_theme() -> String {
@@ -110,6 +157,10 @@ pub struct AppConfig {
     pub deck_buttons: Vec<DeckButton>,
     #[serde(default = "default_saved_websites")]
     pub saved_websites: Vec<SavedWebsite>,
+    #[serde(default)]
+    pub dashboard: DashboardConfig,
+    #[serde(default = "default_usb_video_profile")]
+    pub usb_video_profile: String,
     #[serde(default = "default_true")]
     pub auto_toggle_vdd_with_app: bool,
     #[serde(default)]
@@ -127,6 +178,7 @@ impl AppConfig {
         MobileUiConfig {
             theme: self.theme.clone(),
             buttons: self.deck_buttons.clone(),
+            dashboard: self.dashboard.clone(),
         }
     }
 }
@@ -146,6 +198,8 @@ impl Default for AppConfig {
             sync_desktop_theme: true,
             deck_buttons: default_deck_buttons(),
             saved_websites: default_saved_websites(),
+            dashboard: DashboardConfig::default(),
+            usb_video_profile: default_usb_video_profile(),
             auto_toggle_vdd_with_app: true,
             vdd_saved_x: 0,
             vdd_saved_y: 1080,

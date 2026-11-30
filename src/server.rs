@@ -1,5 +1,8 @@
 use crate::config::MobileUiConfig;
-use crate::telemetry::{read_system_snapshot, CpuSampler, MediaInfo, MediaWatcher, SystemTelemetry};
+use crate::telemetry::{
+    execute_media_command, read_system_snapshot, CpuSampler, GpuSampler, MediaInfo,
+    MediaThumbnail, MediaWatcher, SystemTelemetry,
+};
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
     check_vdd_health, handle_deck_action, handle_touch_input, list_monitors, preset_for,
@@ -16,7 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Notify};
@@ -59,6 +62,7 @@ pub struct EngineStatus {
     pub count: usize,
     pub monitor: usize,
     pub quality: String,
+    pub usb_video_profile: String,
     pub capture_fps: f32,
     pub video_engine: String,
     pub last_video_error: String,
@@ -79,6 +83,8 @@ pub struct SharedEngine {
     pub monitor_index: AtomicUsize,
     pub preferred_monitor: AtomicUsize,
     pub quality: RwLock<String>,
+    pub usb_video_profile: RwLock<String>,
+    pub video_profile_gen: AtomicU64,
     pub active_clients: AtomicUsize,
     pub active_ws_video_clients: AtomicUsize,
     pub native_video_active: AtomicBool,
@@ -91,6 +97,7 @@ pub struct SharedEngine {
     pub ui_config: RwLock<MobileUiConfig>,
     pub telemetry: RwLock<SystemTelemetry>,
     pub media_slot: Arc<RwLock<MediaInfo>>,
+    pub media_thumb: Arc<RwLock<MediaThumbnail>>,
     pub usb_mgr: Arc<UsbBridgeManager>,
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
@@ -102,6 +109,7 @@ impl SharedEngine {
         pin: String,
         monitor_index: usize,
         quality: String,
+        usb_video_profile: String,
         ui_config: MobileUiConfig,
     ) -> Arc<Self> {
         let mons = list_monitors();
@@ -112,7 +120,8 @@ impl SharedEngine {
         };
         let (event_tx, _) = broadcast::channel(48);
         let mut init_cpu = CpuSampler::new();
-        let init_tele = read_system_snapshot(&mut init_cpu, MediaInfo::default());
+        let mut init_gpu = GpuSampler::new();
+        let init_tele = read_system_snapshot(&mut init_cpu, &mut init_gpu, MediaInfo::default());
         let init_vdd = check_vdd_health();
 
         Arc::new(Self {
@@ -120,6 +129,8 @@ impl SharedEngine {
             monitor_index: AtomicUsize::new(clamped),
             preferred_monitor: AtomicUsize::new(monitor_index),
             quality: RwLock::new(quality),
+            usb_video_profile: RwLock::new(usb_video_profile),
+            video_profile_gen: AtomicU64::new(0),
             active_clients: AtomicUsize::new(0),
             active_ws_video_clients: AtomicUsize::new(0),
             native_video_active: AtomicBool::new(false),
@@ -132,6 +143,7 @@ impl SharedEngine {
             ui_config: RwLock::new(ui_config),
             telemetry: RwLock::new(init_tele),
             media_slot: Arc::new(RwLock::new(MediaInfo::default())),
+            media_thumb: Arc::new(RwLock::new(MediaThumbnail::default())),
             usb_mgr: UsbBridgeManager::new(),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
@@ -187,6 +199,20 @@ impl SharedEngine {
         *self.quality.write().unwrap() = q;
         self.keyframe_requested.store(true, Ordering::Relaxed);
         self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
+    }
+
+    pub fn get_usb_video_profile(&self) -> String {
+        self.usb_video_profile.read().unwrap().clone()
+    }
+
+    pub fn set_usb_video_profile(&self, profile: String) {
+        *self.usb_video_profile.write().unwrap() = profile;
+        self.video_profile_gen.fetch_add(1, Ordering::Relaxed);
+        self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
+    }
+
+    pub fn get_media_thumbnail(&self) -> MediaThumbnail {
+        self.media_thumb.read().unwrap().clone()
     }
 
     pub fn set_pin(&self, new_pin: String) {
@@ -258,6 +284,7 @@ impl SharedEngine {
             count: mons.len(),
             monitor: idx,
             quality: self.quality.read().unwrap().clone(),
+            usb_video_profile: self.usb_video_profile.read().unwrap().clone(),
             capture_fps: fps,
             video_engine,
             last_video_error,
@@ -271,17 +298,19 @@ impl SharedEngine {
         let eng = Arc::clone(self);
         std::thread::spawn(move || {
             let mut cpu = CpuSampler::new();
-            let media_watcher = MediaWatcher::spawn(Arc::clone(&eng.media_slot));
+            let mut gpu = GpuSampler::new();
+            let media_watcher =
+                MediaWatcher::spawn(Arc::clone(&eng.media_slot), Arc::clone(&eng.media_thumb));
             let mut last_broadcast = Instant::now() - Duration::from_secs(10);
             let mut tick_count: u64 = 0;
 
             while !eng.stop_flag.load(Ordering::Relaxed) {
                 let media = eng.media_slot.read().unwrap().clone();
-                let snap = read_system_snapshot(&mut cpu, media);
+                let snap = read_system_snapshot(&mut cpu, &mut gpu, media);
                 let prev = eng.telemetry.read().unwrap().clone();
                 *eng.telemetry.write().unwrap() = snap.clone();
 
-                // Every ~3.6s: automatically detect display hot-plug / wake-from-sleep & VDD driver health
+                // Every ~3s: automatically detect display hot-plug / wake-from-sleep & VDD driver health
                 if tick_count % 3 == 0 {
                     let fresh_mons = list_monitors();
                     let old_mons = eng.monitors_cache.read().unwrap().clone();
@@ -315,7 +344,7 @@ impl SharedEngine {
                     last_broadcast = Instant::now();
                 }
 
-                for _ in 0..12 {
+                for _ in 0..10 {
                     if eng.stop_flag.load(Ordering::Relaxed) {
                         break;
                     }
@@ -438,6 +467,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/status", get(route_status))
         .route("/api/ui-config", get(route_ui_config))
         .route("/api/telemetry", get(route_telemetry))
+        .route("/api/media/thumbnail", get(route_media_thumbnail))
         .route("/api/usb", get(route_usb))
         .route("/api/vdd", get(route_vdd))
         .route("/api/config", get(route_config))
@@ -516,6 +546,35 @@ async fn route_telemetry(
     Json(eng.get_telemetry()).into_response()
 }
 
+async fn route_media_thumbnail(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let thumb = eng.get_media_thumbnail();
+    if thumb.bytes.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let ctype = if thumb.content_type.is_empty() {
+        "image/jpeg".to_string()
+    } else {
+        thumb.content_type
+    };
+    let mut resp = thumb.bytes.into_response();
+    if let Ok(hv) = header::HeaderValue::from_str(&ctype) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, hv);
+    }
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("public, max-age=300"),
+    );
+    resp
+}
+
 async fn route_usb(
     State(eng): State<Arc<SharedEngine>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -579,6 +638,12 @@ struct DeckReq {
     action: String,
 }
 
+fn dispatch_deck_action(act: &str) {
+    if !execute_media_command(act) {
+        handle_deck_action(act);
+    }
+}
+
 async fn route_deck(
     State(eng): State<Arc<SharedEngine>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -590,7 +655,7 @@ async fn route_deck(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let act = body.action;
-    let _ = tokio::task::spawn_blocking(move || handle_deck_action(&act)).await;
+    let _ = tokio::task::spawn_blocking(move || dispatch_deck_action(&act)).await;
     Json(serde_json::json!({"ok": true})).into_response()
 }
 
@@ -681,7 +746,7 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                         "deck" => {
                             if let Some(act) = val.get("action").and_then(|v| v.as_str()) {
                                 let act_s = act.to_string();
-                                tokio::task::spawn_blocking(move || handle_deck_action(&act_s));
+                                tokio::task::spawn_blocking(move || dispatch_deck_action(&act_s));
                             }
                         }
                         "config" => {

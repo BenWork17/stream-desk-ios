@@ -322,13 +322,41 @@ fn read_flv_tag(r: &mut impl Read, body: &mut Vec<u8>) -> std::io::Result<u8> {
     Ok(tag_type)
 }
 
+/// Resolve USB H.264 output resolution, FPS cap, and bitrate budget for the chosen performance profile.
+pub fn resolve_video_profile(profile: &str, mon: &MonitorDesc) -> (u32, u32, u32, &'static str, &'static str) {
+    let raw_w = (mon.width & !1).max(2) as u32;
+    let raw_h = (mon.height & !1).max(2) as u32;
+    let scale_cap = |max_w: u32| -> (u32, u32) {
+        if raw_w <= max_w {
+            (raw_w, raw_h)
+        } else {
+            let w = (max_w & !1).max(2);
+            let h = (((raw_h as f64) * (w as f64) / (raw_w as f64)).round() as u32 & !1).max(2);
+            (w, h)
+        }
+    };
+    match profile {
+        "balanced_60" => {
+            let (w, h) = scale_cap(1600);
+            (w, h, 60, "12M", "16M")
+        }
+        "eco_30" => {
+            let (w, h) = scale_cap(1600);
+            (w, h, 30, "8M", "12M")
+        }
+        _ => (raw_w, raw_h, 60, "16M", "22M"),
+    }
+}
+
 fn spawn_h264_pipeline(
     ffmpeg_exe: &Path,
     mon: &MonitorDesc,
     plan: CapturePlan,
+    profile: &str,
 ) -> Option<SpawnedPipeline> {
-    let w = (mon.width & !1).max(2) as u32;
-    let h = (mon.height & !1).max(2) as u32;
+    let (w, h, target_fps, bitrate, maxrate) = resolve_video_profile(profile, mon);
+    let fps_str = target_fps.to_string();
+    let gop_str = target_fps.max(30).to_string();
     let wgc_err = Arc::new(Mutex::new(String::new()));
 
     if plan.uses_wgc() {
@@ -358,15 +386,13 @@ fn spawn_h264_pipeline(
             "-s",
             &format!("{}x{}", w, h),
             "-framerate",
-            "60",
+            &fps_str,
             "-i",
             "pipe:0",
         ]);
 
         match plan {
             CapturePlan::WgcD3d12Gpu => {
-                // DirectX 12 Video Encode on Adapter 0 (NVIDIA GTX 1650 on dual-GPU laptops!):
-                // 0% AMD iGPU load, 0-frame flush (<10ms), 80+ FPS headroom!
                 cmd.args([
                     "-init_hw_device",
                     "d3d12va=enc:0",
@@ -387,13 +413,13 @@ fn spawn_h264_pipeline(
                     "-rc_mode",
                     "VBR",
                     "-b:v",
-                    "16M",
+                    bitrate,
                     "-maxrate",
-                    "22M",
+                    maxrate,
                     "-bufsize",
                     "3M",
                     "-g",
-                    "60",
+                    &gop_str,
                 ]);
             }
             CapturePlan::WgcAmfGpu => {
@@ -421,13 +447,13 @@ fn spawn_h264_pipeline(
                     "-rc",
                     "vbr_latency",
                     "-b:v",
-                    "16M",
+                    bitrate,
                     "-maxrate",
-                    "22M",
+                    maxrate,
                     "-bufsize",
                     "3M",
                     "-g",
-                    "60",
+                    &gop_str,
                 ]);
             }
             CapturePlan::WgcMfGpu => {
@@ -443,11 +469,11 @@ fn spawn_h264_pipeline(
                     "-rate_control",
                     "ld_vbr",
                     "-b:v",
-                    "16M",
+                    bitrate,
                     "-maxrate",
-                    "22M",
+                    maxrate,
                     "-g",
-                    "60",
+                    &gop_str,
                     "-bf",
                     "0",
                 ]);
@@ -469,13 +495,13 @@ fn spawn_h264_pipeline(
                     "-bf",
                     "0",
                     "-g",
-                    "60",
+                    &gop_str,
                     "-keyint_min",
-                    "60",
+                    &gop_str,
                     "-crf",
                     "20",
                     "-maxrate",
-                    "20M",
+                    maxrate,
                     "-bufsize",
                     "4M",
                     "-x264-params",
@@ -495,15 +521,11 @@ fn spawn_h264_pipeline(
             "pipe:1",
         ]);
 
-        let cflags = if is_sw {
-            CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
-        } else {
-            CREATE_NO_WINDOW
-        };
+        // Always keep FFmpeg at BELOW_NORMAL priority so DWM & foreground 240Hz/144Hz apps never stutter!
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .creation_flags(cflags);
+            .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
 
         let mut encode_child = cmd.spawn().ok()?;
         let stdin = encode_child.stdin.take()?;
@@ -513,7 +535,7 @@ fn spawn_h264_pipeline(
         let err_th = Arc::clone(&wgc_err);
         let mon_clone = mon.clone();
         let wgc_thread = std::thread::spawn(move || {
-            if let Err(e) = run_wgc_nv12_pump(&mon_clone, w, h, stop_th, stdin) {
+            if let Err(e) = run_wgc_nv12_pump(&mon_clone, w, h, target_fps, stop_th, stdin) {
                 if let Ok(mut g) = err_th.lock() {
                     *g = e;
                 }
@@ -550,7 +572,7 @@ fn spawn_h264_pipeline(
             "-f",
             "gdigrab",
             "-framerate",
-            "60",
+            &fps_str,
             "-draw_mouse",
             "1",
             "-offset_x",
@@ -558,7 +580,7 @@ fn spawn_h264_pipeline(
             "-offset_y",
             &mon.y.to_string(),
             "-video_size",
-            &format!("{}x{}", w, h),
+            &format!("{}x{}", (mon.width & !1).max(2), (mon.height & !1).max(2)),
             "-i",
             "desktop",
         ]);
@@ -566,13 +588,13 @@ fn spawn_h264_pipeline(
         let (adapter_idx, output_idx) = find_dxgi_for_monitor(mon)?;
         let filter_chain = if plan == CapturePlan::DdaAmfNv12 {
             format!(
-                "ddagrab=output_idx={}:framerate=60:draw_mouse=1:dup_frames=1,hwdownload,format=bgra,format=nv12",
-                output_idx
+                "ddagrab=output_idx={}:framerate={}:draw_mouse=1:dup_frames=1,hwdownload,format=bgra,format=nv12",
+                output_idx, target_fps
             )
         } else {
             format!(
-                "ddagrab=output_idx={}:framerate=60:draw_mouse=1:dup_frames=1,hwdownload,format=bgra",
-                output_idx
+                "ddagrab=output_idx={}:framerate={}:draw_mouse=1:dup_frames=1,hwdownload,format=bgra",
+                output_idx, target_fps
             )
         };
         cmd.args([
@@ -610,13 +632,13 @@ fn spawn_h264_pipeline(
             "-rc",
             "vbr_latency",
             "-b:v",
-            "16M",
+            bitrate,
             "-maxrate",
-            "22M",
+            maxrate,
             "-bufsize",
             "3M",
             "-g",
-            "60",
+            &gop_str,
         ]);
     } else {
         cmd.args([
@@ -635,13 +657,13 @@ fn spawn_h264_pipeline(
             "-bf",
             "0",
             "-g",
-            "60",
+            &gop_str,
             "-keyint_min",
-            "60",
+            &gop_str,
             "-crf",
             "20",
             "-maxrate",
-            "20M",
+            maxrate,
             "-bufsize",
             "4M",
             "-x264-params",
@@ -659,15 +681,10 @@ fn spawn_h264_pipeline(
         "pipe:1",
     ]);
 
-    let cflags = if is_sw {
-        CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
-    } else {
-        CREATE_NO_WINDOW
-    };
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .creation_flags(cflags);
+        .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
 
     let encode_child = cmd.spawn().ok()?;
     Some(SpawnedPipeline {
@@ -793,13 +810,16 @@ async fn run_video_session(
                 last_mon_idx = Some(mon_idx);
             }
             let start_gen = gen_p.load(Ordering::Relaxed);
+            let start_prof_gen = eng_prod.video_profile_gen.load(Ordering::Relaxed);
+            let cur_profile = eng_prod.get_usb_video_profile();
+            let (out_w, out_h, _, _, _) = resolve_video_profile(&cur_profile, &mon);
             let _ = tx_prod.blocking_send(encode_vid_packet(
                 PKT_MON_INFO,
                 serde_json::json!({
                     "count": eng_prod.get_status().count,
                     "monitor": mon_idx,
-                    "w": mon.width,
-                    "h": mon.height
+                    "w": out_w,
+                    "h": out_h
                 })
                 .to_string()
                 .as_bytes(),
@@ -807,7 +827,7 @@ async fn run_video_session(
 
             let mut spawned: Option<(SpawnedPipeline, CapturePlan)> = None;
             loop {
-                if let Some(p) = spawn_h264_pipeline(&ffmpeg_exe, &mon, plan) {
+                if let Some(p) = spawn_h264_pipeline(&ffmpeg_exe, &mon, plan, &cur_profile) {
                     spawned = Some((p, plan));
                     break;
                 }
@@ -854,6 +874,7 @@ async fn run_video_session(
                         || sess_wd.load(Ordering::Relaxed)
                         || paused_wd.load(Ordering::Relaxed)
                         || gen_wd.load(Ordering::Relaxed) != start_gen
+                        || eng_wd.video_profile_gen.load(Ordering::Relaxed) != start_prof_gen
                         || mon_changed
                     {
                         if let Some(ws) = &wgc_stop_wd {
@@ -914,8 +935,8 @@ async fn run_video_session(
                             if config_dirty {
                                 if let (Some(s), Some(p)) = (&sps, &pps) {
                                     let cfg = encode_config_payload(
-                                        (mon.width & !1) as u16,
-                                        (mon.height & !1) as u16,
+                                        out_w as u16,
+                                        out_h as u16,
                                         s,
                                         p,
                                     );

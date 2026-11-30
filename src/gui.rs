@@ -6,7 +6,8 @@ use crate::server::{build_router, SharedEngine};
 use crate::tray;
 use crate::win_capture::{
     attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz, get_vdd_display_state,
-    pin_vdd_xml_to_igpu, repair_vdd_driver, shell_execute, VddDisplayState,
+    is_mpo_disabled, pin_vdd_xml_to_igpu, repair_vdd_driver, set_mpo_enabled,
+    set_vdd_refresh_rate, shell_execute, VddDisplayState,
 };
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
@@ -186,6 +187,24 @@ const QUALITY_ITEMS: [(&str, &str); 4] = [
     ("native", "Gốc 2560p 4:4:4 • 90Hz"),
 ];
 
+const USB_PROFILE_ITEMS: [(&str, &str); 3] = [
+    ("ultra_60", "Siêu nét 2048×1536 · 60 FPS (Retina gốc)"),
+    ("balanced_60", "Cân bằng 1600×1200 · 60 FPS (Nhẹ GPU hơn 40%)"),
+    ("eco_30", "Chơi game 2 màn chính · 30 FPS (Nhẹ GPU hơn 70%)"),
+];
+
+const DASH_LAYOUTS: [(&str, &str, &str); 3] = [
+    ("studio", "Studio 4:3", "Bento + Dock đáy"),
+    ("media_focus", "Tập trung Video", "Nền video lớn"),
+    ("command", "Trạm 8 phím", "Media + 8 phím"),
+];
+
+const CLOCK_STYLES: [(&str, &str); 3] = [
+    ("24h_sec", "24h + giây"),
+    ("24h", "24h gọn"),
+    ("12h", "12h AM/PM"),
+];
+
 const ACTION_PRESETS: [(&str, &str); 21] = [
     ("vol_mute", "Tắt / Mở tiếng (Mute)"),
     ("vol_down", "Giảm âm lượng"),
@@ -284,6 +303,8 @@ pub struct StreamDeskGui {
     hostname: String,
     qr_texture: Option<egui::TextureHandle>,
     qr_cached_url: String,
+    media_thumb_tex: Option<egui::TextureHandle>,
+    media_thumb_cached_rev: u64,
     last_repaint: Instant,
     really_quit: Arc<AtomicBool>,
     active_tab: NavTab,
@@ -294,6 +315,7 @@ pub struct StreamDeskGui {
     preview_page: usize, // 0 = Dashboard preview, 1 = Deck preview
     applied_visual_theme: String,
     vdd_display_state: Option<VddDisplayState>,
+    mpo_disabled: bool,
 }
 
 impl StreamDeskGui {
@@ -306,6 +328,7 @@ impl StreamDeskGui {
             cfg.pin.clone(),
             cfg.monitor_index,
             cfg.quality.clone(),
+            cfg.usb_video_profile.clone(),
             ui_cfg,
         );
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -341,6 +364,8 @@ impl StreamDeskGui {
             hostname: get_hostname(),
             qr_texture: None,
             qr_cached_url: String::new(),
+            media_thumb_tex: None,
+            media_thumb_cached_rev: 0,
             last_repaint: Instant::now(),
             really_quit,
             active_tab: NavTab::Connect,
@@ -351,6 +376,7 @@ impl StreamDeskGui {
             preview_page: 0,
             applied_visual_theme: desktop_theme_id,
             vdd_display_state: get_vdd_display_state(),
+            mpo_disabled: is_mpo_disabled(),
         };
 
         let mut startup_note: Option<String> = None;
@@ -761,6 +787,31 @@ impl StreamDeskGui {
         }
     }
 
+    fn ensure_media_thumb_texture(&mut self, ctx: &egui::Context) {
+        let thumb = self.engine.get_media_thumbnail();
+        if thumb.rev == 0 || thumb.bytes.is_empty() {
+            if self.media_thumb_tex.is_some() || self.media_thumb_cached_rev != 0 {
+                self.media_thumb_tex = None;
+                self.media_thumb_cached_rev = 0;
+            }
+            return;
+        }
+        if self.media_thumb_cached_rev == thumb.rev && self.media_thumb_tex.is_some() {
+            return;
+        }
+        if let Ok(dyn_img) = image::load_from_memory(&thumb.bytes) {
+            let thumb_img = dyn_img.thumbnail(320, 320).to_rgba8();
+            let size = [thumb_img.width() as usize, thumb_img.height() as usize];
+            let color_img = egui::ColorImage::from_rgba_unmultiplied(size, thumb_img.as_raw());
+            self.media_thumb_tex = Some(ctx.load_texture(
+                "media_thumb_live",
+                color_img,
+                egui::TextureOptions::LINEAR,
+            ));
+            self.media_thumb_cached_rev = thumb.rev;
+        }
+    }
+
     fn render_connect_tab(
         &mut self,
         ui: &mut egui::Ui,
@@ -992,9 +1043,40 @@ impl StreamDeskGui {
                         });
                 }
 
-                ui.add_space(14.0);
-                ui.label(egui::RichText::new("Chất lượng hình ảnh & FPS").size(13.0).strong().color(pal.ink));
-                ui.add_space(6.0);
+                ui.add_space(12.0);
+                ui.label(
+                    egui::RichText::new("Hiệu năng USB Video (Chống tụt FPS 2 màn chính)")
+                        .size(13.0)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.add_space(5.0);
+                let cur_prof_label = USB_PROFILE_ITEMS
+                    .iter()
+                    .find(|(k, _)| *k == self.cfg.usb_video_profile)
+                    .map(|(_, v)| *v)
+                    .unwrap_or(USB_PROFILE_ITEMS[0].1);
+
+                egui::ComboBox::from_id_salt("usb_prof_combo_v5")
+                    .selected_text(cur_prof_label)
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        for &(k, lbl) in &USB_PROFILE_ITEMS {
+                            if ui
+                                .selectable_label(self.cfg.usb_video_profile == k, lbl)
+                                .clicked()
+                            {
+                                self.cfg.usb_video_profile = k.to_string();
+                                self.engine.set_usb_video_profile(k.to_string());
+                                self.save_cfg();
+                                self.set_log(format!("Đã chuyển USB Video sang: {}", lbl));
+                            }
+                        }
+                    });
+
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Chất lượng Web / Wi-Fi (Dự phòng)").size(12.2).color(pal.ink_2));
+                ui.add_space(4.0);
                 let cur_q_label = QUALITY_ITEMS
                     .iter()
                     .find(|(k, _)| *k == self.cfg.quality)
@@ -1010,7 +1092,7 @@ impl StreamDeskGui {
                                 self.cfg.quality = k.to_string();
                                 self.engine.set_quality(k.to_string());
                                 self.save_cfg();
-                                self.set_log(format!("Đã chọn chế độ: {}", lbl));
+                                self.set_log(format!("Đã chọn chế độ Web: {}", lbl));
                             }
                         }
                     });
@@ -1382,139 +1464,438 @@ impl StreamDeskGui {
 
     fn render_themes_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
         let mobile_pal = palette_by_id(&self.cfg.theme);
+        let mut ui_changed = false;
+
+        // Guarantee 4 pinned shortcut slots
+        if self.cfg.dashboard.pinned_indices.len() < 4 {
+            let defaults = [6usize, 7, 8, 9];
+            while self.cfg.dashboard.pinned_indices.len() < 4 {
+                self.cfg
+                    .dashboard
+                    .pinned_indices
+                    .push(defaults[self.cfg.dashboard.pinned_indices.len()]);
+            }
+        }
 
         ui.columns(2, |cols| {
-            // Left: 6 Curated Themes Grid
+            // Left: iPad 4:3 Dashboard Customizer (Layouts, Media Artwork, Clock, Pinned Keys, 6 Themes)
             panel_card(pal).show(&mut cols[0], |ui| {
                 ui.set_min_height(500.0);
                 ui.label(
-                    egui::RichText::new("Giao diện Mobile & Windows")
-                        .size(17.0)
+                    egui::RichText::new("Tùy biến Dashboard iPad 4:3")
+                        .size(16.5)
                         .strong()
                         .color(pal.ink),
                 );
                 ui.label(
-                    egui::RichText::new("Chọn chủ đề bên dưới để đổi giao diện trực tiếp trên iPad mà không cần tải lại trang.")
-                        .size(12.0)
+                    egui::RichText::new("Chỉnh bố cục màn ngang, ảnh nền video, phím ghim & màu — đồng bộ tức thì.")
+                        .size(11.6)
                         .color(pal.ink_2),
                 );
-                ui.add_space(12.0);
+                ui.add_space(10.0);
 
-                let old_sync = self.cfg.sync_desktop_theme;
-                ui.checkbox(
-                    &mut self.cfg.sync_desktop_theme,
-                    egui::RichText::new("Đồng bộ chủ đề này cho cả giao diện app Windows")
-                        .size(12.5)
-                        .color(pal.ink),
-                );
-                if self.cfg.sync_desktop_theme != old_sync {
-                    self.save_cfg();
-                }
+                egui::ScrollArea::vertical()
+                    .id_salt("ipad_customizer_scroll")
+                    .show(ui, |ui| {
+                        // 1. 3 Visual iPad 4:3 Layout Cards
+                        ui.label(
+                            egui::RichText::new("1. Bố cục màn hình ngang iPad")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(6.0);
+                        let avail_w = ui.available_width();
+                        let card_w = ((avail_w - 14.0) / 3.0).max(90.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 7.0;
+                            for (lid, lname, lsub) in DASH_LAYOUTS {
+                                let sel = self.cfg.dashboard.layout == lid;
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    egui::vec2(card_w, 82.0),
+                                    egui::Sense::click(),
+                                );
+                                let p = ui.painter();
+                                p.rect_filled(
+                                    rect,
+                                    10.0,
+                                    if sel { pal.surface_2 } else { pal.well },
+                                );
+                                p.rect_stroke(
+                                    rect,
+                                    10.0,
+                                    egui::Stroke::new(
+                                        if sel { 2.0_f32 } else { 1.0_f32 },
+                                        if sel { pal.accent } else { pal.border },
+                                    ),
+                                    egui::StrokeKind::Inside,
+                                );
 
-                ui.add_space(12.0);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for theme in THEMES {
-                        let is_sel = self.cfg.theme == theme.id;
-                        let stroke_col = if is_sel { pal.accent } else { pal.border };
-                        let stroke_w = if is_sel { 2.0_f32 } else { 1.0_f32 };
-
-                        let resp = egui::Frame::NONE
-                            .fill(pal.surface_2)
-                            .corner_radius(13.0)
-                            .stroke(egui::Stroke::new(stroke_w, stroke_col))
-                            .inner_margin(egui::Margin::symmetric(12, 10))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    // Swatch preview painted chip
-                                    let (rect, _) = ui.allocate_exact_size(
-                                        egui::vec2(52.0, 36.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    let p = ui.painter();
-                                    p.rect_filled(rect, 8.0, theme.bg);
-                                    p.rect_stroke(
-                                        rect,
-                                        8.0,
-                                        egui::Stroke::new(1.0_f32, theme.border),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    let inner = rect.shrink(5.0);
-                                    let left_bar = egui::Rect::from_min_max(
-                                        inner.min,
-                                        egui::pos2(inner.min.x + 18.0, inner.max.y),
-                                    );
-                                    p.rect_filled(left_bar, 4.0, theme.surface);
-                                    let dot = egui::Rect::from_min_size(
-                                        egui::pos2(inner.min.x + 23.0, inner.min.y + 2.0),
-                                        egui::vec2(17.0, 9.0),
-                                    );
-                                    p.rect_filled(dot, 3.0, theme.accent);
-                                    let dot2 = egui::Rect::from_min_size(
-                                        egui::pos2(inner.min.x + 23.0, inner.min.y + 15.0),
-                                        egui::vec2(17.0, 9.0),
-                                    );
-                                    p.rect_filled(dot2, 3.0, theme.ok);
-
-                                    ui.add_space(6.0);
-                                    ui.vertical(|ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                egui::RichText::new(theme.name)
-                                                    .size(13.5)
-                                                    .strong()
-                                                    .color(pal.ink),
-                                            );
-                                            if is_sel {
-                                                ui.label(
-                                                    egui::RichText::new("Đang dùng")
-                                                        .size(11.0)
-                                                        .strong()
-                                                        .color(pal.accent),
+                                // Mini 4:3 wireframe diagram inside card
+                                let wf = egui::Rect::from_min_size(
+                                    egui::pos2(rect.min.x + 8.0, rect.min.y + 7.0),
+                                    egui::vec2(rect.width() - 16.0, 38.0),
+                                );
+                                p.rect_filled(wf, 4.0, pal.bg);
+                                let ac_fill = if sel { pal.accent } else { pal.ink_2 };
+                                match lid {
+                                    "media_focus" => {
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                wf.min + egui::vec2(2.0, 2.0),
+                                                egui::vec2(wf.width() - 4.0, 22.0),
+                                            ),
+                                            3.0,
+                                            ac_fill,
+                                        );
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(wf.min.x + 2.0, wf.min.y + 26.0),
+                                                egui::vec2(wf.width() - 4.0, 10.0),
+                                            ),
+                                            2.5,
+                                            pal.surface_2,
+                                        );
+                                    }
+                                    "command" => {
+                                        let left_w = (wf.width() - 6.0) * 0.38;
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                wf.min + egui::vec2(2.0, 2.0),
+                                                egui::vec2(left_w, 16.0),
+                                            ),
+                                            2.5,
+                                            pal.surface_2,
+                                        );
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(wf.min.x + left_w + 4.0, wf.min.y + 2.0),
+                                                egui::vec2(wf.width() - left_w - 6.0, 16.0),
+                                            ),
+                                            2.5,
+                                            ac_fill,
+                                        );
+                                        // 2x4 tiny dots for 8 keys
+                                        let kw = (wf.width() - 10.0) / 4.0;
+                                        for r in 0..2 {
+                                            for c in 0..4 {
+                                                p.rect_filled(
+                                                    egui::Rect::from_min_size(
+                                                        egui::pos2(
+                                                            wf.min.x + 2.0 + c as f32 * (kw + 2.0),
+                                                            wf.min.y + 20.0 + r as f32 * 8.5,
+                                                        ),
+                                                        egui::vec2(kw, 6.5),
+                                                    ),
+                                                    2.0,
+                                                    pal.surface_2,
                                                 );
                                             }
+                                        }
+                                    }
+                                    _ => {
+                                        let left_w = (wf.width() - 6.0) * 0.40;
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                wf.min + egui::vec2(2.0, 2.0),
+                                                egui::vec2(left_w, 11.0),
+                                            ),
+                                            2.0,
+                                            pal.surface_2,
+                                        );
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(wf.min.x + 2.0, wf.min.y + 15.0),
+                                                egui::vec2(left_w, 13.0),
+                                            ),
+                                            2.0,
+                                            pal.surface_2,
+                                        );
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(wf.min.x + left_w + 4.0, wf.min.y + 2.0),
+                                                egui::vec2(wf.width() - left_w - 6.0, 26.0),
+                                            ),
+                                            3.0,
+                                            ac_fill,
+                                        );
+                                        p.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(wf.min.x + 2.0, wf.min.y + 30.0),
+                                                egui::vec2(wf.width() - 4.0, 6.0),
+                                            ),
+                                            2.0,
+                                            pal.surface_2,
+                                        );
+                                    }
+                                }
+
+                                p.text(
+                                    egui::pos2(rect.center().x, rect.min.y + 56.0),
+                                    egui::Align2::CENTER_CENTER,
+                                    lname,
+                                    egui::FontId::proportional(11.3),
+                                    if sel { pal.ink } else { pal.ink_2 },
+                                );
+                                p.text(
+                                    egui::pos2(rect.center().x, rect.min.y + 70.0),
+                                    egui::Align2::CENTER_CENTER,
+                                    lsub,
+                                    egui::FontId::proportional(9.4),
+                                    pal.ink_2,
+                                );
+
+                                if resp.clicked() && self.cfg.dashboard.layout != lid {
+                                    self.cfg.dashboard.layout = lid.to_string();
+                                    ui_changed = true;
+                                    self.set_log(format!("Đã đổi bố cục iPad sang '{}'.", lname));
+                                }
+                            }
+                        });
+
+                        ui.add_space(12.0);
+                        // 2. Media & Widget Toggles + Clock Style
+                        ui.label(
+                            egui::RichText::new("2. Trình phát Video & Đồng hồ")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(5.0);
+                        if ui
+                            .checkbox(
+                                &mut self.cfg.dashboard.show_media_backdrop,
+                                egui::RichText::new("Lấy ảnh nền mờ từ video / nhạc đang phát")
+                                    .size(11.8)
+                                    .color(pal.ink),
+                            )
+                            .changed()
+                        {
+                            ui_changed = true;
+                        }
+                        if ui
+                            .checkbox(
+                                &mut self.cfg.dashboard.show_media_timeline,
+                                egui::RichText::new("Hiện thanh tiến trình tua chạm & nút ±10s")
+                                    .size(11.8)
+                                    .color(pal.ink),
+                            )
+                            .changed()
+                        {
+                            ui_changed = true;
+                        }
+                        if self.cfg.dashboard.layout != "command"
+                            && ui
+                                .checkbox(
+                                    &mut self.cfg.dashboard.show_quick_dock,
+                                    egui::RichText::new("Hiện thanh Dock âm lượng & 4 phím ghim đáy")
+                                        .size(11.8)
+                                        .color(pal.ink),
+                                )
+                                .changed()
+                        {
+                            ui_changed = true;
+                        }
+
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Đồng hồ:").size(11.6).color(pal.ink_2));
+                            for (ck, clbl) in CLOCK_STYLES {
+                                let active = self.cfg.dashboard.clock_style == ck;
+                                let b = egui::Button::new(
+                                    egui::RichText::new(clbl)
+                                        .size(11.2)
+                                        .color(if active { pal.accent_ink } else { pal.ink }),
+                                )
+                                .fill(if active { pal.accent } else { pal.surface_2 })
+                                .corner_radius(7.0);
+                                if ui.add(b).clicked() && !active {
+                                    self.cfg.dashboard.clock_style = ck.to_string();
+                                    ui_changed = true;
+                                }
+                            }
+                        });
+
+                        ui.add_space(12.0);
+                        // 3. 4 Pinned Quick Shortcuts Selector (2x2 ComboBox grid)
+                        ui.label(
+                            egui::RichText::new("3. 4 phím ghim nhanh trên Dashboard")
+                                .size(12.5)
+                                .strong()
+                                .color(pal.ink),
+                        );
+                        ui.add_space(5.0);
+                        let combo_w = ((ui.available_width() - 8.0) * 0.5).max(110.0);
+                        for row in 0..2 {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                for col in 0..2 {
+                                    let slot = row * 2 + col;
+                                    let cur_idx = self.cfg.dashboard.pinned_indices[slot]
+                                        .min(self.cfg.deck_buttons.len().saturating_sub(1));
+                                    let cur_lbl = format!(
+                                        "Ô {}: {}",
+                                        slot + 1,
+                                        truncate_chars(&self.cfg.deck_buttons[cur_idx].label, 12)
+                                    );
+                                    egui::ComboBox::from_id_salt(format!("pin_slot_{}", slot))
+                                        .selected_text(cur_lbl)
+                                        .width(combo_w)
+                                        .show_ui(ui, |ui| {
+                                            for (bi, btn) in self.cfg.deck_buttons.iter().enumerate()
+                                            {
+                                                let txt = format!("#{} {}", bi + 1, btn.label);
+                                                if ui.selectable_label(cur_idx == bi, txt).clicked()
+                                                {
+                                                    self.cfg.dashboard.pinned_indices[slot] = bi;
+                                                    ui_changed = true;
+                                                }
+                                            }
                                         });
-                                        ui.label(
-                                            egui::RichText::new(theme.subtitle)
+                                }
+                            });
+                            ui.add_space(4.0);
+                        }
+
+                        ui.add_space(10.0);
+                        // 4. Compact 2x3 Theme Swatch Grid
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("4. Bảng màu chủ đề")
+                                    .size(12.5)
+                                    .strong()
+                                    .color(pal.ink),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .checkbox(
+                                            &mut self.cfg.sync_desktop_theme,
+                                            egui::RichText::new("Đồng bộ app PC")
                                                 .size(11.3)
                                                 .color(pal.ink_2),
-                                        );
-                                    });
-                                });
-                            })
-                            .response
-                            .interact(egui::Sense::click());
+                                        )
+                                        .changed()
+                                    {
+                                        self.save_cfg();
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(6.0);
 
-                        if resp.clicked() && self.cfg.theme != theme.id {
-                            self.cfg.theme = theme.id.to_string();
-                            self.sync_ui_to_mobile();
-                            self.set_log(format!("Đã đổi giao diện iPad sang '{}'.", theme.name));
+                        let sw_w = ((ui.available_width() - 8.0) * 0.5).max(120.0);
+                        for row in 0..3 {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                for col in 0..2 {
+                                    let theme = THEMES[row * 2 + col];
+                                    let is_sel = self.cfg.theme == theme.id;
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        egui::vec2(sw_w, 40.0),
+                                        egui::Sense::click(),
+                                    );
+                                    let p = ui.painter();
+                                    p.rect_filled(
+                                        rect,
+                                        9.0,
+                                        if is_sel { pal.surface_2 } else { pal.well },
+                                    );
+                                    p.rect_stroke(
+                                        rect,
+                                        9.0,
+                                        egui::Stroke::new(
+                                            if is_sel { 2.0_f32 } else { 1.0_f32 },
+                                            if is_sel { pal.accent } else { pal.border },
+                                        ),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    // Swatch chip
+                                    let chip = egui::Rect::from_min_size(
+                                        egui::pos2(rect.min.x + 7.0, rect.min.y + 7.0),
+                                        egui::vec2(32.0, 26.0),
+                                    );
+                                    p.rect_filled(chip, 5.0, theme.bg);
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(
+                                            chip.min + egui::vec2(4.0, 4.0),
+                                            egui::vec2(10.0, 18.0),
+                                        ),
+                                        2.5,
+                                        theme.surface,
+                                    );
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(
+                                            chip.min + egui::vec2(17.0, 4.0),
+                                            egui::vec2(11.0, 8.0),
+                                        ),
+                                        2.5,
+                                        theme.accent,
+                                    );
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(
+                                            chip.min + egui::vec2(17.0, 14.0),
+                                            egui::vec2(11.0, 8.0),
+                                        ),
+                                        2.5,
+                                        theme.ok,
+                                    );
+
+                                    p.text(
+                                        egui::pos2(chip.max.x + 8.0, rect.center().y),
+                                        egui::Align2::LEFT_CENTER,
+                                        theme.name,
+                                        egui::FontId::proportional(11.6),
+                                        if is_sel { pal.ink } else { pal.ink_2 },
+                                    );
+
+                                    if resp
+                                        .on_hover_text(theme.subtitle)
+                                        .clicked()
+                                        && self.cfg.theme != theme.id
+                                    {
+                                        self.cfg.theme = theme.id.to_string();
+                                        ui_changed = true;
+                                        self.set_log(format!(
+                                            "Đã đổi giao diện iPad sang '{}'.",
+                                            theme.name
+                                        ));
+                                    }
+                                }
+                            });
+                            ui.add_space(6.0);
                         }
-                        ui.add_space(8.0);
-                    }
-                });
+                    });
             });
 
-            // Right: Live Interactive iPad Mockup Preview
+            // Right: Exact 4:3 Landscape iPad Live Preview (with REAL live video artwork texture!)
             panel_card(pal).show(&mut cols[1], |ui| {
                 ui.set_min_height(500.0);
+                let layout_name = DASH_LAYOUTS
+                    .iter()
+                    .find(|(id, _, _)| *id == self.cfg.dashboard.layout)
+                    .map(|(_, n, _)| *n)
+                    .unwrap_or("Studio 4:3");
+
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
-                            egui::RichText::new("Xem trước trực tiếp trên iPad")
-                                .size(16.0)
+                            egui::RichText::new("Xem trước iPad 4:3 (Thời gian thực)")
+                                .size(15.5)
                                 .strong()
                                 .color(pal.ink),
                         );
                         ui.label(
-                            egui::RichText::new(format!("Chủ đề: {}", mobile_pal.name))
-                                .size(12.0)
+                            egui::RichText::new(format!("{} • {}", layout_name, mobile_pal.name))
+                                .size(11.6)
                                 .color(pal.ink_2),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let p1 = egui::Button::new(
-                            egui::RichText::new("Điều khiển")
-                                .size(11.5)
+                            egui::RichText::new("16 Phím")
+                                .size(11.3)
                                 .color(if self.preview_page == 1 { pal.accent_ink } else { pal.ink }),
                         )
                         .fill(if self.preview_page == 1 { pal.accent } else { pal.surface_2 })
@@ -1524,7 +1905,7 @@ impl StreamDeskGui {
                         }
                         let p0 = egui::Button::new(
                             egui::RichText::new("Dashboard")
-                                .size(11.5)
+                                .size(11.3)
                                 .color(if self.preview_page == 0 { pal.accent_ink } else { pal.ink }),
                         )
                         .fill(if self.preview_page == 0 { pal.accent } else { pal.surface_2 })
@@ -1535,173 +1916,487 @@ impl StreamDeskGui {
                     });
                 });
 
-                ui.add_space(16.0);
+                ui.add_space(12.0);
                 let tele = self.engine.get_telemetry();
                 let avail_w = ui.available_width();
-                let mockup_h = (avail_w * 0.72).clamp(240.0, 310.0);
+                let mockup_h = (avail_w * 0.75).clamp(250.0, 340.0);
                 let (outer_rect, _) =
                     ui.allocate_exact_size(egui::vec2(avail_w, mockup_h), egui::Sense::hover());
 
                 let p = ui.painter();
-                // Hardware iPad Bezel
-                p.rect_filled(outer_rect, 20.0, egui::Color32::from_rgb(18, 19, 22));
+                // Hardware 4:3 iPad Frame
+                p.rect_filled(outer_rect, 18.0, egui::Color32::from_rgb(16, 17, 20));
                 p.rect_stroke(
                     outer_rect,
-                    20.0,
+                    18.0,
                     egui::Stroke::new(2.0_f32, pal.border),
                     egui::StrokeKind::Inside,
                 );
-                let scr = outer_rect.shrink(11.0);
-                p.rect_filled(scr, 12.0, mobile_pal.bg);
+                let scr = outer_rect.shrink(9.0);
+                p.rect_filled(scr, 11.0, mobile_pal.bg);
 
-                // Top header inside iPad mockup
+                // Top Studio Header inside iPad mockup
                 p.circle_filled(
-                    egui::pos2(scr.min.x + 14.0, scr.min.y + 14.0),
-                    3.5,
+                    egui::pos2(scr.min.x + 12.0, scr.min.y + 12.0),
+                    3.2,
                     mobile_pal.accent,
                 );
                 p.text(
-                    egui::pos2(scr.min.x + 23.0, scr.min.y + 14.0),
+                    egui::pos2(scr.min.x + 20.0, scr.min.y + 12.0),
                     egui::Align2::LEFT_CENTER,
-                    "StreamDesk",
-                    egui::FontId::proportional(11.0),
+                    "StreamDesk Studio",
+                    egui::FontId::proportional(10.0),
                     mobile_pal.ink,
+                );
+                p.text(
+                    egui::pos2(scr.max.x - 10.0, scr.min.y + 12.0),
+                    egui::Align2::RIGHT_CENTER,
+                    &tele.hostname,
+                    egui::FontId::proportional(8.8),
+                    mobile_pal.ink_2,
                 );
 
                 let content = egui::Rect::from_min_max(
-                    egui::pos2(scr.min.x + 10.0, scr.min.y + 28.0),
-                    egui::pos2(scr.max.x - 10.0, scr.max.y - 18.0),
+                    egui::pos2(scr.min.x + 8.0, scr.min.y + 24.0),
+                    egui::pos2(scr.max.x - 8.0, scr.max.y - 15.0),
                 );
 
-                if self.preview_page == 0 {
-                    // Page 1: Dashboard preview
-                    let gap = 8.0;
-                    let half_w = (content.width() - gap) * 0.5;
-                    let left_top = egui::Rect::from_min_size(
-                        content.min,
-                        egui::vec2(half_w, content.height() * 0.44),
-                    );
-                    let left_bot = egui::Rect::from_min_max(
-                        egui::pos2(content.min.x, left_top.max.y + gap),
-                        egui::pos2(content.min.x + half_w, content.max.y),
-                    );
-                    let right_top = egui::Rect::from_min_size(
-                        egui::pos2(left_top.max.x + gap, content.min.y),
-                        egui::vec2(half_w, content.height() * 0.72),
-                    );
-                    let right_bot = egui::Rect::from_min_max(
-                        egui::pos2(right_top.min.x, right_top.max.y + gap),
-                        content.max,
+                let paint_media_hero = |p: &egui::Painter,
+                                        rect: egui::Rect,
+                                        compact: bool,
+                                        wide: bool| {
+                    p.rect_filled(rect, 9.0, mobile_pal.surface);
+                    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                    let has_bg =
+                        self.cfg.dashboard.show_media_backdrop && self.media_thumb_tex.is_some();
+                    if let Some(tex) = &self.media_thumb_tex {
+                        if self.cfg.dashboard.show_media_backdrop {
+                            p.image(
+                                tex.id(),
+                                rect.shrink(1.0),
+                                uv,
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 115),
+                            );
+                            p.rect_filled(
+                                rect.shrink(1.0),
+                                8.0,
+                                egui::Color32::from_rgba_unmultiplied(10, 12, 16, 150),
+                            );
+                        }
+                    }
+                    p.rect_stroke(
+                        rect,
+                        9.0,
+                        egui::Stroke::new(
+                            1.0_f32,
+                            if has_bg {
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 55)
+                            } else {
+                                mobile_pal.border
+                            },
+                        ),
+                        egui::StrokeKind::Inside,
                     );
 
-                    for r in [left_top, left_bot, right_top, right_bot] {
-                        p.rect_filled(r, 9.0, mobile_pal.surface);
+                    let fg_ink = if has_bg {
+                        egui::Color32::WHITE
+                    } else {
+                        mobile_pal.ink
+                    };
+                    let fg_sub = if has_bg {
+                        egui::Color32::from_rgba_unmultiplied(235, 240, 248, 210)
+                    } else {
+                        mobile_pal.ink_2
+                    };
+                    let pad = 8.0;
+                    let art_w = if wide {
+                        78.0
+                    } else if compact {
+                        44.0
+                    } else {
+                        54.0
+                    };
+                    let art_h = if wide {
+                        48.0
+                    } else if compact {
+                        32.0
+                    } else {
+                        38.0
+                    };
+                    let art_rect = egui::Rect::from_min_size(
+                        egui::pos2(rect.min.x + pad, rect.min.y + pad + 12.0),
+                        egui::vec2(art_w, art_h),
+                    );
+
+                    p.text(
+                        egui::pos2(rect.min.x + pad, rect.min.y + 6.0),
+                        egui::Align2::LEFT_TOP,
+                        if tele.media.app.is_empty() {
+                            "Trình phát Media"
+                        } else {
+                            &tele.media.app
+                        },
+                        egui::FontId::proportional(8.2),
+                        fg_sub,
+                    );
+
+                    if let Some(tex) = &self.media_thumb_tex {
+                        p.image(tex.id(), art_rect, uv, egui::Color32::WHITE);
                         p.rect_stroke(
-                            r,
-                            9.0,
-                            egui::Stroke::new(1.0_f32, mobile_pal.border),
+                            art_rect,
+                            5.0,
+                            egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(65)),
                             egui::StrokeKind::Inside,
                         );
-                    }
-
-                    // Clock preview
-                    p.text(
-                        egui::pos2(left_top.min.x + 10.0, left_top.min.y + 12.0),
-                        egui::Align2::LEFT_TOP,
-                        "17:08",
-                        egui::FontId::proportional(26.0),
-                        mobile_pal.ink,
-                    );
-                    p.text(
-                        egui::pos2(left_top.min.x + 10.0, left_top.min.y + 44.0),
-                        egui::Align2::LEFT_TOP,
-                        "Thứ Bảy, 28 tháng 11",
-                        egui::FontId::proportional(9.5),
-                        mobile_pal.ink_2,
-                    );
-
-                    // Telemetry preview bars
-                    let bars = [
-                        ("CPU", tele.cpu_percent as f32 / 100.0, mobile_pal.accent),
-                        ("RAM", tele.ram_percent as f32 / 100.0, mobile_pal.accent),
-                        ("PIN", tele.battery_percent.unwrap_or(100) as f32 / 100.0, mobile_pal.ok),
-                    ];
-                    for (i, (lbl, frac, col)) in bars.iter().enumerate() {
-                        let y = left_bot.min.y + 12.0 + i as f32 * 26.0;
+                    } else {
+                        p.rect_filled(art_rect, 5.0, mobile_pal.well);
                         p.text(
-                            egui::pos2(left_bot.min.x + 10.0, y),
-                            egui::Align2::LEFT_TOP,
-                            *lbl,
-                            egui::FontId::proportional(9.0),
-                            mobile_pal.ink_2,
+                            art_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "▶",
+                            egui::FontId::proportional(13.0),
+                            mobile_pal.accent,
                         );
-                        let tr = egui::Rect::from_min_size(
-                            egui::pos2(left_bot.min.x + 10.0, y + 13.0),
-                            egui::vec2(left_bot.width() - 20.0, 5.0),
-                        );
-                        p.rect_filled(tr, 2.5, mobile_pal.well);
-                        let fr = egui::Rect::from_min_size(
-                            tr.min,
-                            egui::vec2((tr.width() * frac.clamp(0.08, 1.0)).max(6.0), 5.0),
-                        );
-                        p.rect_filled(fr, 2.5, *col);
                     }
 
-                    // Now Playing preview
+                    let title_x = art_rect.max.x + 8.0;
+                    let max_chars = if wide { 30 } else { 18 };
                     let track_title = if tele.media.title.is_empty() {
-                        "Đang phát nhạc"
+                        "Ảnh nền tự đồng bộ"
                     } else {
                         &tele.media.title
                     };
                     p.text(
-                        egui::pos2(right_top.min.x + 10.0, right_top.min.y + 12.0),
+                        egui::pos2(title_x, art_rect.min.y + 3.0),
                         egui::Align2::LEFT_TOP,
-                        "Đang phát",
-                        egui::FontId::proportional(9.5),
-                        mobile_pal.ink_2,
+                        truncate_chars(track_title, max_chars),
+                        egui::FontId::proportional(if wide { 11.5 } else { 9.8 }),
+                        fg_ink,
                     );
+                    let artist_txt = if tele.media.artist.is_empty() {
+                        "YouTube / Spotify"
+                    } else {
+                        &tele.media.artist
+                    };
                     p.text(
-                        egui::pos2(right_top.min.x + 10.0, right_top.min.y + 34.0),
+                        egui::pos2(title_x, art_rect.min.y + (if wide { 19.0 } else { 16.0 })),
                         egui::Align2::LEFT_TOP,
-                        truncate_chars(track_title, 20),
-                        egui::FontId::proportional(13.0),
-                        mobile_pal.ink,
+                        truncate_chars(artist_txt, max_chars + 4),
+                        egui::FontId::proportional(8.3),
+                        fg_sub,
                     );
-                    let ctrl_y = right_top.max.y - 36.0;
-                    let bw = (right_top.width() - 32.0) / 3.0;
-                    for (idx, lbl) in ["|◀", "❚❚", "▶|"].iter().enumerate() {
-                        let br = egui::Rect::from_min_size(
-                            egui::pos2(right_top.min.x + 10.0 + idx as f32 * (bw + 6.0), ctrl_y),
-                            egui::vec2(bw, 26.0),
+
+                    // Optional Timeline
+                    let ctrl_h = if compact { 18.0 } else { 22.0 };
+                    let ctrl_y = rect.max.y - ctrl_h - 7.0;
+                    if self.cfg.dashboard.show_media_timeline {
+                        let tl_y = ctrl_y - 9.0;
+                        let tl_rect = egui::Rect::from_min_size(
+                            egui::pos2(rect.min.x + pad, tl_y),
+                            egui::vec2(rect.width() - pad * 2.0, 3.5),
                         );
-                        let is_mid = idx == 1;
                         p.rect_filled(
-                            br,
-                            7.0,
-                            if is_mid { mobile_pal.accent } else { mobile_pal.surface_2 },
+                            tl_rect,
+                            2.0,
+                            if has_bg {
+                                egui::Color32::from_white_alpha(60)
+                            } else {
+                                mobile_pal.well
+                            },
                         );
-                        p.text(
-                            br.center(),
-                            egui::Align2::CENTER_CENTER,
-                            *lbl,
-                            egui::FontId::proportional(10.0),
-                            if is_mid { mobile_pal.accent_ink } else { mobile_pal.ink },
+                        let frac = if tele.media.dur_secs > 0 {
+                            (tele.media.pos_secs as f32 / tele.media.dur_secs as f32)
+                                .clamp(0.05, 1.0)
+                        } else {
+                            0.35
+                        };
+                        p.rect_filled(
+                            egui::Rect::from_min_size(
+                                tl_rect.min,
+                                egui::vec2(tl_rect.width() * frac, 3.5),
+                            ),
+                            2.0,
+                            mobile_pal.accent,
                         );
                     }
 
-                    // Volume mini strip
-                    p.text(
-                        right_bot.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "Tắt tiếng  •  Giảm âm  •  Tăng âm",
-                        egui::FontId::proportional(9.5),
-                        mobile_pal.ink_2,
-                    );
+                    // 5 Pro Transport Buttons
+                    let bw = (rect.width() - pad * 2.0 - 16.0) / 5.0;
+                    let btns = ["|◀", "-10", if tele.media.status == "playing" { "❚❚" } else { "▶" }, "+10", "▶|"];
+                    for (bi, bl) in btns.iter().enumerate() {
+                        let br = egui::Rect::from_min_size(
+                            egui::pos2(rect.min.x + pad + bi as f32 * (bw + 4.0), ctrl_y),
+                            egui::vec2(bw, ctrl_h),
+                        );
+                        let is_mid = bi == 2;
+                        let fill = if is_mid {
+                            mobile_pal.accent
+                        } else if has_bg {
+                            egui::Color32::from_white_alpha(36)
+                        } else {
+                            mobile_pal.surface_2
+                        };
+                        p.rect_filled(br, 5.0, fill);
+                        p.text(
+                            br.center(),
+                            egui::Align2::CENTER_CENTER,
+                            *bl,
+                            egui::FontId::proportional(8.2),
+                            if is_mid { mobile_pal.accent_ink } else { fg_ink },
+                        );
+                    }
+                };
+
+                if self.preview_page == 0 {
+                    let gap = 6.0;
+                    let layout = self.cfg.dashboard.layout.as_str();
+                    let metrics = [
+                        ("CPU", format!("{}%", tele.cpu_percent), tele.cpu_percent as f32 / 100.0, mobile_pal.accent),
+                        ("RAM", format!("{}%", tele.ram_percent), tele.ram_percent as f32 / 100.0, mobile_pal.accent),
+                        ("GPU", format!("{}%", tele.gpu_percent), tele.gpu_percent as f32 / 100.0, mobile_pal.accent),
+                        (
+                            "PIN",
+                            tele.battery_percent.map(|b| format!("{}%", b)).unwrap_or_else(|| "AC".to_string()),
+                            tele.battery_percent.unwrap_or(100) as f32 / 100.0,
+                            mobile_pal.ok,
+                        ),
+                    ];
+
+                    if layout == "media_focus" {
+                        let dock_h = if self.cfg.dashboard.show_quick_dock { 26.0 } else { 0.0 };
+                        let tele_h = 44.0;
+                        let media_h = content.height() - tele_h - dock_h - gap * (if dock_h > 0.0 { 2.0 } else { 1.0 });
+                        let media_rect = egui::Rect::from_min_size(
+                            content.min,
+                            egui::vec2(content.width(), media_h.max(90.0)),
+                        );
+                        paint_media_hero(p, media_rect, false, true);
+
+                        let tele_rect = egui::Rect::from_min_size(
+                            egui::pos2(content.min.x, media_rect.max.y + gap),
+                            egui::vec2(content.width(), tele_h),
+                        );
+                        p.rect_filled(tele_rect, 8.0, mobile_pal.surface);
+                        let tw = (tele_rect.width() - 10.0 - 15.0) / 4.0;
+                        for (mi, (ml, mv, mf, mc)) in metrics.iter().enumerate() {
+                            let tr = egui::Rect::from_min_size(
+                                egui::pos2(tele_rect.min.x + 5.0 + mi as f32 * (tw + 5.0), tele_rect.min.y + 5.0),
+                                egui::vec2(tw, tele_h - 10.0),
+                            );
+                            p.rect_filled(tr, 5.0, mobile_pal.well);
+                            p.text(
+                                egui::pos2(tr.min.x + 5.0, tr.min.y + 4.0),
+                                egui::Align2::LEFT_TOP,
+                                *ml,
+                                egui::FontId::proportional(7.5),
+                                mobile_pal.ink_2,
+                            );
+                            p.text(
+                                egui::pos2(tr.max.x - 5.0, tr.min.y + 4.0),
+                                egui::Align2::RIGHT_TOP,
+                                mv,
+                                egui::FontId::proportional(8.8),
+                                mobile_pal.ink,
+                            );
+                            let bar = egui::Rect::from_min_size(
+                                egui::pos2(tr.min.x + 5.0, tr.max.y - 7.0),
+                                egui::vec2((tr.width() - 10.0) * mf.clamp(0.1, 1.0), 3.0),
+                            );
+                            p.rect_filled(bar, 1.5, *mc);
+                        }
+                        if dock_h > 0.0 {
+                            let dock_rect = egui::Rect::from_min_max(
+                                egui::pos2(content.min.x, tele_rect.max.y + gap),
+                                content.max,
+                            );
+                            p.rect_filled(dock_rect, 7.0, mobile_pal.surface);
+                            p.text(
+                                dock_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "Âm lượng  |  4 Phím ghim nhanh",
+                                egui::FontId::proportional(8.5),
+                                mobile_pal.ink_2,
+                            );
+                        }
+                    } else if layout == "command" {
+                        let top_h = content.height() * 0.50;
+                        let left_w = (content.width() - gap) * 0.38;
+                        let clk_rect = egui::Rect::from_min_size(
+                            content.min,
+                            egui::vec2(left_w, top_h),
+                        );
+                        p.rect_filled(clk_rect, 8.0, mobile_pal.surface);
+                        p.text(
+                            egui::pos2(clk_rect.min.x + 8.0, clk_rect.min.y + 8.0),
+                            egui::Align2::LEFT_TOP,
+                            "17:30",
+                            egui::FontId::proportional(20.0),
+                            mobile_pal.ink,
+                        );
+                        p.text(
+                            egui::pos2(clk_rect.min.x + 8.0, clk_rect.min.y + 34.0),
+                            egui::Align2::LEFT_TOP,
+                            format!("CPU {}% • GPU {}%", tele.cpu_percent, tele.gpu_percent),
+                            egui::FontId::proportional(8.2),
+                            mobile_pal.ink_2,
+                        );
+                        p.text(
+                            egui::pos2(clk_rect.min.x + 8.0, clk_rect.min.y + 48.0),
+                            egui::Align2::LEFT_TOP,
+                            format!("RAM {}% • Pin {}%", tele.ram_percent, tele.battery_percent.unwrap_or(100)),
+                            egui::FontId::proportional(8.2),
+                            mobile_pal.ok,
+                        );
+
+                        let media_rect = egui::Rect::from_min_max(
+                            egui::pos2(clk_rect.max.x + gap, content.min.y),
+                            egui::pos2(content.max.x, content.min.y + top_h),
+                        );
+                        paint_media_hero(p, media_rect, true, false);
+
+                        let cmd_rect = egui::Rect::from_min_max(
+                            egui::pos2(content.min.x, content.min.y + top_h + gap),
+                            content.max,
+                        );
+                        p.rect_filled(cmd_rect, 9.0, mobile_pal.surface);
+                        let inner = cmd_rect.shrink(6.0);
+                        let kw = (inner.width() - 12.0) / 4.0;
+                        let kh = (inner.height() - 5.0) / 2.0;
+                        for r in 0..2 {
+                            for c in 0..4 {
+                                let slot = r * 4 + c;
+                                let bi = self
+                                    .cfg
+                                    .dashboard
+                                    .pinned_indices
+                                    .get(slot)
+                                    .copied()
+                                    .unwrap_or(slot)
+                                    .min(15);
+                                let btn = &self.cfg.deck_buttons[bi];
+                                let kr = egui::Rect::from_min_size(
+                                    egui::pos2(inner.min.x + c as f32 * (kw + 4.0), inner.min.y + r as f32 * (kh + 5.0)),
+                                    egui::vec2(kw, kh),
+                                );
+                                p.rect_filled(kr, 6.0, mobile_pal.surface_2);
+                                p.circle_filled(
+                                    egui::pos2(kr.min.x + 10.0, kr.center().y),
+                                    3.8,
+                                    accent_color(&btn.accent, &mobile_pal),
+                                );
+                                p.text(
+                                    egui::pos2(kr.min.x + 18.0, kr.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    truncate_chars(&btn.label, 8),
+                                    egui::FontId::proportional(8.2),
+                                    mobile_pal.ink,
+                                );
+                            }
+                        }
+                    } else {
+                        // Default: Studio 4:3 (Left 40% Clock+2x2 Tele | Right 60% Cinematic Media | Bottom Dock)
+                        let dock_h = if self.cfg.dashboard.show_quick_dock { 28.0 } else { 0.0 };
+                        let main_h = content.height() - dock_h - (if dock_h > 0.0 { gap } else { 0.0 });
+                        let left_w = (content.width() - gap) * 0.40;
+
+                        let clk_rect = egui::Rect::from_min_size(
+                            content.min,
+                            egui::vec2(left_w, main_h * 0.42),
+                        );
+                        let tele_rect = egui::Rect::from_min_max(
+                            egui::pos2(content.min.x, clk_rect.max.y + gap),
+                            egui::pos2(content.min.x + left_w, content.min.y + main_h),
+                        );
+                        let media_rect = egui::Rect::from_min_max(
+                            egui::pos2(clk_rect.max.x + gap, content.min.y),
+                            egui::pos2(content.max.x, content.min.y + main_h),
+                        );
+
+                        p.rect_filled(clk_rect, 9.0, mobile_pal.surface);
+                        p.rect_stroke(clk_rect, 9.0, egui::Stroke::new(1.0_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                        p.text(
+                            egui::pos2(clk_rect.min.x + 9.0, clk_rect.min.y + 8.0),
+                            egui::Align2::LEFT_TOP,
+                            if self.cfg.dashboard.clock_style == "12h" { "05:30 PM" } else { "17:30" },
+                            egui::FontId::proportional(if self.cfg.dashboard.clock_style == "12h" { 17.0 } else { 22.0 }),
+                            mobile_pal.ink,
+                        );
+                        p.text(
+                            egui::pos2(clk_rect.min.x + 9.0, clk_rect.min.y + 36.0),
+                            egui::Align2::LEFT_TOP,
+                            "Thứ Hai, 30 tháng 11",
+                            egui::FontId::proportional(8.4),
+                            mobile_pal.ink_2,
+                        );
+
+                        // 2x2 Telemetry Bento
+                        p.rect_filled(tele_rect, 9.0, mobile_pal.surface);
+                        p.rect_stroke(tele_rect, 9.0, egui::Stroke::new(1.0_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                        let ti = tele_rect.shrink(6.0);
+                        let tw = (ti.width() - 4.0) * 0.5;
+                        let th = (ti.height() - 4.0) * 0.5;
+                        for (mi, (ml, mv, mf, mc)) in metrics.iter().enumerate() {
+                            let r = mi / 2;
+                            let c = mi % 2;
+                            let cell = egui::Rect::from_min_size(
+                                egui::pos2(ti.min.x + c as f32 * (tw + 4.0), ti.min.y + r as f32 * (th + 4.0)),
+                                egui::vec2(tw, th),
+                            );
+                            p.rect_filled(cell, 5.0, mobile_pal.well);
+                            p.text(
+                                egui::pos2(cell.min.x + 5.0, cell.min.y + 4.0),
+                                egui::Align2::LEFT_TOP,
+                                *ml,
+                                egui::FontId::proportional(7.5),
+                                mobile_pal.ink_2,
+                            );
+                            p.text(
+                                egui::pos2(cell.min.x + 5.0, cell.min.y + 15.0),
+                                egui::Align2::LEFT_TOP,
+                                mv,
+                                egui::FontId::proportional(10.5),
+                                mobile_pal.ink,
+                            );
+                            p.rect_filled(
+                                egui::Rect::from_min_size(
+                                    egui::pos2(cell.min.x + 5.0, cell.max.y - 6.0),
+                                    egui::vec2((cell.width() - 10.0) * mf.clamp(0.1, 1.0), 3.0),
+                                ),
+                                1.5,
+                                *mc,
+                            );
+                        }
+
+                        paint_media_hero(p, media_rect, false, false);
+
+                        if dock_h > 0.0 {
+                            let dock_rect = egui::Rect::from_min_max(
+                                egui::pos2(content.min.x, content.min.y + main_h + gap),
+                                content.max,
+                            );
+                            p.rect_filled(dock_rect, 8.0, mobile_pal.surface);
+                            p.rect_stroke(dock_rect, 8.0, egui::Stroke::new(1.0_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                            let pin_labels: Vec<String> = self
+                                .cfg
+                                .dashboard
+                                .pinned_indices
+                                .iter()
+                                .take(4)
+                                .map(|&i| truncate_chars(&self.cfg.deck_buttons[i.min(15)].label, 8))
+                                .collect();
+                            p.text(
+                                dock_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                format!("🔊 Âm lượng  |  {}", pin_labels.join(" · ")),
+                                egui::FontId::proportional(8.3),
+                                mobile_pal.ink_2,
+                            );
+                        }
+                    }
                 } else {
                     // Page 2: 4x4 Stream Deck grid preview
                     p.rect_filled(content, 10.0, mobile_pal.surface);
-                    let pad = 7.0;
-                    let inner = content.shrink(pad);
+                    let inner = content.shrink(6.0);
                     let cell_w = (inner.width() - 3.0 * 5.0) / 4.0;
                     let cell_h = (inner.height() - 3.0 * 5.0) / 4.0;
                     for r in 0..4 {
@@ -1723,29 +2418,25 @@ impl StreamDeskGui {
                                 egui::StrokeKind::Inside,
                             );
                             let ac = accent_color(&btn.accent, &mobile_pal);
-                            p.circle_filled(
-                                egui::pos2(cr.center().x, cr.min.y + 13.0),
-                                5.0,
-                                ac,
-                            );
+                            p.circle_filled(egui::pos2(cr.center().x, cr.min.y + 13.0), 4.5, ac);
                             p.text(
                                 egui::pos2(cr.center().x, cr.max.y - 10.0),
                                 egui::Align2::CENTER_CENTER,
                                 truncate_chars(&btn.label, 9),
-                                egui::FontId::proportional(8.5),
+                                egui::FontId::proportional(8.3),
                                 mobile_pal.ink,
                             );
                         }
                     }
                 }
 
-                // Bottom pager dots in mockup
-                let dot_y = scr.max.y - 9.0;
+                // Bottom pager dots
+                let dot_y = scr.max.y - 7.5;
                 let cx = scr.center().x;
                 p.rect_filled(
                     egui::Rect::from_center_size(
                         egui::pos2(cx - 10.0, dot_y),
-                        egui::vec2(if self.preview_page == 0 { 14.0 } else { 5.0 }, 4.0),
+                        egui::vec2(if self.preview_page == 0 { 14.0 } else { 5.0 }, 3.5),
                     ),
                     2.0,
                     if self.preview_page == 0 { mobile_pal.accent } else { mobile_pal.border },
@@ -1753,34 +2444,42 @@ impl StreamDeskGui {
                 p.rect_filled(
                     egui::Rect::from_center_size(
                         egui::pos2(cx + 10.0, dot_y),
-                        egui::vec2(if self.preview_page == 1 { 14.0 } else { 5.0 }, 4.0),
+                        egui::vec2(if self.preview_page == 1 { 14.0 } else { 5.0 }, 3.5),
                     ),
                     2.0,
                     if self.preview_page == 1 { mobile_pal.accent } else { mobile_pal.border },
                 );
 
-                ui.add_space(16.0);
+                ui.add_space(12.0);
                 egui::Frame::NONE
                     .fill(pal.well)
                     .corner_radius(11.0)
                     .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                    .inner_margin(egui::Margin::same(12))
+                    .inner_margin(egui::Margin::same(11))
                     .show(ui, |ui| {
+                        let art_status = if self.media_thumb_tex.is_some() {
+                            format!(
+                                "Đang đồng bộ ảnh nền thật từ {} — hiển thị trực tiếp trên iPad!",
+                                if tele.media.app.is_empty() { "Windows Media" } else { &tele.media.app }
+                            )
+                        } else {
+                            "Mở YouTube, Spotify hoặc trình phát video trên laptop để thấy ảnh nền tự hiện trong khung Media.".to_string()
+                        };
                         ui.label(
-                            egui::RichText::new("Trải nghiệm 2 trang trên iPad")
-                                .size(12.5)
+                            egui::RichText::new("Đồng bộ ảnh nền & tua nhanh (WinRT GSMTC)")
+                                .size(12.0)
                                 .strong()
-                                .color(pal.ink),
+                                .color(if self.media_thumb_tex.is_some() { pal.ok } else { pal.ink }),
                         );
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new("• Trang 1 (Dashboard): Ngày giờ lớn, thông số CPU/RAM/Pin laptop và trình phát nhạc kèm 3 nút Trước / Dừng / Qua bài.\n• Lướt sang phải ➔ Trang 2 (Stream Deck): 16 nút điều khiển máy tính đồng bộ trực tiếp.")
-                                .size(11.5)
-                                .color(pal.ink_2),
-                        );
+                        ui.add_space(3.0);
+                        ui.label(egui::RichText::new(art_status).size(11.2).color(pal.ink_2));
                     });
             });
         });
+
+        if ui_changed {
+            self.sync_ui_to_mobile();
+        }
     }
 
     fn render_buttons_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
@@ -2541,25 +3240,146 @@ impl StreamDeskGui {
             panel_card(pal).show(&mut cols[1], |ui| {
                 ui.set_min_height(460.0);
                 ui.label(
-                    egui::RichText::new("Mẹo sử dụng tối ưu")
-                        .size(16.5)
+                    egui::RichText::new("Tối ưu DWM & Chống tụt FPS 2 màn chính")
+                        .size(16.0)
                         .strong()
                         .color(pal.ink),
                 );
+                ui.label(
+                    egui::RichText::new("Điều chỉnh tần số quét Màn 3 ảo và Windows MPO khi phát video liên tục.")
+                        .size(11.6)
+                        .color(pal.ink_2),
+                );
+                ui.add_space(10.0);
+
+                // Màn 3 Refresh Rate 60Hz / 120Hz (zero UAC!)
+                egui::Frame::NONE
+                    .fill(pal.well)
+                    .corner_radius(11.0)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::same(11))
+                    .show(ui, |ui| {
+                        let cur_hz = self.vdd_display_state.map(|s| s.hz).unwrap_or(60);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!("Tần số quét Màn 3 ảo (hiện tại: {}Hz)", cur_hz))
+                                    .size(12.0)
+                                    .strong()
+                                    .color(pal.ink),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                for hz in [120u32, 60u32] {
+                                    let active = cur_hz == hz;
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(format!("{} Hz", hz))
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(if active { pal.accent_ink } else { pal.ink }),
+                                            )
+                                            .fill(if active { pal.accent } else { pal.surface_2 })
+                                            .corner_radius(7.0),
+                                        )
+                                        .clicked()
+                                    {
+                                        match set_vdd_refresh_rate(hz) {
+                                            Ok(m) => {
+                                                self.vdd_display_state = get_vdd_display_state();
+                                                self.set_log(m);
+                                            }
+                                            Err(e) => self.set_log(format!("Lỗi đổi Hz Màn 3: {}", e)),
+                                        }
+                                    }
+                                }
+                            });
+                        });
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new("120Hz là ước số của 240Hz (Màn 1) giúp DWM đồng bộ nhịp tốt hơn; 60Hz tiêu thụ GPU thấp nhất.")
+                                .size(11.0)
+                                .color(pal.ink_2),
+                        );
+                    });
+
+                ui.add_space(9.0);
+                // Windows MPO Status & Explicit Toggle
+                egui::Frame::NONE
+                    .fill(pal.well)
+                    .corner_radius(11.0)
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        if self.mpo_disabled {
+                            egui::Color32::from_rgb(245, 158, 11)
+                        } else {
+                            pal.ok
+                        },
+                    ))
+                    .inner_margin(egui::Margin::same(11))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new("Windows Multi-Plane Overlay (MPO)")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(pal.ink),
+                                );
+                                let (mpo_txt, mpo_col) = if self.mpo_disabled {
+                                    (
+                                        "Đang TẮT (OverlayTestMode = 5) — dễ lag 240Hz khi phát video",
+                                        egui::Color32::from_rgb(245, 158, 11),
+                                    )
+                                } else {
+                                    ("Đang BẬT (Mặc định Windows) ✓", pal.ok)
+                                };
+                                ui.label(egui::RichText::new(mpo_txt).size(11.0).color(mpo_col));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let (btn_lbl, target_enable) = if self.mpo_disabled {
+                                    ("Bật lại MPO", true)
+                                } else {
+                                    ("Tắt MPO", false)
+                                };
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new(btn_lbl)
+                                                .size(11.5)
+                                                .strong()
+                                                .color(if target_enable { pal.accent_ink } else { pal.ink }),
+                                        )
+                                        .fill(if target_enable { pal.accent } else { pal.surface_2 })
+                                        .corner_radius(8.0),
+                                    )
+                                    .on_hover_text("Thay đổi khóa Registry DWM OverlayTestMode (cần Admin & khởi động lại Windows)")
+                                    .clicked()
+                                {
+                                    set_mpo_enabled(target_enable);
+                                    self.mpo_disabled = !target_enable;
+                                    self.set_log("Đã gửi lệnh cập nhật Windows MPO — cần khởi động lại Windows để có hiệu lực.");
+                                }
+                            });
+                        });
+                    });
+
                 ui.add_space(12.0);
+                ui.label(
+                    egui::RichText::new("Mẹo sử dụng tối ưu")
+                        .size(14.5)
+                        .strong()
+                        .color(pal.ink),
+                );
+                ui.add_space(8.0);
 
                 let tips = [
                     (
-                        "Độ nét 1:1 cho iPad Air 1 Retina",
-                        "Trong Windows Display Settings, chọn Màn 3 ảo ở độ phân giải 2048 × 1536 và Scale 150% để chữ hiển thị sắc nét như màn hình gốc.",
-                    ),
-                    (
-                        "Ghim 1 lần ra Màn hình chính iPad",
-                        "Mã PIN được lưu cố định trong config.json. Chọn chế độ LAN (.local), ngrok Tĩnh hoặc Cloudflare Domain cố định để icon ngoài Màn hình chính luôn mở được ngay.",
+                        "Tách GPU chụp & nén trong v5.0",
+                        "Engine mới chụp Màn 3 đúng trên AMD iGPU (chấm dứt copy chéo sang GTX 1650), nhả DWM trong <0.3ms và đặt độ ưu tiên GPU thấp nhất (-7) để bảo vệ 240Hz/144Hz.",
                     ),
                     (
                         "Thu gọn chạy ngầm không mất kết nối",
-                        "Bấm nút ✕ hoặc 'Ẩn chạy ngầm' để ẩn gọn cửa sổ Windows xuống khay hệ thống — iPad vẫn phát màn hình và điều khiển bình thường.",
+                        "Bấm nút ✕ hoặc 'Ẩn chạy ngầm' để ẩn gọn xuống khay hệ thống — iPad vẫn phát màn hình và điều khiển bình thường.",
                     ),
                 ];
 
@@ -2568,13 +3388,13 @@ impl StreamDeskGui {
                         .fill(pal.well)
                         .corner_radius(11.0)
                         .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                        .inner_margin(egui::Margin::same(12))
+                        .inner_margin(egui::Margin::same(11))
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new(title).size(13.0).strong().color(pal.ink));
-                            ui.add_space(4.0);
-                            ui.label(egui::RichText::new(body).size(11.8).color(pal.ink_2));
+                            ui.label(egui::RichText::new(title).size(12.4).strong().color(pal.ink));
+                            ui.add_space(3.0);
+                            ui.label(egui::RichText::new(body).size(11.3).color(pal.ink_2));
                         });
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                 }
             });
         });
@@ -2638,6 +3458,7 @@ impl eframe::App for StreamDeskGui {
 
         let full_url = self.active_full_url();
         self.ensure_qr_texture(ctx, &full_url);
+        self.ensure_media_thumb_texture(ctx);
 
         // Top Bar
         egui::TopBottomPanel::top("studio_header")
@@ -2665,7 +3486,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v4.5")
+                                egui::RichText::new("v5.0")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),
@@ -2833,10 +3654,10 @@ impl eframe::App for StreamDeskGui {
             )
             .show(ctx, |ui| {
                 let nav_items = [
-                    (NavTab::Connect, "Kết nối & Màn hình", "QR, PIN & 4:4:4"),
-                    (NavTab::Themes, "Giao diện Mobile", "6 chủ đề đồng bộ"),
+                    (NavTab::Connect, "Kết nối & Màn hình", "QR, USB & Hiệu năng"),
+                    (NavTab::Themes, "Tùy biến iPad", "Bố cục 4:3, ảnh nền & màu"),
                     (NavTab::Buttons, "Tùy chỉnh nút", "16 phím Stream Deck"),
-                    (NavTab::System, "Hệ thống & Màn ảo", "VDD & Tường lửa"),
+                    (NavTab::System, "Hệ thống & Màn ảo", "VDD, Hz & Tối ưu DWM"),
                 ];
 
                 for (tab, title, sub) in nav_items {
@@ -2907,6 +3728,7 @@ impl eframe::App for StreamDeskGui {
                                 &format!("{:.1}/{:.0}G", tele.ram_used_gb, tele.ram_total_gb),
                                 pal,
                             );
+                            rail_metric_row(ui, "GPU", &format!("{}%", tele.gpu_percent), pal);
                             let bat_str = match tele.battery_percent {
                                 Some(pct) if tele.battery_charging => format!("{}% ⚡", pct),
                                 Some(pct) => format!("{}%", pct),

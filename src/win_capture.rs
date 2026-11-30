@@ -1432,6 +1432,98 @@ pub fn attach_vdd_display(saved_x: i32, saved_y: i32, saved_w: u32, saved_h: u32
     }
 }
 
+/// Set Virtual Display Driver (Root\MttVDD) refresh rate cleanly (e.g. 60 Hz or 120 Hz) without UAC!
+pub fn set_vdd_refresh_rate(target_hz: u32) -> Result<String, String> {
+    let Some(dd) = find_mtt_vdd_device() else {
+        return Err("Không tìm thấy Virtual Display Driver.".to_string());
+    };
+    if (dd.StateFlags & 1) == 0 {
+        return Err("Màn 3 ảo đang tắt — hãy bật lại trước khi đổi tần số quét.".to_string());
+    }
+    let mut cur_dm: DEVMODEW = unsafe { std::mem::zeroed() };
+    cur_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur_dm) }
+        == 0
+    {
+        return Err("Không đọc được chế độ hiển thị hiện tại của Màn 3.".to_string());
+    }
+    if cur_dm.dmDisplayFrequency == target_hz {
+        return Ok(format!("Màn 3 ảo đang chạy sẵn ở {} Hz.", target_hz));
+    }
+
+    let mut mode_idx = 0u32;
+    let mut found: Option<DEVMODEW> = None;
+    loop {
+        let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), mode_idx, &mut dm) } == 0 {
+            break;
+        }
+        mode_idx += 1;
+        if dm.dmPelsWidth == cur_dm.dmPelsWidth
+            && dm.dmPelsHeight == cur_dm.dmPelsHeight
+            && dm.dmDisplayFrequency == target_hz
+            && dm.dmBitsPerPel == cur_dm.dmBitsPerPel
+        {
+            found = Some(dm);
+            break;
+        }
+    }
+
+    let Some(mut dm_new) = found else {
+        return Err(format!(
+            "Màn 3 ({}×{}) không có sẵn chế độ {} Hz.",
+            cur_dm.dmPelsWidth, cur_dm.dmPelsHeight, target_hz
+        ));
+    };
+    dm_new.dmFields = DM_DISPLAYFREQUENCY;
+    let rc = unsafe {
+        ChangeDisplaySettingsExW(
+            dd.DeviceName.as_ptr(),
+            &dm_new,
+            ptr::null_mut(),
+            CDS_UPDATEREGISTRY,
+            ptr::null(),
+        )
+    };
+    if rc == DISP_CHANGE_SUCCESSFUL {
+        Ok(format!(
+            "Đã chuyển Màn 3 ảo ({}×{}) sang {} Hz!",
+            dm_new.dmPelsWidth, dm_new.dmPelsHeight, target_hz
+        ))
+    } else {
+        Err(format!("Windows từ chối đổi Màn 3 sang {} Hz (mã {}).", target_hz, rc))
+    }
+}
+
+/// Check whether Windows Multi-Plane Overlay (MPO) is disabled (`OverlayTestMode == 5`).
+pub fn is_mpo_disabled() -> bool {
+    let out = std::process::Command::new("reg.exe")
+        .args([
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\Windows\Dwm",
+            "/v",
+            "OverlayTestMode",
+        ])
+        .creation_flags(0x0800_0000)
+        .output();
+    if let Ok(o) = out {
+        let s = String::from_utf8_lossy(&o.stdout).to_lowercase();
+        return s.contains("0x5") || s.contains(" 5");
+    }
+    false
+}
+
+/// Explicitly toggle Windows MPO (prompts UAC only when user clicks the button in System tab).
+pub fn set_mpo_enabled(enable: bool) {
+    let params = if enable {
+        r#"/c reg delete "HKLM\SOFTWARE\Microsoft\Windows\Dwm" /v OverlayTestMode /f"#
+    } else {
+        r#"/c reg add "HKLM\SOFTWARE\Microsoft\Windows\Dwm" /v OverlayTestMode /t REG_DWORD /d 5 /f"#
+    };
+    shell_execute_hidden("runas", "cmd.exe", params, "");
+}
+
 /// Automatically lock Virtual Display Driver (Monitor 3) to 60 Hz when Windows defaulted it to 90–244 Hz.
 /// Matches iPad's native 60 Hz panel 1:1, removes 90->60Hz 3:2 frame-pacing judder, and reduces AMD iGPU DWM load.
 /// Strictly ignores all physical monitors (NVIDIA 240Hz, laptop 144Hz, etc.).

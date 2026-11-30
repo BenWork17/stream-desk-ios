@@ -38,13 +38,29 @@ fn main() -> eframe::Result<()> {
         let mons = win_capture::list_monitors();
         log.push_str(&format!("5:mons_ok:{}\n", mons.len()));
 
-        // Verify native Win32 telemetry snapshot
+        // Verify native Win32 telemetry snapshot (CPU + PDH GPU + RAM + Battery) + WinRT GSMTC
         let mut cpu = telemetry::CpuSampler::new();
+        let mut gpu = telemetry::GpuSampler::new();
         std::thread::sleep(std::time::Duration::from_millis(120));
-        let snap = telemetry::read_system_snapshot(&mut cpu, telemetry::MediaInfo::default());
+        let snap =
+            telemetry::read_system_snapshot(&mut cpu, &mut gpu, telemetry::MediaInfo::default());
+        let gsmtc_ok = telemetry::probe_native_gsmtc();
+        let dash_roundtrip = serde_json::to_string(&cfg.dashboard)
+            .ok()
+            .and_then(|s| serde_json::from_str::<config::DashboardConfig>(&s).ok())
+            .map(|d| d == cfg.dashboard)
+            .unwrap_or(false);
         log.push_str(&format!(
-            "6:telemetry_ok:host={} cpu={}% ram={:.1}/{:.1}GB bat={:?}\n",
-            snap.hostname, snap.cpu_percent, snap.ram_used_gb, snap.ram_total_gb, snap.battery_percent
+            "6:telemetry_ok:host={} cpu={}% gpu={}% ram={:.1}/{:.1}GB bat={:?} gsmtc={} dash_rt={} mpo_disabled={}\n",
+            snap.hostname,
+            snap.cpu_percent,
+            snap.gpu_percent,
+            snap.ram_used_gb,
+            snap.ram_total_gb,
+            snap.battery_percent,
+            gsmtc_ok,
+            dash_roundtrip,
+            win_capture::is_mpo_disabled()
         ));
 
         // Benchmark pure-Rust BGRA Smart Delta in 4:4:4 HD mode on 1440x1080

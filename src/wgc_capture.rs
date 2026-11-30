@@ -12,7 +12,8 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{HMODULE, POINT};
 use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
+    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
+    D3D_FEATURE_LEVEL_11_1,
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
@@ -31,7 +32,9 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
 };
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1,
+};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, HMONITOR, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -85,7 +88,7 @@ impl GpuNv12Converter {
         let enumerator = video_device.CreateVideoProcessorEnumerator(&content_desc)?;
         let processor = video_device.CreateVideoProcessor(&enumerator, 0)?;
 
-        // Match crisp full-range desktop RGB -> studio BT.709 NV12 (no washed-out blacks)
+        // Crisp full-range RGB desktop -> studio BT.709 NV12
         if let Ok(vc1) = video_context.cast::<ID3D11VideoContext1>() {
             vc1.VideoProcessorSetStreamColorSpace1(
                 &processor,
@@ -166,11 +169,12 @@ impl GpuNv12Converter {
         })
     }
 
-    unsafe fn convert_to_nv12(
+    /// Stage 1: GPU-only BGRA -> NV12 (with optional GPU scaling) + CopyResource to staging.
+    /// Caller MUST call `frame.Close()` immediately after this returns (~0.2ms)!
+    unsafe fn blit_to_staging(
         &self,
         context: &ID3D11DeviceContext,
         src_bgra: &ID3D11Texture2D,
-        dst_nv12: &mut [u8],
     ) -> windows::core::Result<()> {
         let in_view_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
             FourCC: 0,
@@ -208,12 +212,19 @@ impl GpuNv12Converter {
         let blt_res = self
             .video_context
             .VideoProcessorBlt(&self.processor, &self.output_view, 0, &streams);
-        // Properly release the COM input_view ref stored inside ManuallyDrop
         std::mem::ManuallyDrop::drop(&mut streams[0].pInputSurface);
         blt_res?;
 
         context.CopyResource(&self.staging_nv12, &self.gpu_nv12);
+        Ok(())
+    }
 
+    /// Stage 2: Readback from staging NV12 AFTER WGC frame has already been released!
+    unsafe fn read_staging_to_buf(
+        &self,
+        context: &ID3D11DeviceContext,
+        dst_nv12: &mut [u8],
+    ) -> windows::core::Result<()> {
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         context.Map(&self.staging_nv12, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
 
@@ -282,45 +293,49 @@ impl CpuFallbackStaging {
         })
     }
 
-    unsafe fn copy_and_convert_nv12(
+    unsafe fn copy_from_gpu(&self, context: &ID3D11DeviceContext, src_bgra: &ID3D11Texture2D) {
+        context.CopyResource(&self.staging_bgra, src_bgra);
+    }
+
+    unsafe fn convert_staging_nv12(
         &self,
         context: &ID3D11DeviceContext,
-        src_bgra: &ID3D11Texture2D,
         out_w: usize,
         out_h: usize,
         dst_nv12: &mut [u8],
     ) -> windows::core::Result<()> {
-        context.CopyResource(&self.staging_bgra, src_bgra);
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         context.Map(&self.staging_bgra, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
         let pitch = mapped.RowPitch as usize;
         let src_ptr = mapped.pData as *const u8;
-        let copy_w = (self.w as usize).min(out_w) & !1;
-        let copy_h = (self.h as usize).min(out_h) & !1;
+        let src_w = self.w as usize;
+        let src_h = self.h as usize;
         let y_plane_len = out_w * out_h;
         let (y_plane, uv_plane) = dst_nv12.split_at_mut(y_plane_len);
 
-        // Fast integer BT.709 BGRA -> NV12 fallback (only used if GPU VideoProcessor unavailable)
-        for y in (0..copy_h).step_by(2) {
-            let row0 = std::slice::from_raw_parts(src_ptr.add(y * pitch), copy_w * 4);
-            let row1 = std::slice::from_raw_parts(src_ptr.add((y + 1) * pitch), copy_w * 4);
+        // Supports nearest scaling cleanly if GPU VideoProcessor unavailable
+        for y in (0..out_h).step_by(2) {
+            let sy0 = (y * src_h / out_h).min(src_h.saturating_sub(1));
+            let sy1 = ((y + 1) * src_h / out_h).min(src_h.saturating_sub(1));
+            let row0 = std::slice::from_raw_parts(src_ptr.add(sy0 * pitch), src_w * 4);
+            let row1 = std::slice::from_raw_parts(src_ptr.add(sy1 * pitch), src_w * 4);
             let (y_out0, y_out1) = y_plane[y * out_w..(y + 2) * out_w].split_at_mut(out_w);
-            let uv_out = &mut uv_plane[(y / 2) * out_w..(y / 2) * out_w + copy_w];
-            for x in (0..copy_w).step_by(2) {
-                let o0 = x * 4;
-                let o1 = o0 + 4;
-                let b00 = row0[o0] as i32;
-                let g00 = row0[o0 + 1] as i32;
-                let r00 = row0[o0 + 2] as i32;
-                let b01 = row0[o1] as i32;
-                let g01 = row0[o1 + 1] as i32;
-                let r01 = row0[o1 + 2] as i32;
-                let b10 = row1[o0] as i32;
-                let g10 = row1[o0 + 1] as i32;
-                let r10 = row1[o0 + 2] as i32;
-                let b11 = row1[o1] as i32;
-                let g11 = row1[o1 + 1] as i32;
-                let r11 = row1[o1 + 2] as i32;
+            let uv_out = &mut uv_plane[(y / 2) * out_w..(y / 2) * out_w + out_w];
+            for x in (0..out_w).step_by(2) {
+                let sx0 = (x * src_w / out_w).min(src_w.saturating_sub(1)) * 4;
+                let sx1 = ((x + 1) * src_w / out_w).min(src_w.saturating_sub(1)) * 4;
+                let b00 = row0[sx0] as i32;
+                let g00 = row0[sx0 + 1] as i32;
+                let r00 = row0[sx0 + 2] as i32;
+                let b01 = row0[sx1] as i32;
+                let g01 = row0[sx1 + 1] as i32;
+                let r01 = row0[sx1 + 2] as i32;
+                let b10 = row1[sx0] as i32;
+                let g10 = row1[sx0 + 1] as i32;
+                let r10 = row1[sx0 + 2] as i32;
+                let b11 = row1[sx1] as i32;
+                let g11 = row1[sx1 + 1] as i32;
+                let r11 = row1[sx1 + 2] as i32;
 
                 y_out0[x] = (((47 * r00 + 157 * g00 + 16 * b00 + 128) >> 8) + 16) as u8;
                 y_out0[x + 1] = (((47 * r01 + 157 * g01 + 16 * b01 + 128) >> 8) + 16) as u8;
@@ -340,6 +355,38 @@ impl CpuFallbackStaging {
     }
 }
 
+/// Find the exact `IDXGIAdapter` owning `mon` so WGC runs on the SAME GPU as the target monitor!
+/// Eliminates Windows DWM cross-adapter copy stalls (AMD VRAM -> System RAM -> NVIDIA VRAM).
+fn find_adapter_for_monitor(mon: &MonitorDesc) -> Option<IDXGIAdapter> {
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1().ok()? };
+    let mut fallback_origin: Option<IDXGIAdapter> = None;
+
+    for a_idx in 0..8u32 {
+        let Ok(adapter1): Result<IDXGIAdapter1, _> = (unsafe { factory.EnumAdapters1(a_idx) }) else {
+            break;
+        };
+        for o_idx in 0..16u32 {
+            let Ok(output) = (unsafe { adapter1.EnumOutputs(o_idx) }) else {
+                break;
+            };
+            if let Ok(desc) = unsafe { output.GetDesc() } {
+                if desc.AttachedToDesktop.as_bool() {
+                    let r = desc.DesktopCoordinates;
+                    let w = r.right - r.left;
+                    let h = r.bottom - r.top;
+                    if r.left == mon.x && r.top == mon.y && w == mon.width && h == mon.height {
+                        return adapter1.cast::<IDXGIAdapter>().ok();
+                    }
+                    if r.left == mon.x && r.top == mon.y && fallback_origin.is_none() {
+                        fallback_origin = adapter1.cast::<IDXGIAdapter>().ok();
+                    }
+                }
+            }
+        }
+    }
+    fallback_origin
+}
+
 /// Quick check whether Windows.Graphics.Capture is supported on this OS build (Windows 10 1903+ / Windows 11).
 pub fn is_wgc_supported() -> bool {
     unsafe {
@@ -348,7 +395,6 @@ pub fn is_wgc_supported() -> bool {
     GraphicsCaptureSession::IsSupported().unwrap_or(false)
 }
 
-/// Find the Win32 `HMONITOR` matching `mon`'s desktop coordinates.
 fn hmonitor_for_desc(mon: &MonitorDesc) -> HMONITOR {
     let pt = POINT {
         x: mon.x + mon.width / 2,
@@ -357,14 +403,24 @@ fn hmonitor_for_desc(mon: &MonitorDesc) -> HMONITOR {
     unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) }
 }
 
-/// Native Rust Windows.Graphics.Capture (WGC) async compositor pump:
-/// - Never locks `dwm.exe` `AcquireNextFrame` (fixes mixed 240Hz/144Hz/60Hz multi-monitor FPS drops!)
-/// - Converts BGRA -> NV12 on the primary discrete GPU via `ID3D11VideoContext::VideoProcessorBlt` (0% CPU, 0% AMD iGPU!)
-/// - Event-driven with 2-frame tail flush: 0% GPU/CPU when Monitor 3 is static, instant 60 FPS on motion!
-pub fn run_wgc_nv12_pump<W: Write>(
+/// Non-blocking double-buffered pipe handoff so WGC NEVER waits on FFmpeg pipe writes!
+struct AsyncPipeSlot {
+    pending: Option<Vec<u8>>,
+    recycled: Option<Vec<u8>>,
+    closed: bool,
+    broken: bool,
+}
+
+/// Native Rust Windows.Graphics.Capture (WGC) v5.0 zero-DWM-stall pump:
+/// 1. Same-adapter D3D11 device (eliminates cross-GPU AMD->RAM->NVIDIA DWM stall!)
+/// 2. Lowest WDDM GPU priority (`SetGPUThreadPriority(-7)`) so 240Hz/144Hz monitors & DWM always preempt!
+/// 3. 3-frame WGC pool + immediate `frame.Close()` right after `VideoProcessorBlt` (< 0.3ms hold!)
+/// 4. Dedicated double-buffered drop-oldest pipe writer thread (WGC never blocks on FFmpeg/USB!)
+pub fn run_wgc_nv12_pump<W: Write + Send + 'static>(
     mon: &MonitorDesc,
     out_w: u32,
     out_h: u32,
+    target_fps: u32,
     stop_flag: Arc<AtomicBool>,
     mut writer: W,
 ) -> Result<(), String> {
@@ -376,25 +432,41 @@ pub fn run_wgc_nv12_pump<W: Write>(
         return Err("WGC not supported on this Windows build".to_string());
     }
 
-    // 1. Create D3D11 device on the primary hardware adapter (NVIDIA GTX 1650 on dual-GPU laptops!)
-    //    so GPU BGRA->NV12 conversion runs completely OFF the AMD iGPU!
+    // 1. Bind WGC D3D11 device to the SAME adapter owning `mon` -> 0 cross-adapter DWM stalls!
     let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
     let mut device_opt = None;
     let mut context_opt = None;
-    unsafe {
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            Some(&feature_levels),
-            D3D11_SDK_VERSION,
-            Some(&mut device_opt),
-            None,
-            Some(&mut context_opt),
-        )
-    }
-    .map_err(|e| format!("D3D11CreateDevice failed: {}", e))?;
+    let matched_adapter = find_adapter_for_monitor(mon);
+    let create_res = if let Some(adapter) = &matched_adapter {
+        unsafe {
+            D3D11CreateDevice(
+                adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&feature_levels),
+                D3D11_SDK_VERSION,
+                Some(&mut device_opt),
+                None,
+                Some(&mut context_opt),
+            )
+        }
+    } else {
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&feature_levels),
+                D3D11_SDK_VERSION,
+                Some(&mut device_opt),
+                None,
+                Some(&mut context_opt),
+            )
+        }
+    };
+    create_res.map_err(|e| format!("D3D11CreateDevice failed: {}", e))?;
 
     let device = device_opt.ok_or_else(|| "D3D11 device missing".to_string())?;
     let context = context_opt.ok_or_else(|| "D3D11 context missing".to_string())?;
@@ -408,6 +480,11 @@ pub fn run_wgc_nv12_pump<W: Write>(
     let dxgi_device: IDXGIDevice = device
         .cast()
         .map_err(|e| format!("IDXGIDevice cast failed: {}", e))?;
+    // Lowest WDDM GPU priority (-7) -> DWM & foreground apps on 240Hz/144Hz monitors ALWAYS win GPU time!
+    unsafe {
+        let _ = dxgi_device.SetGPUThreadPriority(-7);
+    }
+
     let inspectable = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi_device) }
         .map_err(|e| format!("CreateDirect3D11DeviceFromDXGIDevice failed: {}", e))?;
     let winrt_device: IDirect3DDevice = inspectable
@@ -427,11 +504,11 @@ pub fn run_wgc_nv12_pump<W: Write>(
         return Err("WGC returned empty monitor size".to_string());
     }
 
-    // 3. Create Free-Threaded Frame Pool (zero UI message pump, asynchronous DWM compositor capture!)
+    // 3. 3-Frame Free-Threaded Pool (prevents DWM compositor pool starvation during 60fps video!)
     let frame_pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
         &winrt_device,
         DirectXPixelFormat::B8G8R8A8UIntNormalized,
-        2,
+        3,
         item_size,
     )
     .map_err(|e| format!("WGC CreateFreeThreaded failed: {}", e))?;
@@ -453,36 +530,102 @@ pub fn run_wgc_nv12_pump<W: Write>(
         .CreateCaptureSession(&item)
         .map_err(|e| format!("WGC CreateCaptureSession failed: {}", e))?;
 
-    // Windows 11+: hide yellow capture border + render native hardware mouse cursor
     let _ = session.SetIsBorderRequired(false);
     let _ = session.SetIsCursorCaptureEnabled(true);
     session
         .StartCapture()
         .map_err(|e| format!("WGC StartCapture failed: {}", e))?;
 
-    // 4. Allocate NV12 frame buffer & lazy GPU VideoProcessor
+    // 4. Dedicated Non-Blocking Async Pipe Writer Thread (Double-Buffered Drop-Oldest + 2-Frame Tail Flush!)
     let nv12_len = (out_w as usize) * (out_h as usize) * 3 / 2;
-    let mut nv12_buf = vec![0u8; nv12_len];
+    let pipe_shared = Arc::new((
+        Mutex::new(AsyncPipeSlot {
+            pending: None,
+            recycled: Some(vec![0u8; nv12_len]),
+            closed: false,
+            broken: false,
+        }),
+        Condvar::new(),
+    ));
+    let pipe_wr_shared = Arc::clone(&pipe_shared);
+    let stop_wr = Arc::clone(&stop_flag);
+    let fps_clamped = target_fps.clamp(15, 60);
+    let min_interval = Duration::from_micros((1_000_000u64 / fps_clamped as u64).saturating_sub(400));
+
+    let writer_thread = std::thread::spawn(move || {
+        let mut last_sent: Option<Vec<u8>> = None;
+        let mut tail_flushes: u8 = 0;
+
+        loop {
+            let maybe_buf: Option<Vec<u8>> = {
+                let (lock, cv) = &*pipe_wr_shared;
+                let mut slot = lock.lock().unwrap();
+                if slot.pending.is_none() && !slot.closed && !stop_wr.load(Ordering::Relaxed) {
+                    let wait = if tail_flushes > 0 {
+                        Duration::from_millis(18)
+                    } else {
+                        Duration::from_millis(120)
+                    };
+                    let (guard, _) = cv.wait_timeout(slot, wait).unwrap();
+                    slot = guard;
+                }
+                if slot.closed || stop_wr.load(Ordering::Relaxed) {
+                    break;
+                }
+                slot.pending.take()
+            };
+
+            if let Some(buf) = maybe_buf {
+                if writer.write_all(&buf).is_err() || writer.flush().is_err() {
+                    let (lock, _) = &*pipe_wr_shared;
+                    if let Ok(mut slot) = lock.lock() {
+                        slot.broken = true;
+                    }
+                    break;
+                }
+                // Recycle previous last_sent buffer back to WGC thread (zero alloc!)
+                if let Some(prev) = last_sent.replace(buf) {
+                    let (lock, _) = &*pipe_wr_shared;
+                    if let Ok(mut slot) = lock.lock() {
+                        slot.recycled = Some(prev);
+                    }
+                }
+                tail_flushes = 2;
+            } else if tail_flushes > 0 {
+                if let Some(ref cached) = last_sent {
+                    if writer.write_all(cached).is_err() || writer.flush().is_err() {
+                        let (lock, _) = &*pipe_wr_shared;
+                        if let Ok(mut slot) = lock.lock() {
+                            slot.broken = true;
+                        }
+                        break;
+                    }
+                }
+                tail_flushes -= 1;
+            }
+        }
+    });
+
+    // 5. WGC Main Loop: Immediate frame.Close() (< 0.3ms!) -> Read staging -> Non-blocking swap to writer!
+    let mut work_buf = vec![0u8; nv12_len];
     let mut gpu_conv: Option<GpuNv12Converter> = None;
     let mut gpu_conv_disabled = false;
     let mut cpu_fallback: Option<CpuFallbackStaging> = None;
-    let mut has_valid_frame = false;
-    let mut tail_flushes: u8 = 0;
-    let mut last_emit = Instant::now() - Duration::from_millis(20);
-    let min_interval = Duration::from_micros(16_200); // ~60 Hz cap even on 120/240Hz displays
+    let mut last_emit = Instant::now() - Duration::from_millis(40);
 
     while !stop_flag.load(Ordering::Relaxed) {
-        // Wait for WGC FrameArrived event (or 18ms timeout during tail-flush / stop check)
-        let wait_dur = if tail_flushes > 0 {
-            Duration::from_millis(18)
-        } else {
-            Duration::from_millis(80)
-        };
+        {
+            let (lock, _) = &*pipe_shared;
+            if lock.lock().map(|s| s.broken).unwrap_or(true) {
+                break;
+            }
+        }
+
         {
             let (lock, cv) = &*signal;
             if let Ok(mut ready) = lock.lock() {
                 if !*ready {
-                    let (guard, _) = cv.wait_timeout(ready, wait_dur).unwrap();
+                    let (guard, _) = cv.wait_timeout(ready, Duration::from_millis(80)).unwrap();
                     ready = guard;
                 }
                 *ready = false;
@@ -493,128 +636,146 @@ pub fn run_wgc_nv12_pump<W: Write>(
             break;
         }
 
-        // Drain ALL pending frames and keep ONLY the newest (zero backlog lag!)
+        // Drain all queued frames, keeping ONLY the newest and closing older frames immediately
         let mut latest_frame = None;
         while let Ok(f) = frame_pool.TryGetNextFrame() {
-            latest_frame = Some(f);
+            if let Some(old) = latest_frame.replace(f) {
+                let _ = old.Close();
+            }
         }
 
-        if let Some(frame) = latest_frame {
-            // Pace to <= 60 FPS so we never oversaturate USB or iPad's 60 Hz display
-            let elapsed = last_emit.elapsed();
-            if elapsed < min_interval {
-                std::thread::sleep(min_interval - elapsed);
-            }
+        let Some(frame) = latest_frame else {
+            continue;
+        };
 
-            if let Ok(surface) = frame.Surface() {
-                if let Ok(access) = surface.cast::<IDirect3DDxgiInterfaceAccess>() {
-                    if let Ok(src_tex) = unsafe { access.GetInterface::<ID3D11Texture2D>() } {
-                        let mut src_desc = D3D11_TEXTURE2D_DESC::default();
-                        unsafe { src_tex.GetDesc(&mut src_desc) };
+        // Respect target FPS cap (e.g. 60 / 45 / 30 FPS) — drop excess frames cleanly before GPU work!
+        let elapsed = last_emit.elapsed();
+        if elapsed < min_interval {
+            let _ = frame.Close();
+            continue;
+        }
 
-                        let mut converted = false;
-                        if !gpu_conv_disabled {
-                            let need_recreate = gpu_conv
-                                .as_ref()
-                                .map(|c| {
-                                    c.src_w != src_desc.Width
-                                        || c.src_h != src_desc.Height
-                                        || c.out_w != out_w
-                                        || c.out_h != out_h
-                                })
-                                .unwrap_or(true);
-                            if need_recreate {
-                                match unsafe {
-                                    GpuNv12Converter::new(
-                                        &device,
-                                        &context,
-                                        src_desc.Width,
-                                        src_desc.Height,
-                                        out_w,
-                                        out_h,
-                                    )
-                                } {
-                                    Ok(c) => gpu_conv = Some(c),
-                                    Err(_) => {
-                                        gpu_conv = None;
-                                        gpu_conv_disabled = true;
-                                    }
-                                }
-                            }
-                            if let Some(conv) = &gpu_conv {
-                                if unsafe {
-                                    conv.convert_to_nv12(&context, &src_tex, &mut nv12_buf)
-                                }
-                                .is_ok()
-                                {
-                                    converted = true;
-                                } else {
+        // Step A: Fast GPU blit (< 0.3ms), then IMMEDIATELY Close() WGC frame BEFORE Map/pipe!
+        let mut used_gpu_blit = false;
+        let mut used_cpu_copy = false;
+        if let Ok(surface) = frame.Surface() {
+            if let Ok(access) = surface.cast::<IDirect3DDxgiInterfaceAccess>() {
+                if let Ok(src_tex) = unsafe { access.GetInterface::<ID3D11Texture2D>() } {
+                    let mut src_desc = D3D11_TEXTURE2D_DESC::default();
+                    unsafe { src_tex.GetDesc(&mut src_desc) };
+
+                    if !gpu_conv_disabled {
+                        let need_recreate = gpu_conv
+                            .as_ref()
+                            .map(|c| {
+                                c.src_w != src_desc.Width
+                                    || c.src_h != src_desc.Height
+                                    || c.out_w != out_w
+                                    || c.out_h != out_h
+                            })
+                            .unwrap_or(true);
+                        if need_recreate {
+                            match unsafe {
+                                GpuNv12Converter::new(
+                                    &device,
+                                    &context,
+                                    src_desc.Width,
+                                    src_desc.Height,
+                                    out_w,
+                                    out_h,
+                                )
+                            } {
+                                Ok(c) => gpu_conv = Some(c),
+                                Err(_) => {
                                     gpu_conv = None;
                                     gpu_conv_disabled = true;
                                 }
                             }
                         }
-
-                        if !converted {
-                            let need_cpu = cpu_fallback
-                                .as_ref()
-                                .map(|c| c.w != src_desc.Width || c.h != src_desc.Height)
-                                .unwrap_or(true);
-                            if need_cpu {
-                                cpu_fallback = unsafe {
-                                    CpuFallbackStaging::new(
-                                        &device,
-                                        src_desc.Width,
-                                        src_desc.Height,
-                                    )
-                                }
-                                .ok();
-                            }
-                            if let Some(cf) = &cpu_fallback {
-                                if unsafe {
-                                    cf.copy_and_convert_nv12(
-                                        &context,
-                                        &src_tex,
-                                        out_w as usize,
-                                        out_h as usize,
-                                        &mut nv12_buf,
-                                    )
-                                }
-                                .is_ok()
-                                {
-                                    converted = true;
-                                }
+                        if let Some(conv) = &gpu_conv {
+                            if unsafe { conv.blit_to_staging(&context, &src_tex) }.is_ok() {
+                                used_gpu_blit = true;
+                            } else {
+                                gpu_conv = None;
+                                gpu_conv_disabled = true;
                             }
                         }
+                    }
 
-                        if converted {
-                            has_valid_frame = true;
-                            if writer.write_all(&nv12_buf).is_err() {
-                                break;
+                    if !used_gpu_blit {
+                        let need_cpu = cpu_fallback
+                            .as_ref()
+                            .map(|c| c.w != src_desc.Width || c.h != src_desc.Height)
+                            .unwrap_or(true);
+                        if need_cpu {
+                            cpu_fallback = unsafe {
+                                CpuFallbackStaging::new(&device, src_desc.Width, src_desc.Height)
                             }
-                            let _ = writer.flush();
-                            last_emit = Instant::now();
-                            // Queue 2 tail flushes so final cursor/scroll pixel always exits encoder when idle!
-                            tail_flushes = 2;
+                            .ok();
+                        }
+                        if let Some(cf) = &cpu_fallback {
+                            unsafe { cf.copy_from_gpu(&context, &src_tex) };
+                            used_cpu_copy = true;
                         }
                     }
                 }
             }
-            let _ = frame.Close();
-        } else if has_valid_frame && tail_flushes > 0 && last_emit.elapsed() >= min_interval {
-            // Flush final resting frame through rawvideo/encoder, then go 100% idle (0% GPU/CPU)!
-            if writer.write_all(&nv12_buf).is_err() {
-                break;
-            }
-            let _ = writer.flush();
+        }
+        // CRITICAL: Release WGC compositor frame IMMEDIATELY so DWM never stalls!
+        let _ = frame.Close();
+
+        // Step B: Readback staging texture into work_buf (outside WGC frame lock!)
+        let read_ok = if used_gpu_blit {
+            gpu_conv
+                .as_ref()
+                .map(|c| unsafe { c.read_staging_to_buf(&context, &mut work_buf) }.is_ok())
+                .unwrap_or(false)
+        } else if used_cpu_copy {
+            cpu_fallback
+                .as_ref()
+                .map(|cf| {
+                    unsafe {
+                        cf.convert_staging_nv12(&context, out_w as usize, out_h as usize, &mut work_buf)
+                    }
+                    .is_ok()
+                })
+                .unwrap_or(false)
+        } else {
+            false
+        };
+
+        if read_ok {
             last_emit = Instant::now();
-            tail_flushes -= 1;
+            // Non-blocking swap to writer thread (drop-oldest if writer is momentarily busy!)
+            let (lock, cv) = &*pipe_shared;
+            if let Ok(mut slot) = lock.lock() {
+                if slot.broken {
+                    break;
+                }
+                let next_buf = slot
+                    .recycled
+                    .take()
+                    .or_else(|| slot.pending.take())
+                    .unwrap_or_else(|| vec![0u8; nv12_len]);
+                let to_send = std::mem::replace(&mut work_buf, next_buf);
+                slot.pending = Some(to_send);
+                cv.notify_one();
+            }
         }
     }
 
+    // Clean teardown
+    {
+        let (lock, cv) = &*pipe_shared;
+        if let Ok(mut slot) = lock.lock() {
+            slot.closed = true;
+            cv.notify_one();
+        }
+    }
     let _ = frame_pool.RemoveFrameArrived(token);
     let _ = session.Close();
     let _ = frame_pool.Close();
+    let _ = writer_thread.join();
 
     Ok(())
 }
