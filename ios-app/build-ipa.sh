@@ -27,6 +27,7 @@ xcrun --sdk iphoneos clang \
   -framework WebKit \
   -framework AVFoundation \
   -framework CoreMedia \
+  -framework CoreGraphics \
   -framework QuartzCore \
   "$SCRIPT_DIR/src/main.m" \
   "$SCRIPT_DIR/src/UsbBridge.m" \
