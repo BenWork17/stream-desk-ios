@@ -30,13 +30,21 @@
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIView *dotView;
 
-// Floating Studio Toolbar over Native 60 FPS Hardware Video
+// Draggable Gear & Smart Auto-Wrapping Popover over Native 60 FPS Hardware Video
 @property (nonatomic, strong) UIView *floatingBar;
+@property (nonatomic, strong) UIView *floatingHeader;
+@property (nonatomic, strong) UIView *floatingDivider;
 @property (nonatomic, strong) UILabel *fpsPillLabel;
-@property (nonatomic, strong) UIStackView *monStack;
+@property (nonatomic, strong) UIButton *closeBarBtn;
+@property (nonatomic, strong) UIButton *deckBtn;
+@property (nonatomic, strong) NSMutableArray<UIButton *> *monButtons;
 @property (nonatomic, strong) UIButton *rclickBtn;
 @property (nonatomic, strong) UIButton *dragBtn;
 @property (nonatomic, strong) UIButton *showBarBtn;
+@property (nonatomic, assign) BOOL barExpanded;
+@property (nonatomic, assign) CGFloat gearRelX;
+@property (nonatomic, assign) CGFloat gearRelY;
+@property (nonatomic, assign) CGPoint gearDragStartCenter;
 @property (nonatomic, strong) UIView *tapDot;
 
 @property (nonatomic, assign) CGFloat videoWidth;
@@ -230,84 +238,119 @@
     }
 }
 
-#pragma mark - Floating Studio Bar UI
+#pragma mark - Draggable Gear & Smart Auto-Wrapping Popover UI
+
+- (UIEdgeInsets)safeOverlayInsets {
+    UIEdgeInsets ins = UIEdgeInsetsZero;
+    if (@available(iOS 11.0, *)) {
+        ins = self.view.safeAreaInsets;
+    }
+    return UIEdgeInsetsMake(MAX(ins.top, 10.0), MAX(ins.left, 10.0), MAX(ins.bottom, 10.0), MAX(ins.right, 10.0));
+}
 
 - (UIButton *)makePillButton:(NSString *)title bg:(UIColor *)bg fg:(UIColor *)fg action:(SEL)sel {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     [b setTitle:title forState:UIControlStateNormal];
     [b setTitleColor:fg forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
+    b.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    b.titleLabel.lineBreakMode = NSLineBreakByClipping;
     b.backgroundColor = bg;
-    b.layer.cornerRadius = 10.0;
-    b.contentEdgeInsets = UIEdgeInsetsMake(6, 11, 6, 11);
+    b.layer.cornerRadius = 11.0;
+    b.layer.borderWidth = 0.8;
+    b.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
+    b.contentEdgeInsets = UIEdgeInsetsMake(7, 12, 7, 12);
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
 
 - (void)buildFloatingBar {
-    self.floatingBar = [[UIView alloc] init];
-    self.floatingBar.translatesAutoresizingMaskIntoConstraints = NO;
-    self.floatingBar.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.90];
-    self.floatingBar.layer.cornerRadius = 17.0;
+    self.monButtons = [NSMutableArray array];
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if ([ud objectForKey:@"gear_rel_x"] != nil && [ud objectForKey:@"gear_rel_y"] != nil) {
+        self.gearRelX = (CGFloat)[ud doubleForKey:@"gear_rel_x"];
+        self.gearRelY = (CGFloat)[ud doubleForKey:@"gear_rel_y"];
+    } else {
+        // Default: upper-right with comfortable breathing room
+        self.gearRelX = 0.98;
+        self.gearRelY = 0.04;
+    }
+
+    // 1. Smart Auto-Wrapping Popover Card (Frame-managed so it NEVER clips off any edge!)
+    self.floatingBar = [[UIView alloc] initWithFrame:CGRectMake(12, 64, 340, 120)];
+    self.floatingBar.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.94];
+    self.floatingBar.layer.cornerRadius = 18.0;
     self.floatingBar.layer.borderWidth = 1.0;
-    self.floatingBar.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    self.floatingBar.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    self.floatingBar.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.floatingBar.layer.shadowOpacity = 0.45;
+    self.floatingBar.layer.shadowRadius = 14.0;
+    self.floatingBar.layer.shadowOffset = CGSizeMake(0, 6);
     self.floatingBar.hidden = YES;
 
-    UIStackView *row = [[UIStackView alloc] init];
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-    row.axis = UILayoutConstraintAxisHorizontal;
-    row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = 6.0;
-    [self.floatingBar addSubview:row];
+    self.floatingHeader = [[UIView alloc] initWithFrame:CGRectZero];
+    self.floatingHeader.backgroundColor = [UIColor clearColor];
+    [self.floatingBar addSubview:self.floatingHeader];
 
-    self.fpsPillLabel = [[UILabel alloc] init];
+    self.fpsPillLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     self.fpsPillLabel.text = @"⚡ 60 FPS · H.264";
     self.fpsPillLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightBold];
     self.fpsPillLabel.textColor = [UIColor colorWithRed:0.20 green:0.83 blue:0.60 alpha:1.0];
-    [row addArrangedSubview:self.fpsPillLabel];
+    [self.floatingHeader addSubview:self.fpsPillLabel];
 
-    UIButton *deckBtn = [self makePillButton:@"Stream Deck"
-                                          bg:[UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0]
-                                          fg:[UIColor whiteColor]
-                                      action:@selector(openStreamDeck)];
-    [row addArrangedSubview:deckBtn];
+    self.closeBarBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.closeBarBtn setTitle:@"✕" forState:UIControlStateNormal];
+    [self.closeBarBtn setTitleColor:[UIColor colorWithWhite:0.88 alpha:1.0] forState:UIControlStateNormal];
+    self.closeBarBtn.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    self.closeBarBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    self.closeBarBtn.layer.cornerRadius = 14.0;
+    [self.closeBarBtn addTarget:self action:@selector(hideFloatingBar) forControlEvents:UIControlEventTouchUpInside];
+    [self.floatingHeader addSubview:self.closeBarBtn];
 
-    self.monStack = [[UIStackView alloc] init];
-    self.monStack.axis = UILayoutConstraintAxisHorizontal;
-    self.monStack.spacing = 4.0;
-    [row addArrangedSubview:self.monStack];
+    self.floatingDivider = [[UIView alloc] initWithFrame:CGRectZero];
+    self.floatingDivider.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+    [self.floatingBar addSubview:self.floatingDivider];
+
+    self.deckBtn = [self makePillButton:@"Stream Deck"
+                                     bg:[UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0]
+                                     fg:[UIColor whiteColor]
+                                 action:@selector(openStreamDeck)];
+    self.deckBtn.layer.borderColor = [UIColor clearColor].CGColor;
+    [self.floatingBar addSubview:self.deckBtn];
 
     self.rclickBtn = [self makePillButton:@"Chuột phải"
                                        bg:[UIColor colorWithWhite:1.0 alpha:0.11]
                                        fg:[UIColor whiteColor]
                                    action:@selector(toggleRightClick)];
-    [row addArrangedSubview:self.rclickBtn];
+    [self.floatingBar addSubview:self.rclickBtn];
 
     self.dragBtn = [self makePillButton:@"Kéo thả"
                                      bg:[UIColor colorWithWhite:1.0 alpha:0.11]
                                      fg:[UIColor whiteColor]
                                  action:@selector(toggleDragMode)];
-    [row addArrangedSubview:self.dragBtn];
-
-    UIButton *hideBtn = [self makePillButton:@"Ẩn"
-                                          bg:[UIColor colorWithWhite:1.0 alpha:0.11]
-                                          fg:[UIColor colorWithWhite:0.85 alpha:1.0]
-                                      action:@selector(hideFloatingBar)];
-    [row addArrangedSubview:hideBtn];
+    [self.floatingBar addSubview:self.dragBtn];
 
     [self.view addSubview:self.floatingBar];
 
+    // 2. Freely Draggable Floating Gear Button (AssistiveTouch-grade, 44x44pt touch target)
     self.showBarBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.showBarBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    self.showBarBtn.frame = CGRectMake(0, 0, 44.0, 44.0);
     [self.showBarBtn setTitle:@"⚙" forState:UIControlStateNormal];
     [self.showBarBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.showBarBtn.titleLabel.font = [UIFont systemFontOfSize:18.0 weight:UIFontWeightBold];
-    self.showBarBtn.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.70];
-    self.showBarBtn.layer.cornerRadius = 19.0;
-    self.showBarBtn.layer.borderWidth = 1.0;
-    self.showBarBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.20].CGColor;
+    self.showBarBtn.titleLabel.font = [UIFont systemFontOfSize:21.0 weight:UIFontWeightBold];
+    self.showBarBtn.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.80];
+    self.showBarBtn.layer.cornerRadius = 22.0;
+    self.showBarBtn.layer.borderWidth = 1.2;
+    self.showBarBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.26].CGColor;
+    self.showBarBtn.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.showBarBtn.layer.shadowOpacity = 0.42;
+    self.showBarBtn.layer.shadowRadius = 8.0;
+    self.showBarBtn.layer.shadowOffset = CGSizeMake(0, 3);
     self.showBarBtn.hidden = YES;
-    [self.showBarBtn addTarget:self action:@selector(showFloatingBar) forControlEvents:UIControlEventTouchUpInside];
+    [self.showBarBtn addTarget:self action:@selector(toggleFloatingBar) forControlEvents:UIControlEventTouchUpInside];
+
+    UIPanGestureRecognizer *gearPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleGearPan:)];
+    gearPan.maximumNumberOfTouches = 1;
+    [self.showBarBtn addGestureRecognizer:gearPan];
     [self.view addSubview:self.showBarBtn];
 
     self.tapDot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
@@ -319,28 +362,214 @@
     self.tapDot.hidden = YES;
     [self.view addSubview:self.tapDot];
 
-    [NSLayoutConstraint activateConstraints:@[
-        [self.floatingBar.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:12.0],
-        [self.floatingBar.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [row.topAnchor constraintEqualToAnchor:self.floatingBar.topAnchor constant:6.0],
-        [row.bottomAnchor constraintEqualToAnchor:self.floatingBar.bottomAnchor constant:-6.0],
-        [row.leadingAnchor constraintEqualToAnchor:self.floatingBar.leadingAnchor constant:12.0],
-        [row.trailingAnchor constraintEqualToAnchor:self.floatingBar.trailingAnchor constant:-10.0],
-
-        [self.showBarBtn.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:12.0],
-        [self.showBarBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12.0],
-        [self.showBarBtn.widthAnchor constraintEqualToConstant:38.0],
-        [self.showBarBtn.heightAnchor constraintEqualToConstant:38.0],
-    ]];
-
     [self rebuildMonitorButtons];
+    [self applyGearPositionFromRelative];
+    [self layoutFloatingBarAndPosition];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (CGAffineTransformIsIdentity(self.showBarBtn.transform)) {
+        [self applyGearPositionFromRelative];
+    }
+    if (self.barExpanded && !self.floatingBar.hidden) {
+        self.floatingBar.transform = CGAffineTransformIdentity;
+        [self layoutFloatingBarAndPosition];
+    }
+}
+
+- (CGPoint)clampedGearCenter:(CGPoint)pt {
+    UIEdgeInsets ins = [self safeOverlayInsets];
+    CGFloat half = self.showBarBtn.bounds.size.width * 0.5;
+    if (half < 16.0) half = 22.0;
+    CGFloat minX = ins.left + half;
+    CGFloat maxX = MAX(minX, self.view.bounds.size.width - ins.right - half);
+    CGFloat minY = ins.top + half;
+    CGFloat maxY = MAX(minY, self.view.bounds.size.height - ins.bottom - half);
+    CGFloat cx = MAX(minX, MIN(maxX, pt.x));
+    CGFloat cy = MAX(minY, MIN(maxY, pt.y));
+    return CGPointMake(cx, cy);
+}
+
+- (void)applyGearPositionFromRelative {
+    UIEdgeInsets ins = [self safeOverlayInsets];
+    CGFloat half = 22.0;
+    CGFloat minX = ins.left + half;
+    CGFloat maxX = MAX(minX, self.view.bounds.size.width - ins.right - half);
+    CGFloat minY = ins.top + half;
+    CGFloat maxY = MAX(minY, self.view.bounds.size.height - ins.bottom - half);
+    CGFloat rx = MAX(0.0, MIN(1.0, self.gearRelX));
+    CGFloat ry = MAX(0.0, MIN(1.0, self.gearRelY));
+    CGFloat cx = minX + (maxX - minX) * rx;
+    CGFloat cy = minY + (maxY - minY) * ry;
+    self.showBarBtn.bounds = CGRectMake(0, 0, 44.0, 44.0);
+    self.showBarBtn.center = CGPointMake(cx, cy);
+}
+
+- (void)saveGearRelativeFromCenter:(CGPoint)center {
+    UIEdgeInsets ins = [self safeOverlayInsets];
+    CGFloat half = 22.0;
+    CGFloat minX = ins.left + half;
+    CGFloat maxX = MAX(minX + 1.0, self.view.bounds.size.width - ins.right - half);
+    CGFloat minY = ins.top + half;
+    CGFloat maxY = MAX(minY + 1.0, self.view.bounds.size.height - ins.bottom - half);
+    self.gearRelX = MAX(0.0, MIN(1.0, (center.x - minX) / (maxX - minX)));
+    self.gearRelY = MAX(0.0, MIN(1.0, (center.y - minY) / (maxY - minY)));
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    [ud setDouble:(double)self.gearRelX forKey:@"gear_rel_x"];
+    [ud setDouble:(double)self.gearRelY forKey:@"gear_rel_y"];
+}
+
+- (void)handleGearPan:(UIPanGestureRecognizer *)gr {
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        self.gearDragStartCenter = self.showBarBtn.center;
+        [UIView animateWithDuration:0.12 animations:^{
+            self.showBarBtn.transform = CGAffineTransformMakeScale(1.08, 1.08);
+            self.showBarBtn.alpha = 1.0;
+        }];
+    } else if (gr.state == UIGestureRecognizerStateChanged) {
+        CGPoint t = [gr translationInView:self.view];
+        CGPoint next = CGPointMake(self.gearDragStartCenter.x + t.x, self.gearDragStartCenter.y + t.y);
+        self.showBarBtn.center = [self clampedGearCenter:next];
+        if (self.barExpanded && !self.floatingBar.hidden) {
+            [self layoutFloatingBarAndPosition];
+        }
+    } else if (gr.state == UIGestureRecognizerStateEnded || gr.state == UIGestureRecognizerStateCancelled) {
+        CGPoint snapped = [self clampedGearCenter:self.showBarBtn.center];
+        // Gentle magnetic snap only when dropped very close (< 22pt) to a screen edge
+        UIEdgeInsets ins = [self safeOverlayInsets];
+        CGFloat half = 22.0;
+        CGFloat minX = ins.left + half;
+        CGFloat maxX = MAX(minX, self.view.bounds.size.width - ins.right - half);
+        CGFloat minY = ins.top + half;
+        CGFloat maxY = MAX(minY, self.view.bounds.size.height - ins.bottom - half);
+        if (fabs(snapped.x - minX) < 22.0) snapped.x = minX;
+        else if (fabs(snapped.x - maxX) < 22.0) snapped.x = maxX;
+        if (fabs(snapped.y - minY) < 22.0) snapped.y = minY;
+        else if (fabs(snapped.y - maxY) < 22.0) snapped.y = maxY;
+
+        [self saveGearRelativeFromCenter:snapped];
+        [UIView animateWithDuration:0.22
+                              delay:0
+             usingSpringWithDamping:0.82
+              initialSpringVelocity:0.4
+                            options:UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            self.showBarBtn.transform = CGAffineTransformIdentity;
+            self.showBarBtn.center = snapped;
+            if (self.barExpanded && !self.floatingBar.hidden) {
+                [self layoutFloatingBarAndPosition];
+            }
+        } completion:nil];
+    }
+}
+
+- (void)layoutFloatingBarAndPosition {
+    UIEdgeInsets ins = [self safeOverlayInsets];
+    CGFloat safeW = MAX(220.0, self.view.bounds.size.width - ins.left - ins.right);
+    CGFloat safeH = MAX(180.0, self.view.bounds.size.height - ins.top - ins.bottom);
+
+    CGFloat padX = 12.0;
+    CGFloat padY = 10.0;
+    CGFloat gapX = 7.0;
+    CGFloat gapY = 7.0;
+    CGFloat btnH = 34.0;
+    CGFloat headerH = 28.0;
+
+    // Compact, touch-friendly max panel width that wraps cleanly into neat rows on any orientation
+    CGFloat maxPanelW = MIN(420.0, safeW - 8.0);
+    CGFloat maxInnerW = MAX(196.0, maxPanelW - padX * 2.0);
+
+    NSMutableArray<UIButton *> *items = [NSMutableArray array];
+    if (self.deckBtn) [items addObject:self.deckBtn];
+    [items addObjectsFromArray:self.monButtons];
+    if (self.rclickBtn) [items addObject:self.rclickBtn];
+    if (self.dragBtn) [items addObject:self.dragBtn];
+
+    // Measure natural pill sizes & flow-wrap cleanly so zero buttons ever clip or truncate
+    CGFloat curX = 0.0;
+    CGFloat curY = 0.0;
+    CGFloat maxRowW = 0.0;
+    NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:items.count];
+
+    for (UIButton *b in items) {
+        CGSize sz = [b sizeThatFits:CGSizeMake(maxInnerW, btnH)];
+        CGFloat bw = MAX(66.0, MIN(maxInnerW, ceil(sz.width)));
+        if (curX > 0.0 && (curX + bw) > maxInnerW) {
+            curX = 0.0;
+            curY += btnH + gapY;
+        }
+        CGRect f = CGRectMake(curX, curY, bw, btnH);
+        [frames addObject:[NSValue valueWithCGRect:f]];
+        curX += bw;
+        if (curX > maxRowW) maxRowW = curX;
+        curX += gapX;
+    }
+
+    // Header needs at least enough width for FPS label + Close button
+    [self.fpsPillLabel sizeToFit];
+    CGFloat minHeaderInnerW = ceil(self.fpsPillLabel.bounds.size.width) + 12.0 + 28.0;
+    CGFloat innerW = MIN(maxInnerW, MAX(maxRowW, minHeaderInnerW));
+    CGFloat panelW = innerW + padX * 2.0;
+
+    CGFloat buttonsStartY = padY + headerH + 8.0 + 1.0 + 9.0;
+    CGFloat buttonsTotalH = (items.count > 0) ? (curY + btnH) : 0.0;
+    CGFloat panelH = buttonsStartY + buttonsTotalH + padY;
+
+    // Apply internal frames
+    self.floatingHeader.frame = CGRectMake(padX, padY, innerW, headerH);
+    self.fpsPillLabel.frame = CGRectMake(0, 0, innerW - 34.0, headerH);
+    self.closeBarBtn.frame = CGRectMake(innerW - 28.0, 0, 28.0, 28.0);
+    self.floatingDivider.frame = CGRectMake(padX, padY + headerH + 8.0, innerW, 1.0);
+
+    for (NSUInteger i = 0; i < items.count; i++) {
+        CGRect rf = frames[i].CGRectValue;
+        items[i].frame = CGRectMake(padX + rf.origin.x, buttonsStartY + rf.origin.y, rf.size.width, rf.size.height);
+    }
+
+    // Smart anchor next to the draggable gear button — auto-flips above/below & clamps inside safe bounds!
+    CGPoint gc = self.showBarBtn.center;
+    CGRect gearF = CGRectMake(gc.x - 22.0, gc.y - 22.0, 44.0, 44.0);
+    CGFloat anchorGap = 10.0;
+    CGFloat safeTop = ins.top;
+    CGFloat safeBot = self.view.bounds.size.height - ins.bottom;
+    CGFloat safeLeft = ins.left;
+    CGFloat safeRight = self.view.bounds.size.width - ins.right;
+
+    CGFloat y;
+    if ((safeBot - (CGRectGetMaxY(gearF) + anchorGap)) >= panelH) {
+        // Enough room below gear
+        y = CGRectGetMaxY(gearF) + anchorGap;
+    } else if (((CGRectGetMinY(gearF) - anchorGap) - safeTop) >= panelH) {
+        // Flip above gear when gear is in lower part of screen
+        y = CGRectGetMinY(gearF) - anchorGap - panelH;
+    } else {
+        // Fallback: clamp vertically inside safe area
+        y = MAX(safeTop, MIN(safeBot - panelH, CGRectGetMidY(gearF) - panelH * 0.5));
+    }
+
+    // Align horizontally with gear side (left-aligned if gear is on left half, right-aligned on right half)
+    CGFloat x;
+    if (CGRectGetMidX(gearF) > self.view.bounds.size.width * 0.5) {
+        x = CGRectGetMaxX(gearF) - panelW;
+    } else {
+        x = CGRectGetMinX(gearF);
+    }
+    x = MAX(safeLeft, MIN(safeRight - panelW, x));
+
+    // Guarantee panel stays inside safe height too
+    if (panelH > safeH) {
+        y = safeTop;
+    }
+    self.floatingBar.frame = CGRectMake(round(x), round(y), round(panelW), round(panelH));
 }
 
 - (void)rebuildMonitorButtons {
-    for (UIView *v in self.monStack.arrangedSubviews) {
-        [self.monStack removeArrangedSubview:v];
+    for (UIButton *v in self.monButtons) {
         [v removeFromSuperview];
     }
+    [self.monButtons removeAllObjects];
+
     NSInteger cnt = MAX(1, MIN(4, self.monitorCount));
     for (NSInteger i = 0; i < cnt; i++) {
         BOOL active = (i == self.activeMonitor);
@@ -348,9 +577,12 @@
                                         bg:(active ? [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1.0] : [UIColor colorWithWhite:1.0 alpha:0.11])
                                         fg:[UIColor whiteColor]
                                     action:@selector(didTapMonitorButton:)];
+        if (active) b.layer.borderColor = [UIColor clearColor].CGColor;
         b.tag = i;
-        [self.monStack addArrangedSubview:b];
+        [self.floatingBar addSubview:b];
+        [self.monButtons addObject:b];
     }
+    [self layoutFloatingBarAndPosition];
 }
 
 - (void)didTapMonitorButton:(UIButton *)sender {
@@ -368,6 +600,16 @@
         : [UIColor colorWithWhite:1.0 alpha:0.11];
 }
 
+- (void)refreshGearButtonAppearance {
+    if (self.barExpanded) {
+        self.showBarBtn.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:0.95];
+        self.showBarBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.45].CGColor;
+    } else {
+        self.showBarBtn.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.78];
+        self.showBarBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.26].CGColor;
+    }
+}
+
 - (void)toggleRightClick {
     self.rightClickNext = !self.rightClickNext;
     [self refreshToggleButtons];
@@ -378,18 +620,52 @@
     [self refreshToggleButtons];
 }
 
+- (void)toggleFloatingBar {
+    if (self.barExpanded) {
+        [self hideFloatingBar];
+    } else {
+        [self showFloatingBar];
+    }
+}
+
 - (void)hideFloatingBar {
-    self.floatingBar.hidden = YES;
-    self.showBarBtn.hidden = NO;
+    self.barExpanded = NO;
+    [self refreshGearButtonAppearance];
+    [UIView animateWithDuration:0.16 animations:^{
+        self.floatingBar.alpha = 0.0;
+        self.floatingBar.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    } completion:^(BOOL finished) {
+        if (!self.barExpanded) {
+            self.floatingBar.hidden = YES;
+            self.floatingBar.transform = CGAffineTransformIdentity;
+        }
+    }];
 }
 
 - (void)showFloatingBar {
+    self.barExpanded = YES;
+    [self refreshGearButtonAppearance];
+    self.floatingBar.transform = CGAffineTransformIdentity;
+    [self layoutFloatingBarAndPosition];
+    self.floatingBar.alpha = 0.0;
+    self.floatingBar.transform = CGAffineTransformMakeScale(0.94, 0.94);
     self.floatingBar.hidden = NO;
-    self.showBarBtn.hidden = YES;
+    [self.view bringSubviewToFront:self.floatingBar];
+    [self.view bringSubviewToFront:self.showBarBtn];
+    [UIView animateWithDuration:0.20
+                          delay:0
+         usingSpringWithDamping:0.84
+          initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.floatingBar.alpha = 1.0;
+        self.floatingBar.transform = CGAffineTransformIdentity;
+    } completion:nil];
 }
 
 - (void)openStreamDeck {
     self.inDeckMode = YES;
+    self.barExpanded = NO;
     [self.videoBridge sendPaused:YES];
     self.videoView.hidden = YES;
     self.floatingBar.hidden = YES;
@@ -406,9 +682,10 @@
     self.inDeckMode = NO;
     self.webView.hidden = YES;
     self.videoView.hidden = NO;
-    self.floatingBar.hidden = NO;
-    self.showBarBtn.hidden = YES;
     self.overlayView.hidden = YES;
+    self.showBarBtn.hidden = NO;
+    [self applyGearPositionFromRelative];
+    [self showFloatingBar];
     [self.videoBridge sendPaused:NO];
 }
 
@@ -431,6 +708,8 @@
 
 - (void)directVideoDidDisconnect {
     if (!self.inDeckMode) {
+        self.barExpanded = NO;
+        [self refreshGearButtonAppearance];
         self.videoView.hidden = YES;
         self.floatingBar.hidden = YES;
         self.showBarBtn.hidden = YES;
@@ -567,7 +846,7 @@
 
     UILabel *guideLbl = [[UILabel alloc] init];
     guideLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    guideLbl.text = @"1. Cắm cáp Type-C to Lightning từ iPad vào máy tính Windows.\n2. Mở StreamDeskIOS.exe v4.0 trên PC.\n3. Giải mã phần cứng H.264 gốc 2048×1536 • 60 FPS tự chạy ngay!";
+    guideLbl.text = @"1. Cắm cáp Type-C to Lightning từ iPad vào máy tính Windows.\n2. Mở StreamDeskIOS.exe v5.0 trên PC.\n3. Giải mã phần cứng H.264 gốc 2048×1536 • 60 FPS tự chạy ngay!";
     guideLbl.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightRegular];
     guideLbl.textColor = [UIColor colorWithRed:0.61 green:0.64 blue:0.69 alpha:1.0];
     guideLbl.numberOfLines = 0;

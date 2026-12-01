@@ -201,56 +201,91 @@
       touch-action: none;
     }
 
-    /* ================= Floating Monitor Toolbar ================= */
+    /* ================= Draggable Gear & Smart Wrapping Popover ================= */
     #toolbar {
       position: fixed;
-      top: 12px;
-      left: 50%;
-      -webkit-transform: translateX(-50%);
-      transform: translateX(-50%);
+      top: 64px;
+      left: 12px;
       background: var(--toolbar-bg);
       border: 1px solid var(--border-strong);
       border-radius: 18px;
-      padding: 6px 9px;
+      padding: 10px 11px;
       z-index: 120;
-      white-space: nowrap;
-      max-width: 96%;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
+      width: auto;
+      max-width: 440px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
     }
-    .tb-sep {
-      display: inline-block;
-      width: 1px;
-      height: 16px;
-      background: var(--border-strong);
-      vertical-align: middle;
-      margin: 0 5px;
+    .tb-head {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tb-close-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 26px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .tb-body {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      -webkit-align-items: center;
+      align-items: center;
+    }
+    #monitors {
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      -webkit-align-items: center;
+      align-items: center;
     }
     .btn {
-      display: inline-block;
-      vertical-align: middle;
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
       background: var(--surface-2);
       color: var(--ink);
       border: 1px solid var(--border);
       border-radius: 11px;
-      padding: 6px 10px;
-      margin: 0 2px;
+      padding: 7px 11px;
+      margin: 3px;
+      min-height: 32px;
       font-size: 12px;
       font-weight: 600;
       line-height: 16px;
+      white-space: nowrap;
       cursor: pointer;
     }
     .btn svg {
       width: 14px;
       height: 14px;
-      vertical-align: -2px;
-      margin-right: 4px;
+      margin-right: 5px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
       stroke-linecap: round;
       stroke-linejoin: round;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
     }
     .btn.icon-only svg { margin-right: 0; }
     .btn.active {
@@ -271,8 +306,7 @@
       border: 1px solid var(--ok);
       color: var(--ok);
       border-radius: 10px;
-      padding: 4px 8px;
-      margin: 0 4px 0 2px;
+      padding: 4px 9px;
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.2px;
@@ -283,29 +317,45 @@
       color: var(--danger);
     }
     #show-btn {
-      display: none;
       position: fixed;
       top: 12px;
-      right: 12px;
-      width: 40px;
-      height: 40px;
-      border-radius: 20px;
+      left: 12px;
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
       background: var(--toolbar-bg);
-      border: 1px solid var(--border-strong);
+      border: 1.5px solid var(--border-strong);
       color: var(--ink);
-      text-align: center;
-      padding-top: 10px;
-      z-index: 121;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      z-index: 125;
+      touch-action: none;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    }
+    #show-btn.open {
+      background: var(--accent);
+      border-color: rgba(255, 255, 255, 0.4);
+      color: var(--accent-ink);
+    }
+    #show-btn.dragging {
+      -webkit-transform: scale(1.08);
+      transform: scale(1.08);
+      opacity: 0.96;
     }
     #show-btn svg {
-      width: 18px;
-      height: 18px;
+      width: 20px;
+      height: 20px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
       stroke-linecap: round;
       stroke-linejoin: round;
+      pointer-events: none;
     }
     #tap-dot {
       position: fixed;
@@ -1621,33 +1671,32 @@
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
-  <!-- Floating Monitor Toolbar -->
+  <!-- Smart Auto-Wrapping Popover Toolbar -->
   <div id="toolbar">
-    <span id="fps-badge">Kết nối...</span>
-    <button class="btn active" id="tab-mon" onclick="switchTab('mon')">
-      <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Màn phụ
-    </button>
-    <button class="btn" id="tab-deck" onclick="switchTab('deck')">
-      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Stream Deck
-    </button>
-    <span class="tb-sep"></span>
-    <span id="monitors"></span>
-    <span class="tb-sep"></span>
-    <button class="btn" id="q-smart" onclick="setQuality('smart')">Cân bằng</button>
-    <button class="btn" id="q-fast" onclick="setQuality('fast')">Siêu nhẹ</button>
-    <button class="btn active" id="q-hd" onclick="setQuality('hd')">Siêu nét 4:4:4</button>
-    <span class="tb-sep"></span>
-    <button class="btn" id="btn-rclick" onclick="toggleRightClick()">Chuột phải</button>
-    <button class="btn" id="btn-drag" onclick="toggleDragMode()">Kéo thả</button>
-    <button class="btn icon-only" onclick="toggleKbd()" title="Bàn phím">
-      <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="7" y1="16" x2="17" y2="16"/></svg>
-    </button>
-    <button class="btn icon-only" onclick="hideBar()" title="Ẩn thanh">
-      <svg viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
-    </button>
+    <div class="tb-head">
+      <span id="fps-badge">Kết nối...</span>
+      <button class="tb-close-btn" onclick="hideBar()" title="Thu gọn">✕</button>
+    </div>
+    <div class="tb-body">
+      <button class="btn active" id="tab-mon" onclick="switchTab('mon')">
+        <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Màn phụ
+      </button>
+      <button class="btn" id="tab-deck" onclick="switchTab('deck')">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Stream Deck
+      </button>
+      <span id="monitors"></span>
+      <button class="btn" id="q-smart" onclick="setQuality('smart')">Cân bằng</button>
+      <button class="btn" id="q-fast" onclick="setQuality('fast')">Siêu nhẹ</button>
+      <button class="btn active" id="q-hd" onclick="setQuality('hd')">Siêu nét 4:4:4</button>
+      <button class="btn" id="btn-rclick" onclick="toggleRightClick()">Chuột phải</button>
+      <button class="btn" id="btn-drag" onclick="toggleDragMode()">Kéo thả</button>
+      <button class="btn" onclick="toggleKbd()" title="Bàn phím">
+        <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="7" y1="16" x2="17" y2="16"/></svg>Bàn phím
+      </button>
+    </div>
   </div>
 
-  <div id="show-btn" onclick="showBar()">
+  <div id="show-btn" class="open">
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
   </div>
   <div id="tap-dot"></div>
@@ -2570,7 +2619,12 @@
         canvas.style.width = vw + 'px';
         canvas.style.height = Math.round(vw / ratio) + 'px';
       }
-      if (isDeckTab) applyDeckOffset(0);
+      if (isDeckTab) {
+        applyDeckOffset(0);
+      } else {
+        applyGearPosFromRel();
+        positionToolbarNearGear();
+      }
     }
     window.addEventListener('resize', fitCanvasToViewport, false);
 
@@ -2595,6 +2649,7 @@
         var pLabel = prof === 'eco_30' ? '30 FPS nhẹ' : (prof === 'balanced_60' ? '1600p · 60 FPS' : 'Retina 60 FPS');
         monInfo.innerHTML = 'Màn ' + ((data.monitor || 0) + 1) + ' • ' + pLabel;
       }
+      if (!isDeckTab) positionToolbarNearGear();
     }
 
     function decodeTilePacket(buffer) {
@@ -2896,6 +2951,207 @@
     }
 
     var isNativeApp = (window.location.search.indexOf('native=1') >= 0);
+    var toolbarExpanded = true;
+    var gearRel = { rx: 0.98, ry: 0.03 };
+    var gearDragging = false;
+    var gearMoved = false;
+    var gearStartX = 0;
+    var gearStartY = 0;
+    var gearOrigL = 12;
+    var gearOrigT = 12;
+
+    (function () {
+      try {
+        var saved = localStorage.getItem('streamdesk_gear_pos');
+        if (saved) {
+          var obj = JSON.parse(saved);
+          if (typeof obj.rx === 'number' && typeof obj.ry === 'number') {
+            gearRel.rx = Math.max(0, Math.min(1, obj.rx));
+            gearRel.ry = Math.max(0, Math.min(1, obj.ry));
+          }
+        }
+      } catch (e) {}
+    })();
+
+    function getViewportSize() {
+      return {
+        w: window.innerWidth || document.documentElement.clientWidth || 1024,
+        h: window.innerHeight || document.documentElement.clientHeight || 768
+      };
+    }
+
+    function applyGearPosFromRel() {
+      var btn = document.getElementById('show-btn');
+      if (!btn) return;
+      var vp = getViewportSize();
+      var pad = 10;
+      var sz = 44;
+      var minL = pad;
+      var maxL = Math.max(minL, vp.w - sz - pad);
+      var minT = pad;
+      var maxT = Math.max(minT, vp.h - sz - pad);
+      var l = Math.round(minL + (maxL - minL) * gearRel.rx);
+      var t = Math.round(minT + (maxT - minT) * gearRel.ry);
+      btn.style.left = l + 'px';
+      btn.style.top = t + 'px';
+    }
+
+    function saveGearRel(l, t) {
+      var vp = getViewportSize();
+      var pad = 10;
+      var sz = 44;
+      var maxL = Math.max(pad + 1, vp.w - sz - pad);
+      var maxT = Math.max(pad + 1, vp.h - sz - pad);
+      gearRel.rx = Math.max(0, Math.min(1, (l - pad) / (maxL - pad)));
+      gearRel.ry = Math.max(0, Math.min(1, (t - pad) / (maxT - pad)));
+      try {
+        localStorage.setItem('streamdesk_gear_pos', JSON.stringify(gearRel));
+      } catch (e) {}
+    }
+
+    function positionToolbarNearGear() {
+      var tb = document.getElementById('toolbar');
+      var btn = document.getElementById('show-btn');
+      if (!tb || !btn || !toolbarExpanded || isDeckTab) return;
+      var vp = getViewportSize();
+      var pad = 10;
+      var gap = 10;
+      tb.style.maxWidth = Math.max(220, Math.min(440, vp.w - pad * 2)) + 'px';
+      var gl = parseFloat(btn.style.left) || pad;
+      var gt = parseFloat(btn.style.top) || pad;
+      var gw = btn.offsetWidth || 44;
+      var gh = btn.offsetHeight || 44;
+      var tw = tb.offsetWidth || 320;
+      var th = tb.offsetHeight || 110;
+
+      var y;
+      if ((vp.h - pad) - (gt + gh + gap) >= th) {
+        y = gt + gh + gap;
+      } else if ((gt - gap) - pad >= th) {
+        y = gt - gap - th;
+      } else {
+        y = Math.max(pad, Math.min(vp.h - pad - th, gt + gh * 0.5 - th * 0.5));
+      }
+
+      var x;
+      if (gl + gw * 0.5 > vp.w * 0.5) {
+        x = gl + gw - tw;
+      } else {
+        x = gl;
+      }
+      x = Math.max(pad, Math.min(vp.w - pad - tw, x));
+      tb.style.left = Math.round(x) + 'px';
+      tb.style.top = Math.round(y) + 'px';
+    }
+
+    function setGearClass() {
+      var btn = document.getElementById('show-btn');
+      if (!btn) return;
+      var cls = toolbarExpanded ? 'open' : '';
+      if (gearDragging) cls += (cls ? ' ' : '') + 'dragging';
+      btn.className = cls;
+    }
+
+    function hideBar() {
+      toolbarExpanded = false;
+      document.getElementById('toolbar').style.display = 'none';
+      setGearClass();
+    }
+
+    function showBar() {
+      toolbarExpanded = true;
+      var tb = document.getElementById('toolbar');
+      tb.style.display = 'block';
+      setGearClass();
+      positionToolbarNearGear();
+      sendWsJson({ cmd: 'status' });
+    }
+
+    function toggleBar() {
+      if (toolbarExpanded) hideBar();
+      else showBar();
+    }
+
+    // Draggable Gear Touch + Mouse Controller (iOS 12 ES5 Safe)
+    (function () {
+      var btn = document.getElementById('show-btn');
+      if (!btn) return;
+
+      function startDrag(cx, cy) {
+        gearDragging = true;
+        gearMoved = false;
+        gearStartX = cx;
+        gearStartY = cy;
+        gearOrigL = parseFloat(btn.style.left) || 12;
+        gearOrigT = parseFloat(btn.style.top) || 12;
+        setGearClass();
+      }
+
+      function moveDrag(cx, cy) {
+        if (!gearDragging) return;
+        var dx = cx - gearStartX;
+        var dy = cy - gearStartY;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+          gearMoved = true;
+        }
+        var vp = getViewportSize();
+        var pad = 10;
+        var sz = 44;
+        var nl = Math.max(pad, Math.min(vp.w - sz - pad, gearOrigL + dx));
+        var nt = Math.max(pad, Math.min(vp.h - sz - pad, gearOrigT + dy));
+        btn.style.left = Math.round(nl) + 'px';
+        btn.style.top = Math.round(nt) + 'px';
+        if (toolbarExpanded) positionToolbarNearGear();
+      }
+
+      function endDrag() {
+        if (!gearDragging) return;
+        gearDragging = false;
+        var nl = parseFloat(btn.style.left) || 12;
+        var nt = parseFloat(btn.style.top) || 12;
+        if (gearMoved) {
+          saveGearRel(nl, nt);
+          if (toolbarExpanded) positionToolbarNearGear();
+        } else {
+          toggleBar();
+        }
+        setGearClass();
+      }
+
+      btn.addEventListener('touchstart', function (e) {
+        if (e.touches.length !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        startDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }, false);
+
+      btn.addEventListener('touchmove', function (e) {
+        if (!gearDragging || e.touches.length !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }, false);
+
+      btn.addEventListener('touchend', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        endDrag();
+      }, false);
+
+      btn.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        startDrag(e.clientX, e.clientY);
+      }, false);
+
+      window.addEventListener('mousemove', function (e) {
+        if (gearDragging) moveDrag(e.clientX, e.clientY);
+      }, false);
+
+      window.addEventListener('mouseup', function () {
+        if (gearDragging) endDrag();
+      }, false);
+    })();
 
     function switchTab(tab) {
       if (tab === 'mon' && isNativeApp && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.streamdesk) {
@@ -2909,12 +3165,16 @@
       document.getElementById('tab-mon').className = isDeckTab ? 'btn' : 'btn active';
       document.getElementById('tab-deck').className = isDeckTab ? 'btn active' : 'btn';
       document.getElementById('deck-view').style.display = isDeckTab ? 'block' : 'none';
-      document.getElementById('toolbar').style.display = isDeckTab ? 'none' : 'block';
-      document.getElementById('show-btn').style.display = 'none';
+      document.getElementById('show-btn').style.display = isDeckTab ? 'none' : '';
+      document.getElementById('toolbar').style.display = (!isDeckTab && toolbarExpanded) ? 'block' : 'none';
       document.getElementById('touch-layer').style.display = isDeckTab ? 'none' : 'block';
       if (isDeckTab) {
         goDeckPage(0);
         sendWsJson({ cmd: 'status' });
+      } else {
+        applyGearPosFromRel();
+        setGearClass();
+        positionToolbarNearGear();
       }
       if (ws && ws.readyState === 1) {
         ws.send(isDeckTab ? 'p' : 'r');
@@ -2927,19 +3187,11 @@
       }, false);
     }
 
-    function hideBar() {
-      document.getElementById('toolbar').style.display = 'none';
-      document.getElementById('show-btn').style.display = 'block';
-    }
-
-    function showBar() {
-      document.getElementById('toolbar').style.display = 'block';
-      document.getElementById('show-btn').style.display = 'none';
-      sendWsJson({ cmd: 'status' });
-    }
-
+    applyGearPosFromRel();
     fitCanvasToViewport();
     window.addEventListener('load', function () {
+      applyGearPosFromRel();
+      positionToolbarNearGear();
       setTimeout(connectWebSocket, 50);
     }, false);
   </script>
