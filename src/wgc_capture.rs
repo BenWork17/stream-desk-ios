@@ -88,6 +88,14 @@ impl GpuNv12Converter {
         let enumerator = video_device.CreateVideoProcessorEnumerator(&content_desc)?;
         let processor = video_device.CreateVideoProcessor(&enumerator, 0)?;
 
+        // Disable automatic TV video filtering/de-noising (critical on AMD Vega so desktop text stays razor-sharp!)
+        video_context.VideoProcessorSetStreamFrameFormat(
+            &processor,
+            0,
+            D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+        );
+        video_context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
+
         // Crisp full-range RGB desktop -> studio BT.709 NV12
         if let Ok(vc1) = video_context.cast::<ID3D11VideoContext1>() {
             vc1.VideoProcessorSetStreamColorSpace1(

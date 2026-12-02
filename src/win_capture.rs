@@ -10,9 +10,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, ChangeDisplaySettingsExW, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
     EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetMonitorInfoW,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CDS_NORESET, CDS_UPDATEREGISTRY,
-    DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, DISP_CHANGE_SUCCESSFUL, DM_DISPLAYFREQUENCY,
-    DM_PELSHEIGHT, DM_PELSWIDTH, DM_POSITION, ENUM_CURRENT_SETTINGS, ENUM_REGISTRY_SETTINGS,
-    HBITMAP, HDC, HMONITOR, MONITORINFO, SRCCOPY,
+    DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, DISP_CHANGE_SUCCESSFUL, DM_BITSPERPEL,
+    DM_DISPLAYFREQUENCY, DM_PELSHEIGHT, DM_PELSWIDTH, DM_POSITION, ENUM_CURRENT_SETTINGS,
+    ENUM_REGISTRY_SETTINGS, HBITMAP, HDC, HMONITOR, MONITORINFO, SRCCOPY,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwareness, PROCESS_PER_MONITOR_DPI_AWARE};
@@ -1333,14 +1333,15 @@ pub fn attach_vdd_display(saved_x: i32, saved_y: i32, saved_w: u32, saved_h: u32
         return Err("Chưa cài hoặc driver Virtual Display Driver đang tắt.".to_string());
     };
     if (dd.StateFlags & 1) != 0 {
-        let _ = ensure_vdd_display_60hz();
-        return Ok("Màn 3 ảo đang bật sẵn.".to_string());
+        let msg = ensure_vdd_display_60hz();
+        return Ok(msg.unwrap_or_else(|| "Màn 3 ảo đang bật sẵn.".to_string()));
     }
 
-    let target_w = if saved_w >= 640 { saved_w } else { 2048 };
-    let target_h = if saved_h >= 480 { saved_h } else { 1536 };
+    // Never re-attach at Windows's tiny 800x600 fallback — default to Retina 2048x1536!
+    let target_w = if saved_w >= 1280 && saved_h >= 900 { saved_w } else { 2048 };
+    let target_h = if saved_w >= 1280 && saved_h >= 900 { saved_h } else { 1536 };
 
-    // Prefer exact saved resolution @ 60Hz (32bpp), then any Hz at saved res, then registry default
+    // Prefer exact target resolution @ 60Hz (32bpp), then any Hz at target res
     let mut chosen: Option<DEVMODEW> = None;
     let mut fallback_res: Option<DEVMODEW> = None;
     let mut mode_idx = 0u32;
@@ -1369,8 +1370,8 @@ pub fn attach_vdd_display(saved_x: i32, saved_y: i32, saved_w: u32, saved_h: u32
         reg_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
         if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_REGISTRY_SETTINGS, &mut reg_dm) }
             != 0
-            && reg_dm.dmPelsWidth > 0
-            && reg_dm.dmPelsHeight > 0
+            && reg_dm.dmPelsWidth >= 1280
+            && reg_dm.dmPelsHeight >= 900
         {
             reg_dm
         } else {
@@ -1384,51 +1385,124 @@ pub fn attach_vdd_display(saved_x: i32, saved_y: i32, saved_w: u32, saved_h: u32
         }
     };
 
-    let (pos_x, pos_y) = if saved_w >= 640 && saved_h >= 480 {
-        (saved_x, saved_y)
+    let primary_h = list_monitors()
+        .into_iter()
+        .find(|m| m.primary)
+        .map(|m| m.height)
+        .unwrap_or(1080);
+
+    let candidates: [(i32, i32); 2] = if saved_w >= 1280 && saved_h >= 900 {
+        [(saved_x, saved_y), (0, primary_h)]
     } else {
-        let primary_h = list_monitors()
-            .into_iter()
-            .find(|m| m.primary)
-            .map(|m| m.height)
-            .unwrap_or(1080);
-        (0, primary_h)
+        [(0, primary_h), (0, primary_h)]
     };
 
-    dm.Anonymous1.Anonymous2.dmPosition = POINTL { x: pos_x, y: pos_y };
-    dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+    let mut last_rc1 = -1;
+    let mut last_rc2 = -1;
+    for (pos_x, pos_y) in candidates {
+        dm.dmBitsPerPel = 32;
+        dm.Anonymous1.Anonymous2.dmPosition = POINTL { x: pos_x, y: pos_y };
+        dm.dmFields =
+            DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
 
-    let rc1 = unsafe {
-        ChangeDisplaySettingsExW(
-            dd.DeviceName.as_ptr(),
-            &dm,
-            ptr::null_mut(),
-            CDS_UPDATEREGISTRY | CDS_NORESET,
-            ptr::null(),
-        )
-    };
-    let rc2 = unsafe {
-        ChangeDisplaySettingsExW(ptr::null(), ptr::null(), ptr::null_mut(), 0, ptr::null())
-    };
-
-    if rc1 == DISP_CHANGE_SUCCESSFUL && rc2 == DISP_CHANGE_SUCCESSFUL {
-        return Ok(format!(
-            "Đã bật lại Màn 3 ảo ({}×{} @ {}Hz).",
-            dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency
-        ));
+        let rc1 = unsafe {
+            ChangeDisplaySettingsExW(
+                dd.DeviceName.as_ptr(),
+                &dm,
+                ptr::null_mut(),
+                CDS_UPDATEREGISTRY | CDS_NORESET,
+                ptr::null(),
+            )
+        };
+        let rc2 = unsafe {
+            ChangeDisplaySettingsExW(ptr::null(), ptr::null(), ptr::null_mut(), 0, ptr::null())
+        };
+        last_rc1 = rc1;
+        last_rc2 = rc2;
+        if rc1 == DISP_CHANGE_SUCCESSFUL && rc2 == DISP_CHANGE_SUCCESSFUL {
+            return Ok(format!(
+                "Đã bật lại Màn 3 ảo ({}×{} @ {}Hz).",
+                dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency
+            ));
+        }
     }
 
-    // Fallback: ask Windows DisplaySwitch to extend desktop cleanly (zero UAC!)
+    // Fallback: ask Windows DisplaySwitch to extend desktop cleanly, then IMMEDIATELY upgrade off 800x600!
     let _ = std::process::Command::new("DisplaySwitch.exe")
         .arg("/extend")
         .creation_flags(0x0800_0000)
         .status();
     std::thread::sleep(std::time::Duration::from_millis(650));
-    let _ = ensure_vdd_display_60hz();
+    let _ = set_vdd_resolution(target_w, target_h, 60);
     if get_vdd_display_state().map(|s| s.attached).unwrap_or(false) {
-        Ok("Đã bật lại Màn 3 ảo qua chế độ Extend.".to_string())
+        Ok(format!(
+            "Đã bật lại Màn 3 ảo ({}×{} @ 60Hz).",
+            target_w, target_h
+        ))
     } else {
-        Err(format!("Không bật lại được Màn 3 ảo (mã {}, {}).", rc1, rc2))
+        Err(format!(
+            "Không bật lại được Màn 3 ảo (mã {}, {}).",
+            last_rc1, last_rc2
+        ))
+    }
+}
+
+/// Switch Virtual Display Driver (Root\MttVDD) to an exact Retina resolution & refresh rate (zero UAC!).
+pub fn set_vdd_resolution(target_w: u32, target_h: u32, target_hz: u32) -> Result<String, String> {
+    let Some(dd) = find_mtt_vdd_device() else {
+        return Err("Không tìm thấy Virtual Display Driver.".to_string());
+    };
+    if (dd.StateFlags & 1) == 0 {
+        return Err("Màn 3 ảo đang tắt — hãy bật lại trước.".to_string());
+    }
+
+    let mut chosen: Option<DEVMODEW> = None;
+    let mut fallback: Option<DEVMODEW> = None;
+    let mut mode_idx = 0u32;
+    loop {
+        let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), mode_idx, &mut dm) } == 0 {
+            break;
+        }
+        mode_idx += 1;
+        if dm.dmPelsWidth == target_w && dm.dmPelsHeight == target_h && dm.dmBitsPerPel == 32 {
+            if dm.dmDisplayFrequency == target_hz {
+                chosen = Some(dm);
+                break;
+            }
+            if fallback.is_none() {
+                fallback = Some(dm);
+            }
+        }
+    }
+
+    let Some(mut dm_new) = chosen.or(fallback) else {
+        return Err(format!(
+            "Màn 3 ảo không có chế độ {}×{} trong vdd_settings.xml.",
+            target_w, target_h
+        ));
+    };
+    dm_new.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
+    let rc = unsafe {
+        ChangeDisplaySettingsExW(
+            dd.DeviceName.as_ptr(),
+            &dm_new,
+            ptr::null_mut(),
+            CDS_UPDATEREGISTRY,
+            ptr::null(),
+        )
+    };
+    if rc == DISP_CHANGE_SUCCESSFUL {
+        Ok(format!(
+            "Đã đặt Màn 3 ảo về chuẩn Retina {}×{} @ {}Hz!",
+            dm_new.dmPelsWidth, dm_new.dmPelsHeight, dm_new.dmDisplayFrequency
+        ))
+    } else {
+        Err(format!(
+            "Windows từ chối đặt Màn 3 về {}×{} (mã {}).",
+            target_w, target_h, rc
+        ))
     }
 }
 
@@ -1524,8 +1598,8 @@ pub fn set_mpo_enabled(enable: bool) {
     shell_execute_hidden("runas", "cmd.exe", params, "");
 }
 
-/// Automatically lock Virtual Display Driver (Monitor 3) to 60 Hz when Windows defaulted it to 90–244 Hz.
-/// Matches iPad's native 60 Hz panel 1:1, removes 90->60Hz 3:2 frame-pacing judder, and reduces AMD iGPU DWM load.
+/// Automatically rescue Virtual Display Driver from Windows's tiny 800×600 fallback -> 2048×1536 @ 60Hz,
+/// and lock high refresh rates (90–244 Hz) to 60 Hz to match iPad's native 60 Hz panel 1:1.
 /// Strictly ignores all physical monitors (NVIDIA 240Hz, laptop 144Hz, etc.).
 pub fn ensure_vdd_display_60hz() -> Option<String> {
     let dd = find_mtt_vdd_device()?;
@@ -1539,6 +1613,18 @@ pub fn ensure_vdd_display_60hz() -> Option<String> {
         == 0
     {
         return None;
+    }
+
+    // Rescue tiny fallback resolution (e.g. 800x600) straight back to crisp Retina 2048x1536 @ 60Hz!
+    if cur_dm.dmPelsWidth < 1280 || cur_dm.dmPelsHeight < 900 {
+        let old_w = cur_dm.dmPelsWidth;
+        let old_h = cur_dm.dmPelsHeight;
+        if set_vdd_resolution(2048, 1536, 60).is_ok() {
+            return Some(format!(
+                "Đã tự khôi phục Màn ảo từ {}×{} lên chuẩn Retina 2048×1536 @ 60Hz!",
+                old_w, old_h
+            ));
+        }
     }
 
     if cur_dm.dmDisplayFrequency <= 60 {

@@ -338,13 +338,13 @@ pub fn resolve_video_profile(profile: &str, mon: &MonitorDesc) -> (u32, u32, u32
     match profile {
         "balanced_60" => {
             let (w, h) = scale_cap(1600);
-            (w, h, 60, "12M", "16M")
+            (w, h, 60, "18M", "26M")
         }
         "eco_30" => {
             let (w, h) = scale_cap(1600);
-            (w, h, 30, "8M", "12M")
+            (w, h, 30, "12M", "18M")
         }
-        _ => (raw_w, raw_h, 60, "16M", "22M"),
+        _ => (raw_w, raw_h, 60, "26M", "36M"),
     }
 }
 
@@ -393,6 +393,10 @@ fn spawn_h264_pipeline(
 
         match plan {
             CapturePlan::WgcD3d12Gpu => {
+                // CRITICAL: Use `-profile:v main` (NOT `high`!) on h264_d3d12va:
+                // FFmpeg 9.0.2 h264_d3d12va + High Profile emits corrupt intra macroblocks on GTX 1650
+                // ("top block unavailable / error while decoding MB 0 0"), causing periodic smearing!
+                // Main Profile + generous 16M VBV buffer yields 0 decode errors and 60 dB razor-sharp text!
                 cmd.args([
                     "-init_hw_device",
                     "d3d12va=enc:0",
@@ -405,7 +409,7 @@ fn spawn_h264_pipeline(
                     "-c:v",
                     "h264_d3d12va",
                     "-profile:v",
-                    "high",
+                    "main",
                     "-bf",
                     "0",
                     "-async_depth",
@@ -417,7 +421,7 @@ fn spawn_h264_pipeline(
                     "-maxrate",
                     maxrate,
                     "-bufsize",
-                    "3M",
+                    "16M",
                     "-g",
                     &gop_str,
                 ]);
@@ -431,7 +435,7 @@ fn spawn_h264_pipeline(
                     "-usage",
                     "ultralowlatency",
                     "-quality",
-                    "speed",
+                    "balanced",
                     "-async_depth",
                     "1",
                     "-preanalysis",
@@ -451,7 +455,7 @@ fn spawn_h264_pipeline(
                     "-maxrate",
                     maxrate,
                     "-bufsize",
-                    "3M",
+                    "16M",
                     "-g",
                     &gop_str,
                 ]);

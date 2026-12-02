@@ -7,7 +7,7 @@ use crate::tray;
 use crate::win_capture::{
     attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz, get_vdd_display_state,
     is_mpo_disabled, pin_vdd_xml_to_igpu, repair_vdd_driver, set_mpo_enabled,
-    set_vdd_refresh_rate, shell_execute, VddDisplayState,
+    set_vdd_refresh_rate, set_vdd_resolution, shell_execute, VddDisplayState,
 };
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
@@ -394,8 +394,10 @@ impl StreamDeskGui {
                 startup_note = Some(msg);
             }
         }
+        let hz_msg = ensure_vdd_display_60hz();
+        app.vdd_display_state = get_vdd_display_state();
         if let Some(st) = app.vdd_display_state {
-            if st.attached && st.width >= 640 && st.height >= 480 {
+            if st.attached && st.width >= 1280 && st.height >= 900 {
                 app.cfg.vdd_saved_x = st.pos_x;
                 app.cfg.vdd_saved_y = st.pos_y;
                 app.cfg.vdd_saved_w = st.width;
@@ -403,8 +405,6 @@ impl StreamDeskGui {
                 app.save_cfg();
             }
         }
-        let hz_msg = ensure_vdd_display_60hz();
-        app.vdd_display_state = get_vdd_display_state();
         app.start_all();
         if let Some(m) = hz_msg.or(startup_note) {
             app.set_log(m);
@@ -415,7 +415,7 @@ impl StreamDeskGui {
     fn detach_vdd_now(&mut self) {
         match detach_vdd_display() {
             Ok(prev) => {
-                if prev.width >= 640 && prev.height >= 480 {
+                if prev.width >= 1280 && prev.height >= 900 {
                     self.cfg.vdd_saved_x = prev.pos_x;
                     self.cfg.vdd_saved_y = prev.pos_y;
                     self.cfg.vdd_saved_w = prev.width;
@@ -979,13 +979,19 @@ impl StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
+                                let low_res = vstate.attached
+                                    && (vstate.width < 1600 || vstate.height < 1200);
                                 let (st_txt, st_col) = if vstate.attached {
                                     (
                                         format!(
-                                            "Màn 3 ảo: Đang bật ({}×{} • {}Hz)",
+                                            "Màn ảo: {}×{} • {}Hz",
                                             vstate.width, vstate.height, vstate.hz
                                         ),
-                                        pal.ok,
+                                        if low_res {
+                                            egui::Color32::from_rgb(245, 158, 11)
+                                        } else {
+                                            pal.ok
+                                        },
                                     )
                                 } else {
                                     ("Màn 3 ảo: Đã tắt (laptop gọn 2 màn)".to_string(), pal.ink_2)
@@ -1009,6 +1015,36 @@ impl StreamDeskGui {
                                             .clicked()
                                         {
                                             self.detach_vdd_now();
+                                        }
+                                        if low_res
+                                            && ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("Đặt 2048×1536")
+                                                            .size(11.2)
+                                                            .strong()
+                                                            .color(egui::Color32::from_rgb(17, 18, 20)),
+                                                    )
+                                                    .fill(egui::Color32::from_rgb(245, 158, 11))
+                                                    .corner_radius(8.0),
+                                                )
+                                                .on_hover_text("Nâng ngay Màn ảo về chuẩn Retina 2048×1536 @ 60Hz")
+                                                .clicked()
+                                        {
+                                            match set_vdd_resolution(2048, 1536, 60) {
+                                                Ok(msg) => {
+                                                    std::thread::sleep(Duration::from_millis(160));
+                                                    self.engine.refresh_monitors();
+                                                    self.vdd_display_state = get_vdd_display_state();
+                                                    if let Some(s) = self.vdd_display_state {
+                                                        self.cfg.vdd_saved_w = s.width;
+                                                        self.cfg.vdd_saved_h = s.height;
+                                                        self.save_cfg();
+                                                    }
+                                                    self.set_log(msg);
+                                                }
+                                                Err(e) => self.set_log(e),
+                                            }
                                         }
                                     } else if ui
                                         .add(
@@ -3407,7 +3443,7 @@ impl Drop for StreamDeskGui {
         tray::remove_tray_icon();
         if self.cfg.auto_toggle_vdd_with_app {
             if let Ok(prev) = detach_vdd_display() {
-                if prev.width >= 640 && prev.height >= 480 {
+                if prev.width >= 1280 && prev.height >= 900 {
                     self.cfg.vdd_saved_x = prev.pos_x;
                     self.cfg.vdd_saved_y = prev.pos_y;
                     self.cfg.vdd_saved_w = prev.width;
@@ -3486,7 +3522,7 @@ impl eframe::App for StreamDeskGui {
                         .inner_margin(egui::Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v5.0")
+                                egui::RichText::new("v5.2")
                                     .size(11.0)
                                     .monospace()
                                     .color(pal.ink_2),
