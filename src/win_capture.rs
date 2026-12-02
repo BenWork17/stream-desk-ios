@@ -1447,7 +1447,8 @@ pub fn attach_vdd_display(saved_x: i32, saved_y: i32, saved_w: u32, saved_h: u32
     }
 }
 
-/// Switch Virtual Display Driver (Root\MttVDD) to an exact Retina resolution & refresh rate (zero UAC!).
+/// Switch Virtual Display Driver (Root\MttVDD) to an exact Retina resolution & refresh rate (zero UAC!),
+/// automatically adjusting `dmPosition` so growing from 800×600 -> 2048×1536 NEVER overlaps Primary!
 pub fn set_vdd_resolution(target_w: u32, target_h: u32, target_hz: u32) -> Result<String, String> {
     let Some(dd) = find_mtt_vdd_device() else {
         return Err("Không tìm thấy Virtual Display Driver.".to_string());
@@ -1455,6 +1456,12 @@ pub fn set_vdd_resolution(target_w: u32, target_h: u32, target_hz: u32) -> Resul
     if (dd.StateFlags & 1) == 0 {
         return Err("Màn 3 ảo đang tắt — hãy bật lại trước.".to_string());
     }
+
+    let mut cur_dm: DEVMODEW = unsafe { std::mem::zeroed() };
+    cur_dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    let has_cur =
+        unsafe { EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur_dm) }
+            != 0;
 
     let mut chosen: Option<DEVMODEW> = None;
     let mut fallback: Option<DEVMODEW> = None;
@@ -1483,27 +1490,65 @@ pub fn set_vdd_resolution(target_w: u32, target_h: u32, target_hz: u32) -> Resul
             target_w, target_h
         ));
     };
-    dm_new.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
-    let rc = unsafe {
-        ChangeDisplaySettingsExW(
-            dd.DeviceName.as_ptr(),
-            &dm_new,
-            ptr::null_mut(),
-            CDS_UPDATEREGISTRY,
-            ptr::null(),
-        )
-    };
-    if rc == DISP_CHANGE_SUCCESSFUL {
-        Ok(format!(
-            "Đã đặt Màn 3 ảo về chuẩn Retina {}×{} @ {}Hz!",
-            dm_new.dmPelsWidth, dm_new.dmPelsHeight, dm_new.dmDisplayFrequency
-        ))
-    } else {
-        Err(format!(
-            "Windows từ chối đặt Màn 3 về {}×{} (mã {}).",
-            target_w, target_h, rc
-        ))
+
+    // Compute non-overlapping position candidates (e.g. if currently on LEFT at x=-800 with w=800,
+    // growing to w=2048 MUST shift x to -2048 so right edge stays flush at x=0 instead of overlapping Primary!).
+    let mons = list_monitors();
+    let (prim_w, prim_h) = mons
+        .iter()
+        .find(|m| m.primary)
+        .map(|m| (m.width, m.height))
+        .unwrap_or((1920, 1080));
+
+    let mut pos_candidates: Vec<(i32, i32)> = Vec::new();
+    if has_cur {
+        let cur_pos = unsafe { cur_dm.Anonymous1.Anonymous2.dmPosition };
+        let cw = cur_dm.dmPelsWidth as i32;
+        let ch = cur_dm.dmPelsHeight as i32;
+        if cur_pos.x < 0 {
+            // Keep right edge flush (e.g. -800 + 800 - 2048 = -2048)
+            pos_candidates.push((cur_pos.x + cw - target_w as i32, 0));
+        } else if cur_pos.y < 0 {
+            // Keep bottom edge flush
+            pos_candidates.push((cur_pos.x, cur_pos.y + ch - target_h as i32));
+        } else {
+            pos_candidates.push((cur_pos.x, cur_pos.y));
+        }
     }
+    pos_candidates.push((0, prim_h));
+    pos_candidates.push((prim_w, 0));
+    pos_candidates.push((-(target_w as i32), 0));
+
+    let mut last_rc = -1;
+    for (px, py) in pos_candidates {
+        dm_new.Anonymous1.Anonymous2.dmPosition = POINTL { x: px, y: py };
+        dm_new.dmFields =
+            DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
+        let rc1 = unsafe {
+            ChangeDisplaySettingsExW(
+                dd.DeviceName.as_ptr(),
+                &dm_new,
+                ptr::null_mut(),
+                CDS_UPDATEREGISTRY | CDS_NORESET,
+                ptr::null(),
+            )
+        };
+        let rc2 = unsafe {
+            ChangeDisplaySettingsExW(ptr::null(), ptr::null(), ptr::null_mut(), 0, ptr::null())
+        };
+        if rc1 == DISP_CHANGE_SUCCESSFUL && rc2 == DISP_CHANGE_SUCCESSFUL {
+            return Ok(format!(
+                "Đã đặt Màn 3 ảo về chuẩn Retina {}×{} @ {}Hz!",
+                dm_new.dmPelsWidth, dm_new.dmPelsHeight, dm_new.dmDisplayFrequency
+            ));
+        }
+        last_rc = if rc1 != DISP_CHANGE_SUCCESSFUL { rc1 } else { rc2 };
+    }
+
+    Err(format!(
+        "Windows từ chối đặt Màn 3 về {}×{} (mã {}).",
+        target_w, target_h, last_rc
+    ))
 }
 
 /// Set Virtual Display Driver (Root\MttVDD) refresh rate cleanly (e.g. 60 Hz or 120 Hz) without UAC!

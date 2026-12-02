@@ -1,6 +1,8 @@
 use crate::server::SharedEngine;
 use crate::usb_mux::{connect_usbmux_raw, IPAD_VIDEO_PORT};
-use crate::wgc_capture::{is_wgc_supported, run_wgc_nv12_pump};
+use crate::wgc_capture::{
+    is_wgc_supported, preferred_d3d12_encode_adapter, run_wgc_nv12_pump,
+};
 use crate::win_capture::{find_dxgi_for_monitor, handle_touch_input, MonitorDesc};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
@@ -397,9 +399,10 @@ fn spawn_h264_pipeline(
                 // FFmpeg 9.0.2 h264_d3d12va + High Profile emits corrupt intra macroblocks on GTX 1650
                 // ("top block unavailable / error while decoding MB 0 0"), causing periodic smearing!
                 // Main Profile + generous 16M VBV buffer yields 0 decode errors and 60 dB razor-sharp text!
+                let enc_dev = format!("d3d12va=enc:{}", preferred_d3d12_encode_adapter());
                 cmd.args([
                     "-init_hw_device",
-                    "d3d12va=enc:0",
+                    &enc_dev,
                     "-filter_hw_device",
                     "enc",
                     "-vf",

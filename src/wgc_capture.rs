@@ -395,6 +395,25 @@ fn find_adapter_for_monitor(mon: &MonitorDesc) -> Option<IDXGIAdapter> {
     fallback_origin
 }
 
+/// Pick the best DXGI adapter index for `d3d12va` H.264 hardware encoding:
+/// prefers discrete NVIDIA (`0x10DE`) regardless of HDMI plug/unplug ordering, falling back to `0`.
+pub fn preferred_d3d12_encode_adapter() -> u32 {
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return 0;
+    };
+    for idx in 0..8u32 {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(idx) }) else {
+            break;
+        };
+        if let Ok(desc) = unsafe { adapter.GetDesc1() } {
+            if desc.VendorId == 0x10DE {
+                return idx;
+            }
+        }
+    }
+    0
+}
+
 /// Quick check whether Windows.Graphics.Capture is supported on this OS build (Windows 10 1903+ / Windows 11).
 pub fn is_wgc_supported() -> bool {
     unsafe {
