@@ -1,0 +1,86 @@
+name: Build Android Companion APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Prepare APK signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android-app/release.jks
+            echo "Using repository secret signing keystore."
+          else
+            keytool -genkeypair -v \
+              -keystore android-app/release.jks \
+              -storetype PKCS12 \
+              -alias streamdesk \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass streamdesk \
+              -keypass streamdesk \
+              -dname "CN=StreamDesk, OU=Mobile, O=BenWork, L=HCM, S=VN, C=VN"
+            echo "Generated standalone release signing keystore for installable APK."
+          fi
+
+      - name: Build signed StreamDesk-Android.apk (minSdk 24, targetSdk 35)
+        working-directory: android-app
+        env:
+          KEYSTORE_PATH: release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'streamdesk' }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'streamdesk' }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'streamdesk' }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          mkdir -p build/out
+          cp app/build/outputs/apk/release/app-release.apk build/out/StreamDesk-Android.apk
+          ls -lh build/out/StreamDesk-Android.apk
+
+      - name: Upload StreamDesk-Android.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StreamDesk-Android-apk
+          path: android-app/build/out/StreamDesk-Android.apk
+
+      - name: Publish to GitHub Release (android-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest android-app/build/out/StreamDesk-Android.apk --clobber
+          else
+            gh release create android-latest android-app/build/out/StreamDesk-Android.apk \
+              --title "StreamDesk Android Companion App (USB ADB + Wi-Fi H.264 60 FPS)" \
+              --notes "Cài file StreamDesk-Android.apk lên điện thoại hoặc máy tính bảng Android (Android 7.0 – 15+). Hỗ trợ cáp USB siêu mượt qua ADB reverse (< 2 ms) hoặc Wi-Fi LAN 60 FPS giải mã phần cứng MediaCodec, S Pen / Stylus, Zoom 4× và Trackpad."
+          fi

@@ -7061,7 +7061,8 @@
       showToast('Chất lượng: ' + ql, 'ok');
     }
 
-    var isNativeApp = (window.location.search.indexOf('native=1') >= 0);
+    var isAndroidApp = (window.location.search.indexOf('android=1') >= 0) || !!(window.StreamDeskAndroid && typeof window.StreamDeskAndroid.showNativeVideo === 'function');
+    var isNativeApp = (window.location.search.indexOf('native=1') >= 0) || isAndroidApp;
     var toolbarExpanded = true;
     var gearRel = { rx: 0.98, ry: 0.03 };
     var gearDragging = false;
@@ -7351,12 +7352,21 @@
     })();
 
     function switchTab(tab) {
-      if (tab === 'mon' && isNativeApp && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.streamdesk) {
-        try {
-          window.webkit.messageHandlers.streamdesk.postMessage({ action: 'show_native_video' });
-          if (ws && ws.readyState === 1) ws.send('p');
-          return;
-        } catch (e) {}
+      if (tab === 'mon' && isNativeApp) {
+        if (window.StreamDeskAndroid && typeof window.StreamDeskAndroid.showNativeVideo === 'function') {
+          try {
+            window.StreamDeskAndroid.showNativeVideo(true);
+            if (ws && ws.readyState === 1) ws.send('p');
+            return;
+          } catch (e) {}
+        }
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.streamdesk) {
+          try {
+            window.webkit.messageHandlers.streamdesk.postMessage({ action: 'show_native_video' });
+            if (ws && ws.readyState === 1) ws.send('p');
+            return;
+          } catch (e) {}
+        }
       }
       isDeckTab = (tab === 'deck');
       if (isDeckTab) closeKbd();

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sleek Monitor + Studio Accent Glyph -->
+    <path
+        android:fillColor="#F97316"
+        android:pathData="M28,32 C25.8,32 24,33.8 24,36 L24,66 C24,68.2 25.8,70 28,70 L80,70 C82.2,70 84,68.2 84,66 L84,36 C84,33.8 82.2,32 80,32 Z" />
+    <path
+        android:fillColor="#111214"
+        android:pathData="M30,38 L78,38 L78,64 L30,64 Z" />
+    <path
+        android:fillColor="#F3F4F6"
+        android:pathData="M44,74 L64,74 C65.1,74 66,74.9 66,76 C66,77.1 65.1,78 64,78 L44,78 C42.9,78 42,77.1 42,76 C42,74.9 42.9,74 44,74 Z" />
+    <!-- 2x2 Stream Deck pads inside screen -->
+    <path
+        android:fillColor="#F97316"
+        android:pathData="M35,43 h17 v8 h-17 z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M56,43 h17 v8 h-17 z" />
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M35,54 h17 v6 h-17 z" />
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M56,54 h17 v6 h-17 z" />
+</vector>

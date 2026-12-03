@@ -301,6 +301,7 @@ pub struct StreamDeskGui {
     net_video_stop: Arc<AtomicBool>,
     capture_thread: Option<std::thread::JoinHandle<()>>,
     telemetry_thread: Option<std::thread::JoinHandle<()>>,
+    adb_thread: Option<std::thread::JoinHandle<()>>,
     tunnel_child: Option<Child>,
     tunnel_state: Arc<Mutex<TunnelState>>,
     is_running: bool,
@@ -369,6 +370,7 @@ impl StreamDeskGui {
             net_video_stop: Arc::new(AtomicBool::new(false)),
             capture_thread: None,
             telemetry_thread: None,
+            adb_thread: None,
             tunnel_child: None,
             tunnel_state: Arc::new(Mutex::new(TunnelState {
                 quick_url: String::new(),
@@ -582,6 +584,13 @@ impl StreamDeskGui {
             crate::usb_mux::IPAD_VIDEO_PORT,
             Arc::clone(&self.net_video_stop),
         );
+        self.adb_thread = Some(crate::adb_bridge::start_adb_bridge_with_root(
+            Some(self.root_dir.clone()),
+            self.cfg.port,
+            crate::usb_mux::IPAD_VIDEO_PORT,
+            Arc::clone(&self.engine.adb_status),
+            Arc::clone(&self.net_video_stop),
+        ));
 
         let router = build_router(Arc::clone(&self.engine));
         let port = self.cfg.port;
@@ -788,6 +797,9 @@ impl StreamDeskGui {
             let _ = handle.join();
         }
         if let Some(handle) = self.telemetry_thread.take() {
+            let _ = handle.join();
+        }
+        if let Some(handle) = self.adb_thread.take() {
             let _ = handle.join();
         }
         self.set_log("Đã dừng hoàn toàn Server và Tunnel.");
@@ -1309,14 +1321,15 @@ impl StreamDeskGui {
                     .show(ui, |ui| {
                 if self.cfg.mode == NetMode::UsbLightning {
                     let usb = self.engine.get_usb_status();
+                    let adb = self.engine.get_adb_status();
                     ui.label(
-                        egui::RichText::new("Kết nối trực tiếp Type-C to Lightning")
+                        egui::RichText::new("Kết nối USB trực tiếp (iOS & Android)")
                             .size(16.5)
                             .strong()
                             .color(pal.ink),
                     );
                     ui.label(
-                        egui::RichText::new("Truyền hình 4:4:4 và Stream Deck thẳng qua dây USB — không cần mạng.")
+                        egui::RichText::new("Truyền hình H.264 60–120 FPS và Stream Deck thẳng qua dây USB — không cần mạng.")
                             .size(12.0)
                             .color(pal.ink_2),
                     );
@@ -1424,6 +1437,87 @@ impl StreamDeskGui {
                             );
                         }
                     }
+
+                    ui.add_space(12.0);
+                    // Android USB (ADB Reverse) live card
+                    let adb_ready = adb.active_serial.is_some();
+                    let adb_unauth = adb.devices.iter().any(|d| d.state == "unauthorized");
+                    let adb_border = if adb_ready {
+                        pal.ok
+                    } else if adb_unauth {
+                        pal.accent
+                    } else {
+                        pal.border
+                    };
+                    egui::Frame::NONE
+                        .fill(pal.well)
+                        .corner_radius(13.0)
+                        .stroke(egui::Stroke::new(1.0_f32, adb_border))
+                        .inner_margin(egui::Margin::same(13))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new("Android USB (ADB Reverse)")
+                                        .size(13.0)
+                                        .strong()
+                                        .color(pal.ink),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let (pill_txt, pill_col) = if adb_ready {
+                                        ("Sẵn sàng :8585 & :8587 ✓", pal.ok)
+                                    } else if adb_unauth {
+                                        ("Cần bấm Cho phép USB", pal.accent)
+                                    } else if adb.adb_available {
+                                        ("ADB sẵn sàng", pal.ink_2)
+                                    } else {
+                                        ("Chưa thấy ADB", pal.ink_2)
+                                    };
+                                    ui.label(egui::RichText::new(pill_txt).size(11.6).strong().color(pill_col));
+                                });
+                            });
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(&adb.status_text)
+                                    .size(11.6)
+                                    .color(if adb_ready { pal.ok } else { pal.ink_2 }),
+                            );
+                            if !adb.devices.is_empty() {
+                                ui.add_space(4.0);
+                                for dev in &adb.devices {
+                                    let rev_tag = if dev.reversed { " · ADB :8585/:8587 ✓" } else { "" };
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "• {} ({}) [{}]{}",
+                                            dev.model, dev.serial, dev.state, rev_tag
+                                        ))
+                                        .size(11.3)
+                                        .monospace()
+                                        .color(if dev.reversed { pal.ink } else { pal.ink_2 }),
+                                    );
+                                }
+                            }
+                            ui.add_space(6.0);
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Tải StreamDesk-Android.apk (GitHub Releases)")
+                                            .size(11.8)
+                                            .color(pal.ink),
+                                    )
+                                    .fill(pal.surface_2)
+                                    .corner_radius(8.0)
+                                    .min_size(egui::vec2(ui.available_width(), 30.0)),
+                                )
+                                .clicked()
+                            {
+                                shell_execute(
+                                    "open",
+                                    "https://github.com/BenWork17/stream-desk-ios/releases/tag/android-latest",
+                                    "",
+                                    "",
+                                );
+                            }
+                        });
 
                     if let Some(tether_ip) = usb.tether_ip {
                         let tether_url = format!("http://{}:{}/?pin={}", tether_ip, self.cfg.port, self.cfg.pin);
@@ -3829,6 +3923,7 @@ impl eframe::App for StreamDeskGui {
                                     .color(pal.ink_2),
                             );
                         });
+                    let adb_st = self.engine.get_adb_status();
                     if usb_st.connected || !status.video_engine.is_empty() {
                         let badge_text = if usb_st.connected {
                             if !status.video_engine.is_empty() {
@@ -3847,6 +3942,27 @@ impl eframe::App for StreamDeskGui {
                             .show(ui, |ui| {
                                 ui.label(
                                     egui::RichText::new(badge_text)
+                                        .size(11.0)
+                                        .strong()
+                                        .color(pal.ok),
+                                );
+                            });
+                    }
+                    if let Some(ref serial) = adb_st.active_serial {
+                        let model = adb_st
+                            .devices
+                            .iter()
+                            .find(|d| &d.serial == serial)
+                            .map(|d| d.model.as_str())
+                            .unwrap_or("Android");
+                        egui::Frame::NONE
+                            .fill(pal.surface)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.ok))
+                            .corner_radius(8.0)
+                            .inner_margin(egui::Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("⚡ ADB · {}", model))
                                         .size(11.0)
                                         .strong()
                                         .color(pal.ok),

@@ -1,3 +1,4 @@
+use crate::adb_bridge::AdbStatus;
 use crate::audio::{apply_audio_control, list_audio_mixer, toggle_mic_mute, AudioControlReq};
 use crate::clipboard::{get_clipboard_snapshot, is_valid_http_url, set_clipboard_text};
 use crate::config::{app_root_dir, load_or_create_config, save_config, DeckPage, MobileUiConfig};
@@ -253,6 +254,7 @@ pub struct EngineStatus {
     pub clients: usize,
     pub touch_ready: bool,
     pub screens: Vec<MonitorDesc>,
+    pub adb: AdbStatus,
 }
 
 struct FrameStore {
@@ -332,6 +334,7 @@ pub struct SharedEngine {
     pub media_thumb: Arc<RwLock<MediaThumbnail>>,
     media_cmd_tx: RwLock<Option<std::sync::mpsc::Sender<MediaCmd>>>,
     pub usb_mgr: Arc<UsbBridgeManager>,
+    pub adb_status: Arc<RwLock<AdbStatus>>,
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
     event_tx: broadcast::Sender<String>,
@@ -391,6 +394,7 @@ impl SharedEngine {
             media_thumb: Arc::new(RwLock::new(MediaThumbnail::default())),
             media_cmd_tx: RwLock::new(None),
             usb_mgr: UsbBridgeManager::new(),
+            adb_status: Arc::new(RwLock::new(AdbStatus::default())),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
                 latest_is_full_frame: false,
@@ -589,6 +593,10 @@ impl SharedEngine {
         self.usb_mgr.get_status()
     }
 
+    pub fn get_adb_status(&self) -> AdbStatus {
+        self.adb_status.read().unwrap().clone()
+    }
+
     pub fn get_vdd_health(&self) -> VddHealth {
         self.vdd_health.read().unwrap().clone()
     }
@@ -709,6 +717,7 @@ impl SharedEngine {
             clients: self.active_clients.load(Ordering::Relaxed),
             touch_ready: true,
             screens: mons,
+            adb: self.get_adb_status(),
         }
     }
 
@@ -1162,6 +1171,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/clipboard", get(route_clipboard_get).post(route_clipboard_post))
         .route("/api/media/thumbnail", get(route_media_thumbnail))
         .route("/api/usb", get(route_usb))
+        .route("/api/adb", get(route_adb))
         .route("/api/vdd", get(route_vdd))
         .route("/api/config", get(route_config))
         .route("/api/deck-pages", post(route_deck_pages_post))
@@ -1499,6 +1509,18 @@ async fn route_usb(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     Json(eng.get_usb_status()).into_response()
+}
+
+async fn route_adb(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    Json(eng.get_adb_status()).into_response()
 }
 
 async fn route_vdd(

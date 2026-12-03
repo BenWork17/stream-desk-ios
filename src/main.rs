@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod adb_bridge;
 mod audio;
 mod clipboard;
 mod config;
@@ -302,9 +303,10 @@ fn main() -> eframe::Result<()> {
         cfg_mig.normalize_deck_pages();
         let deck_pages_ok = !cfg_mig.deck_pages.is_empty();
         let vdd_res_count = win_capture::MULTI_DEVICE_VDD_RES.len();
+        let adb_framing = adb_bridge::self_test_adb_framing();
 
         log.push_str(&format!(
-            "11:multi_device_ok:hs_v1={} hs_v2={} hs_v2_deny={} caps={} prof={} audio={} clip={} deck_pages={} vdd_res={}\n",
+            "11:multi_device_ok:hs_v1={} hs_v2={} hs_v2_deny={} caps={} prof={} audio={} clip={} deck_pages={} vdd_res={} adb_framing={}\n",
             hs_v1_ok,
             hs_v2_ok,
             hs_v2_deny_ok,
@@ -313,10 +315,11 @@ fn main() -> eframe::Result<()> {
             audio_ok,
             clip_ok,
             deck_pages_ok,
-            vdd_res_count
+            vdd_res_count,
+            adb_framing
         ));
         let _ = std::fs::write("selftest.log", &log);
-        if !(hs_v1_ok && hs_v2_ok && hs_v2_deny_ok && caps_ok && prof_ok && audio_ok && clip_ok && deck_pages_ok) {
+        if !(hs_v1_ok && hs_v2_ok && hs_v2_deny_ok && caps_ok && prof_ok && audio_ok && clip_ok && deck_pages_ok && adb_framing) {
             std::process::exit(1);
         }
         return Ok(());
