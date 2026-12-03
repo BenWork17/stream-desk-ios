@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>4.0</string>
+    <string>6.0</string>
     <key>CFBundleVersion</key>
-    <string>40</string>
+    <string>60</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>CFBundleSupportedPlatforms</key>
@@ -42,6 +42,8 @@
     <key>UILaunchStoryboardName</key>
     <string>LaunchScreen</string>
     <key>UIRequiresFullScreen</key>
+    <false/>
+    <key>CADisableMinimumFrameDurationOnPhone</key>
     <true/>
     <key>UIStatusBarHidden</key>
     <true/>
@@ -77,11 +79,18 @@
         <dict>
             <key>CFBundleIconFiles</key>
             <array>
+                <string>AppIcon83.5x83.5</string>
                 <string>AppIcon76x76</string>
                 <string>AppIcon60x60</string>
             </array>
         </dict>
     </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>StreamDesk cần quyền truy cập Mạng cục bộ (Local Network) để tự động tìm kiếm và truyền màn hình H.264 60 FPS trực tiếp từ máy tính Windows qua Wi-Fi / LAN.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_streamdesk._tcp</string>
+    </array>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

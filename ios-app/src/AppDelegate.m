@@ -5,9 +5,12 @@
 #import <CoreMedia/CoreMedia.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
+#include <math.h>
 #include <stdatomic.h>
 
 static const uint32_t kNotReadyFlushThreshold = 3;
+
+#pragma mark - NativeVideoHostView (Hardware AVSampleBufferDisplayLayer)
 
 @interface NativeVideoHostView : UIView
 @property (nonatomic, readonly) AVSampleBufferDisplayLayer *displayLayer;
@@ -22,27 +25,131 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 }
 @end
 
-@interface StreamDeskViewController : UIViewController <UsbBridgeDelegate, DirectVideoBridgeDelegate, WKNavigationDelegate, WKScriptMessageHandler>
+#pragma mark - SDTouchOverlayView (Apple Pencil Direct Drag Isolation)
+
+@interface SDTouchOverlayView : UIView
+@property (nonatomic, copy) void (^onPencilBegan)(CGPoint pt);
+@property (nonatomic, copy) void (^onPencilMoved)(CGPoint pt);
+@property (nonatomic, copy) void (^onPencilEnded)(CGPoint pt);
+@end
+
+@implementation SDTouchOverlayView {
+    BOOL _pencilActive;
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    for (UITouch *t in touches) {
+        if (t.type == UITouchTypePencil) {
+            _pencilActive = YES;
+            if (self.onPencilBegan) {
+                self.onPencilBegan([t locationInView:self]);
+            }
+            return;
+        }
+    }
+    [super touchesBegan:touches withEvent:event];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (_pencilActive) {
+        for (UITouch *t in touches) {
+            if (t.type == UITouchTypePencil) {
+                if (self.onPencilMoved) {
+                    self.onPencilMoved([t locationInView:self]);
+                }
+                return;
+            }
+        }
+    }
+    [super touchesMoved:touches withEvent:event];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (_pencilActive) {
+        for (UITouch *t in touches) {
+            if (t.type == UITouchTypePencil) {
+                _pencilActive = NO;
+                if (self.onPencilEnded) {
+                    self.onPencilEnded([t locationInView:self]);
+                }
+                return;
+            }
+        }
+    }
+    [super touchesEnded:touches withEvent:event];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (_pencilActive) {
+        for (UITouch *t in touches) {
+            if (t.type == UITouchTypePencil) {
+                _pencilActive = NO;
+                if (self.onPencilEnded) {
+                    self.onPencilEnded([t locationInView:self]);
+                }
+                return;
+            }
+        }
+    }
+    [super touchesCancelled:touches withEvent:event];
+}
+@end
+
+#pragma mark - SDKeyInputTextField (Forward Empty Backspace + Vietnamese IME)
+
+@interface SDKeyInputTextField : UITextField
+@property (nonatomic, copy) void (^onEmptyBackspace)(void);
+@end
+
+@implementation SDKeyInputTextField
+- (void)deleteBackward {
+    BOOL wasEmpty = (self.text.length == 0);
+    [super deleteBackward];
+    if (wasEmpty && self.onEmptyBackspace) {
+        self.onEmptyBackspace();
+    }
+}
+@end
+
+#pragma mark - StreamDeskViewController
+
+@interface StreamDeskViewController : UIViewController <
+    UsbBridgeDelegate,
+    DirectVideoBridgeDelegate,
+    WKNavigationDelegate,
+    WKScriptMessageHandler,
+    UIGestureRecognizerDelegate,
+    UITextFieldDelegate
+>
 @property (nonatomic, strong) UsbBridge *usbBridge;
 @property (nonatomic, strong) DirectVideoBridge *videoBridge;
+@property (nonatomic, strong) UIView *videoContainer;
 @property (nonatomic, strong) NativeVideoHostView *videoView;
+@property (nonatomic, strong) SDTouchOverlayView *touchOverlay;
 @property (nonatomic, strong) AVSampleBufferDisplayLayer *cachedDisplayLayer;
 @property (nonatomic, strong) WKWebView *webView;
 @property (nonatomic, assign) BOOL deckLoaded;
-@property (nonatomic, strong) UIView *overlayView;
+@property (nonatomic, strong) UIScrollView *overlayScrollView;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIView *dotView;
 
-// Draggable Gear & Smart Auto-Wrapping Popover over Native 60 FPS Hardware Video
+// Draggable Gear & Smart Auto-Wrapping Popover over Native 60/120 FPS Hardware Video
 @property (nonatomic, strong) UIView *floatingBar;
 @property (nonatomic, strong) UIView *floatingHeader;
 @property (nonatomic, strong) UIView *floatingDivider;
 @property (nonatomic, strong) UILabel *fpsPillLabel;
+@property (nonatomic, strong) UIButton *refreshBarBtn;
 @property (nonatomic, strong) UIButton *closeBarBtn;
 @property (nonatomic, strong) UIButton *deckBtn;
+@property (nonatomic, strong) UIButton *connectBtn;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *monButtons;
+@property (nonatomic, strong) NSMutableArray<UIButton *> *qualityButtons;
 @property (nonatomic, strong) UIButton *rclickBtn;
 @property (nonatomic, strong) UIButton *dragBtn;
+@property (nonatomic, strong) UIButton *trackpadBtn;
+@property (nonatomic, strong) UIButton *fillBtn;
+@property (nonatomic, strong) UIButton *safeFitBtn;
+@property (nonatomic, strong) UIButton *kbdBtn;
 @property (nonatomic, strong) UIButton *showBarBtn;
 @property (nonatomic, assign) BOOL barExpanded;
 @property (nonatomic, assign) CGFloat gearRelX;
@@ -50,15 +157,45 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 @property (nonatomic, assign) CGPoint gearDragStartCenter;
 @property (nonatomic, strong) UIView *tapDot;
 
+// Native Soft-Keyboard Dock (Vietnamese Telex/VNI IME + PC Shortcut Strip)
+@property (nonatomic, strong) UIView *kbdBar;
+@property (nonatomic, strong) UIScrollView *kbdQuickScroll;
+@property (nonatomic, strong) SDKeyInputTextField *kbdField;
+@property (nonatomic, strong) UIButton *kbdSendBtn;
+@property (nonatomic, strong) UIButton *kbdBkspBtn;
+@property (nonatomic, strong) UIButton *kbdCloseBtn;
+@property (nonatomic, assign) CGFloat keyboardVisibleHeight;
+
+// Video geometry, Zoom/Pan, Trackpad & Session State
 @property (nonatomic, assign) CGFloat videoWidth;
 @property (nonatomic, assign) CGFloat videoHeight;
+@property (nonatomic, assign) CGRect baseVideoRect;
+@property (nonatomic, assign) CGFloat zoomScale;
+@property (nonatomic, assign) CGFloat panX;
+@property (nonatomic, assign) CGFloat panY;
+@property (nonatomic, assign) CGFloat pinchStartScale;
+@property (nonatomic, assign) CGPoint lastTwoFingerPoint;
+@property (nonatomic, assign) CGFloat cursorNx;
+@property (nonatomic, assign) CGFloat cursorNy;
 @property (nonatomic, assign) BOOL inDeckMode;
 @property (nonatomic, assign) BOOL rightClickNext;
 @property (nonatomic, assign) BOOL dragMode;
+@property (nonatomic, assign) BOOL trackpadMode;
+@property (nonatomic, assign) BOOL fillMode;
+@property (nonatomic, assign) BOOL safeAreaFit;
+@property (nonatomic, copy) NSString *activeProfile;
+@property (nonatomic, copy) NSString *wifiHost;
+@property (nonatomic, assign) uint16_t wifiHttpPort;
+@property (nonatomic, assign) uint16_t wifiVideoPort;
+@property (nonatomic, copy) NSString *wifiPin;
+@property (nonatomic, assign) NSInteger lastRttMs;
 @property (nonatomic, assign) CGPoint lastPanPoint;
 @property (nonatomic, assign) NSInteger monitorCount;
 @property (nonatomic, assign) NSInteger activeMonitor;
 @property (nonatomic, strong) NSTimer *fpsTimer;
+
+@property (nonatomic, strong) UIPinchGestureRecognizer *pinchGR;
+@property (nonatomic, strong) UIPanGestureRecognizer *twoFingerPanGR;
 @end
 
 @implementation StreamDeskViewController {
@@ -81,9 +218,13 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     }
 }
 
+- (BOOL)canBecomeFirstResponder { return YES; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+
+#pragma mark - Hardware DisplayLayer Timebase & iOS 12-18+ Compatibility Helpers
 
 - (void)setupDisplayLayerTimebase {
     CMTimebaseRef tb = NULL;
@@ -205,6 +346,8 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     [self requestRefresh];
 }
 
+#pragma mark - View Lifecycle
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     atomic_init(&_hwFramesThisSecond, 0);
@@ -216,31 +359,66 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     _lastConfigWidth = 0;
     _lastConfigHeight = 0;
 
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    BOOL isPhone = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone);
+    self.trackpadMode = ([ud objectForKey:@"trackpad_mode"] != nil) ? [ud boolForKey:@"trackpad_mode"] : isPhone;
+    self.fillMode = [ud boolForKey:@"fill_mode"];
+    self.safeAreaFit = [ud boolForKey:@"safe_area_fit"];
+    NSString *savedProf = [ud stringForKey:@"video_profile"];
+    self.activeProfile = (savedProf.length > 0) ? savedProf : @"ultra_60";
+    self.wifiHost = [ud stringForKey:@"wifi_host"] ?: @"";
+    self.wifiPin = [ud stringForKey:@"wifi_pin"] ?: @"";
+    NSInteger savedHttp = [ud integerForKey:@"wifi_http_port"];
+    NSInteger savedVid = [ud integerForKey:@"wifi_vid_port"];
+    self.wifiHttpPort = (savedHttp > 0 && savedHttp <= 65535) ? (uint16_t)savedHttp : 8585;
+    self.wifiVideoPort = (savedVid > 0 && savedVid <= 65535) ? (uint16_t)savedVid : 8587;
+
     self.videoWidth = 2048.0;
     self.videoHeight = 1536.0;
+    self.zoomScale = 1.0;
+    self.panX = 0.0;
+    self.panY = 0.0;
+    self.cursorNx = 0.5;
+    self.cursorNy = 0.5;
+    self.lastRttMs = -1;
     self.monitorCount = 3;
     self.activeMonitor = 2;
     self.view.backgroundColor = [UIColor blackColor];
 
-    // 1. Native Hardware H.264 Video Layer (AVSampleBufferDisplayLayer — 60 FPS on Apple A7!)
-    self.videoView = [[NativeVideoHostView alloc] initWithFrame:self.view.bounds];
-    self.videoView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // 1. Native Hardware H.264 Video Container + Layer + Touch/Pencil/Hover Overlay
+    self.videoContainer = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.videoContainer.backgroundColor = [UIColor blackColor];
+    self.videoContainer.clipsToBounds = YES;
+    self.videoContainer.hidden = YES;
+    [self.view addSubview:self.videoContainer];
+
+    self.videoView = [[NativeVideoHostView alloc] initWithFrame:self.videoContainer.bounds];
     self.videoView.backgroundColor = [UIColor blackColor];
     self.videoView.displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     self.videoView.displayLayer.backgroundColor = [UIColor blackColor].CGColor;
+    self.videoView.userInteractionEnabled = NO;
     self.cachedDisplayLayer = self.videoView.displayLayer;
     if (@available(iOS 17.0, *)) {
         _cachedVideoRenderer = self.videoView.displayLayer.sampleBufferRenderer;
     }
     [self setupDisplayLayerTimebase];
-    self.videoView.hidden = YES;
-    [self.view addSubview:self.videoView];
-    [self setupNativeTouchGestures];
+    [self.videoContainer addSubview:self.videoView];
 
-    // Observe app foreground resume and VideoToolbox decode failure notifications for IDR-gated recovery
+    self.touchOverlay = [[SDTouchOverlayView alloc] initWithFrame:self.videoContainer.bounds];
+    self.touchOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.touchOverlay.backgroundColor = [UIColor clearColor];
+    self.touchOverlay.multipleTouchEnabled = YES;
+    [self.videoContainer addSubview:self.touchOverlay];
+    [self setupNativeTouchAndPencilGestures];
+
+    // Observe app foreground resume, decode errors & soft keyboard frames
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleAppDidBecomeActive:)
                                                  name:UIApplicationDidBecomeActiveNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleKeyboardWillChangeFrame:)
+                                                 name:UIKeyboardWillChangeFrameNotification
                                                object:nil];
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -258,7 +436,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         }
     }
 
-    // 2. WKWebView for 2-page Swipeable Stream Deck & Wi-Fi Fallback
+    // 2. WKWebView for 2-page Swipeable Stream Deck & Web Fallback
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.allowsInlineMediaPlayback = YES;
     [cfg.userContentController addScriptMessageHandler:self name:@"streamdesk"];
@@ -274,15 +452,19 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     if (@available(iOS 11.0, *)) {
         self.webView.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     }
+    self.webView.hidden = YES;
     [self.view addSubview:self.webView];
 
-    // 3. Floating Studio Bar over Native Video
+    // 3. Floating Studio Bar & Draggable Gear over Native Video
     [self buildFloatingBar];
 
-    // 4. Waiting Overlay
+    // 4. Native Soft-Keyboard Dock (Vietnamese IME + PC Hotkey Strip)
+    [self buildKeyboardBar];
+
+    // 5. Waiting Overlay (Scroll-safe for all iPhone & iPad orientations)
     [self buildWaitingOverlay];
 
-    // 5. Start BOTH USB Bridges (8586 = HTTP/WS Stream Deck, 8587 = Direct Raw H.264 60FPS Video!)
+    // 6. Start USB & Dual-Mode Video Bridges (8586 HTTP/WS USB mux, 8587 USB + Wi-Fi H.264)
     self.usbBridge = [[UsbBridge alloc] init];
     self.usbBridge.delegate = self;
     [self.usbBridge start];
@@ -291,6 +473,12 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     self.videoBridge.delegate = self;
     [self.videoBridge start];
 
+    // Auto-reconnect last Wi-Fi host if user preferred Wi-Fi previously
+    if ([ud boolForKey:@"prefer_wifi_mode"] && self.wifiHost.length > 0) {
+        self.statusLabel.text = [NSString stringWithFormat:@"Đang kết nối Wi-Fi tới %@:%u (hoặc cắm cáp USB)...", self.wifiHost, self.wifiVideoPort];
+        [self.videoBridge connectToWifiHost:self.wifiHost videoPort:self.wifiVideoPort pin:self.wifiPin];
+    }
+
     self.fpsTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
                                                      target:self
                                                    selector:@selector(updateHardwareFpsBadge)
@@ -298,49 +486,93 @@ static const uint32_t kNotReadyFlushThreshold = 3;
                                                     repeats:YES];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self becomeFirstResponder];
+}
+
 - (void)updateHardwareFpsBadge {
     uint32_t fps = atomic_exchange(&_hwFramesThisSecond, 0);
     if (self.videoBridge.isConnected && !self.inDeckMode) {
-        self.fpsPillLabel.text = [NSString stringWithFormat:@"⚡ %u FPS · H.264", fps];
+        NSString *transport = self.videoBridge.isUsbSession ? @"USB" : @"Wi-Fi";
+        if (self.lastRttMs >= 0) {
+            self.fpsPillLabel.text = [NSString stringWithFormat:@"⚡ %u FPS · %@ · %ldms", fps, transport, (long)self.lastRttMs];
+        } else {
+            self.fpsPillLabel.text = [NSString stringWithFormat:@"⚡ %u FPS · H.264 · %@", fps, transport];
+        }
     }
 }
 
-#pragma mark - Native Touch Mapping onto Aspect-Fitted H.264 Video
+#pragma mark - Video Layout, Safe Area Fit / Full Bleed & Zoom/Pan Math
 
-- (void)setupNativeTouchGestures {
-    UITapGestureRecognizer *dblTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleDoubleTap:)];
-    dblTap.numberOfTapsRequired = 2;
-    [self.videoView addGestureRecognizer:dblTap];
+- (void)updateVideoContainerAndLayout {
+    CGRect targetFrame = self.view.bounds;
+    if (self.safeAreaFit) {
+        if (@available(iOS 11.0, *)) {
+            UIEdgeInsets ins = self.view.safeAreaInsets;
+            targetFrame = UIEdgeInsetsInsetRect(self.view.bounds, ins);
+        }
+    }
+    if (!CGRectEqualToRect(self.videoContainer.frame, targetFrame)) {
+        self.videoContainer.frame = targetFrame;
+    }
 
-    UITapGestureRecognizer *singleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSingleTap:)];
-    singleTap.numberOfTapsRequired = 1;
-    [singleTap requireGestureRecognizerToFail:dblTap];
-    [self.videoView addGestureRecognizer:singleTap];
+    CGFloat cw = self.videoContainer.bounds.size.width;
+    CGFloat ch = self.videoContainer.bounds.size.height;
+    if (cw <= 1.0 || ch <= 1.0) return;
 
-    UITapGestureRecognizer *twoFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoFingerTap:)];
-    twoFingerTap.numberOfTouchesRequired = 2;
-    [self.videoView addGestureRecognizer:twoFingerTap];
+    CGFloat aspect = (self.videoHeight > 0.0) ? (self.videoWidth / self.videoHeight) : (4.0 / 3.0);
+    CGFloat viewAspect = cw / ch;
+    CGFloat drawW, drawH;
 
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-    pan.maximumNumberOfTouches = 1;
-    [self.videoView addGestureRecognizer:pan];
-}
-
-- (CGPoint)normalizedPointFromViewPoint:(CGPoint)pt {
-    CGRect bounds = self.videoView.bounds;
-    CGFloat vw = bounds.size.width;
-    CGFloat vh = bounds.size.height;
-    CGFloat aspect = (self.videoHeight > 0) ? (self.videoWidth / self.videoHeight) : (4.0 / 3.0);
-    CGRect vrect;
-    if (vw / MAX(vh, 1.0) > aspect) {
-        CGFloat w = vh * aspect;
-        vrect = CGRectMake((vw - w) * 0.5, 0, w, vh);
+    if (self.fillMode) {
+        if (viewAspect > aspect) {
+            drawW = cw;
+            drawH = cw / aspect;
+        } else {
+            drawH = ch;
+            drawW = ch * aspect;
+        }
     } else {
-        CGFloat h = vw / aspect;
-        vrect = CGRectMake(0, (vh - h) * 0.5, vw, h);
+        if (viewAspect > aspect) {
+            drawH = ch;
+            drawW = ch * aspect;
+        } else {
+            drawW = cw;
+            drawH = cw / aspect;
+        }
     }
-    CGFloat nx = (pt.x - vrect.origin.x) / MAX(vrect.size.width, 1.0);
-    CGFloat ny = (pt.y - vrect.origin.y) / MAX(vrect.size.height, 1.0);
+
+    self.baseVideoRect = CGRectMake((cw - drawW) * 0.5, (ch - drawH) * 0.5, drawW, drawH);
+    self.videoView.transform = CGAffineTransformIdentity;
+    self.videoView.frame = self.baseVideoRect;
+    [self applyZoomAndPanTransforms];
+}
+
+- (void)applyZoomAndPanTransforms {
+    CGFloat cw = self.videoContainer.bounds.size.width;
+    CGFloat ch = self.videoContainer.bounds.size.height;
+    CGFloat scaledW = self.baseVideoRect.size.width * self.zoomScale;
+    CGFloat scaledH = self.baseVideoRect.size.height * self.zoomScale;
+    CGFloat maxPanX = MAX(0.0, (scaledW - cw) * 0.5);
+    CGFloat maxPanY = MAX(0.0, (scaledH - ch) * 0.5);
+    self.panX = MAX(-maxPanX, MIN(maxPanX, self.panX));
+    self.panY = MAX(-maxPanY, MIN(maxPanY, self.panY));
+
+    CGAffineTransform scaleT = CGAffineTransformMakeScale(self.zoomScale, self.zoomScale);
+    CGAffineTransform transT = CGAffineTransformMakeTranslation(self.panX, self.panY);
+    self.videoView.transform = CGAffineTransformConcat(scaleT, transT);
+}
+
+- (CGPoint)normalizedPointFromContainerPoint:(CGPoint)pt {
+    CGFloat centerX = CGRectGetMidX(self.baseVideoRect) + self.panX;
+    CGFloat centerY = CGRectGetMidY(self.baseVideoRect) + self.panY;
+    CGFloat scaledW = MAX(self.baseVideoRect.size.width * self.zoomScale, 1.0);
+    CGFloat scaledH = MAX(self.baseVideoRect.size.height * self.zoomScale, 1.0);
+    CGFloat left = centerX - scaledW * 0.5;
+    CGFloat top = centerY - scaledH * 0.5;
+    CGFloat nx = (pt.x - left) / scaledW;
+    CGFloat ny = (pt.y - top) / scaledH;
     if (nx < 0.0) nx = 0.0;
     if (nx > 1.0) nx = 1.0;
     if (ny < 0.0) ny = 0.0;
@@ -348,8 +580,109 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     return CGPointMake(nx, ny);
 }
 
-- (void)flashTapDotAt:(CGPoint)pt {
-    self.tapDot.center = pt;
+#pragma mark - Native Touch, Pinch Zoom, Trackpad, Apple Pencil & Hover
+
+- (void)setupNativeTouchAndPencilGestures {
+    __weak typeof(self) weakSelf = self;
+    self.touchOverlay.onPencilBegan = ^(CGPoint pt) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        CGPoint n = [s normalizedPointFromContainerPoint:pt];
+        s.cursorNx = n.x;
+        s.cursorNy = n.y;
+        [s flashTapDotAt:pt];
+        if (s.rightClickNext) {
+            s.rightClickNext = NO;
+            [s refreshToggleButtons];
+            [s.videoBridge sendTouchPayload:@{ @"type": @"rightclick", @"x": @(n.x), @"y": @(n.y) }];
+        } else {
+            [s.videoBridge sendTouchPayload:@{ @"type": @"mousedown", @"x": @(n.x), @"y": @(n.y) }];
+        }
+    };
+    self.touchOverlay.onPencilMoved = ^(CGPoint pt) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        CGPoint n = [s normalizedPointFromContainerPoint:pt];
+        s.cursorNx = n.x;
+        s.cursorNy = n.y;
+        [s.videoBridge sendTouchPayload:@{ @"type": @"move", @"x": @(n.x), @"y": @(n.y) }];
+    };
+    self.touchOverlay.onPencilEnded = ^(CGPoint pt) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        CGPoint n = [s normalizedPointFromContainerPoint:pt];
+        s.cursorNx = n.x;
+        s.cursorNy = n.y;
+        [s.videoBridge sendTouchPayload:@{ @"type": @"mouseup", @"x": @(n.x), @"y": @(n.y) }];
+    };
+
+    UITapGestureRecognizer *dblTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleDoubleTap:)];
+    dblTap.numberOfTapsRequired = 2;
+    dblTap.delegate = self;
+    [self.touchOverlay addGestureRecognizer:dblTap];
+
+    UITapGestureRecognizer *singleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSingleTap:)];
+    singleTap.numberOfTapsRequired = 1;
+    singleTap.delegate = self;
+    [singleTap requireGestureRecognizerToFail:dblTap];
+    [self.touchOverlay addGestureRecognizer:singleTap];
+
+    UITapGestureRecognizer *twoFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoFingerTap:)];
+    twoFingerTap.numberOfTouchesRequired = 2;
+    twoFingerTap.delegate = self;
+    [self.touchOverlay addGestureRecognizer:twoFingerTap];
+
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleSinglePan:)];
+    pan.minimumNumberOfTouches = 1;
+    pan.maximumNumberOfTouches = 1;
+    pan.delegate = self;
+    [self.touchOverlay addGestureRecognizer:pan];
+
+    self.twoFingerPanGR = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoFingerPan:)];
+    self.twoFingerPanGR.minimumNumberOfTouches = 2;
+    self.twoFingerPanGR.maximumNumberOfTouches = 2;
+    self.twoFingerPanGR.delegate = self;
+    [self.touchOverlay addGestureRecognizer:self.twoFingerPanGR];
+
+    self.pinchGR = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(handlePinch:)];
+    self.pinchGR.delegate = self;
+    [self.touchOverlay addGestureRecognizer:self.pinchGR];
+
+    if (@available(iOS 13.0, *)) {
+        UIHoverGestureRecognizer *hover = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(handleHover:)];
+        [self.touchOverlay addGestureRecognizer:hover];
+    }
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    // Let Apple Pencil bypass finger gestures and drive direct pencil drag cleanly
+    if (touch.type == UITouchTypePencil) {
+        return NO;
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    if ((gestureRecognizer == self.pinchGR && otherGestureRecognizer == self.twoFingerPanGR) ||
+        (gestureRecognizer == self.twoFingerPanGR && otherGestureRecognizer == self.pinchGR)) {
+        return YES;
+    }
+    return NO;
+}
+
+- (void)handleHover:(UIGestureRecognizer *)gr {
+    if (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged) {
+        CGPoint pt = [gr locationInView:self.touchOverlay];
+        CGPoint n = [self normalizedPointFromContainerPoint:pt];
+        self.cursorNx = n.x;
+        self.cursorNy = n.y;
+        [self.videoBridge sendTouchPayload:@{ @"type": @"move", @"x": @(n.x), @"y": @(n.y) }];
+    }
+}
+
+- (void)flashTapDotAt:(CGPoint)ptInContainer {
+    CGPoint ptInRoot = [self.videoContainer convertPoint:ptInContainer toView:self.view];
+    self.tapDot.center = ptInRoot;
     self.tapDot.hidden = NO;
     self.tapDot.alpha = 1.0;
     [UIView animateWithDuration:0.18 animations:^{
@@ -360,8 +693,19 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 }
 
 - (void)handleSingleTap:(UITapGestureRecognizer *)gr {
-    CGPoint pt = [gr locationInView:self.videoView];
-    CGPoint n = [self normalizedPointFromViewPoint:pt];
+    if (self.barExpanded) {
+        [self hideFloatingBar];
+        return;
+    }
+    CGPoint pt = [gr locationInView:self.touchOverlay];
+    CGPoint n;
+    if (self.trackpadMode) {
+        n = CGPointMake(self.cursorNx, self.cursorNy);
+    } else {
+        n = [self normalizedPointFromContainerPoint:pt];
+        self.cursorNx = n.x;
+        self.cursorNy = n.y;
+    }
     [self flashTapDotAt:pt];
     NSString *type = self.rightClickNext ? @"rightclick" : @"click";
     if (self.rightClickNext) {
@@ -372,42 +716,396 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 }
 
 - (void)handleDoubleTap:(UITapGestureRecognizer *)gr {
-    CGPoint pt = [gr locationInView:self.videoView];
-    CGPoint n = [self normalizedPointFromViewPoint:pt];
+    CGPoint pt = [gr locationInView:self.touchOverlay];
+    CGPoint n;
+    if (self.trackpadMode) {
+        n = CGPointMake(self.cursorNx, self.cursorNy);
+    } else {
+        n = [self normalizedPointFromContainerPoint:pt];
+        self.cursorNx = n.x;
+        self.cursorNy = n.y;
+    }
     [self flashTapDotAt:pt];
     [self.videoBridge sendTouchPayload:@{ @"type": @"dblclick", @"x": @(n.x), @"y": @(n.y) }];
 }
 
 - (void)handleTwoFingerTap:(UITapGestureRecognizer *)gr {
-    CGPoint pt = [gr locationInView:self.videoView];
-    CGPoint n = [self normalizedPointFromViewPoint:pt];
+    CGPoint pt = [gr locationInView:self.touchOverlay];
+    CGPoint n;
+    if (self.trackpadMode) {
+        n = CGPointMake(self.cursorNx, self.cursorNy);
+    } else {
+        n = [self normalizedPointFromContainerPoint:pt];
+        self.cursorNx = n.x;
+        self.cursorNy = n.y;
+    }
     [self flashTapDotAt:pt];
     [self.videoBridge sendTouchPayload:@{ @"type": @"rightclick", @"x": @(n.x), @"y": @(n.y) }];
 }
 
-- (void)handlePan:(UIPanGestureRecognizer *)gr {
-    CGPoint pt = [gr locationInView:self.videoView];
-    CGPoint n = [self normalizedPointFromViewPoint:pt];
+- (void)handleSinglePan:(UIPanGestureRecognizer *)gr {
+    CGPoint pt = [gr locationInView:self.touchOverlay];
     if (gr.state == UIGestureRecognizerStateBegan) {
         self.lastPanPoint = pt;
         if (self.dragMode) {
+            CGPoint n = self.trackpadMode
+                ? CGPointMake(self.cursorNx, self.cursorNy)
+                : [self normalizedPointFromContainerPoint:pt];
+            self.cursorNx = n.x;
+            self.cursorNy = n.y;
             [self.videoBridge sendTouchPayload:@{ @"type": @"mousedown", @"x": @(n.x), @"y": @(n.y) }];
         }
     } else if (gr.state == UIGestureRecognizerStateChanged) {
-        if (self.dragMode) {
+        CGFloat dx = pt.x - self.lastPanPoint.x;
+        CGFloat dy = pt.y - self.lastPanPoint.y;
+        CGFloat dist = hypot(dx, dy);
+        if (self.trackpadMode) {
+            if (dist >= 1.5) {
+                self.lastPanPoint = pt;
+                CGFloat accel = (dist > 14.0) ? 1.85 : 1.30;
+                CGFloat vw = MAX(self.baseVideoRect.size.width, 1.0);
+                CGFloat vh = MAX(self.baseVideoRect.size.height, 1.0);
+                self.cursorNx = MAX(0.0, MIN(1.0, self.cursorNx + (dx * accel) / vw));
+                self.cursorNy = MAX(0.0, MIN(1.0, self.cursorNy + (dy * accel) / vh));
+                [self.videoBridge sendTouchPayload:@{ @"type": @"move", @"x": @(self.cursorNx), @"y": @(self.cursorNy) }];
+            }
+        } else if (self.dragMode) {
+            CGPoint n = [self normalizedPointFromContainerPoint:pt];
+            self.cursorNx = n.x;
+            self.cursorNy = n.y;
             [self.videoBridge sendTouchPayload:@{ @"type": @"move", @"x": @(n.x), @"y": @(n.y) }];
         } else {
-            CGFloat dy = pt.y - self.lastPanPoint.y;
+            CGPoint n = [self normalizedPointFromContainerPoint:pt];
             if (fabs(dy) >= 4.0) {
                 self.lastPanPoint = pt;
                 [self.videoBridge sendTouchPayload:@{ @"type": @"scroll", @"x": @(n.x), @"y": @(n.y), @"delta": @((NSInteger)(dy * 5.0)) }];
+            } else if (fabs(dx) >= 6.0) {
+                self.lastPanPoint = pt;
+                [self.videoBridge sendTouchPayload:@{ @"type": @"hscroll", @"x": @(n.x), @"y": @(n.y), @"delta": @((NSInteger)(-dx * 4.5)) }];
             }
         }
     } else if (gr.state == UIGestureRecognizerStateEnded || gr.state == UIGestureRecognizerStateCancelled) {
         if (self.dragMode) {
+            CGPoint n = self.trackpadMode
+                ? CGPointMake(self.cursorNx, self.cursorNy)
+                : [self normalizedPointFromContainerPoint:pt];
             [self.videoBridge sendTouchPayload:@{ @"type": @"mouseup", @"x": @(n.x), @"y": @(n.y) }];
         }
     }
+}
+
+- (void)handlePinch:(UIPinchGestureRecognizer *)gr {
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        self.pinchStartScale = self.zoomScale;
+    } else if (gr.state == UIGestureRecognizerStateChanged) {
+        CGFloat prevScale = self.zoomScale;
+        CGFloat nextScale = MAX(1.0, MIN(4.0, self.pinchStartScale * gr.scale));
+        if (nextScale <= 1.02) {
+            self.zoomScale = 1.0;
+            self.panX = 0.0;
+            self.panY = 0.0;
+        } else {
+            self.zoomScale = nextScale;
+            if (prevScale > 0.0) {
+                CGPoint focus = [gr locationInView:self.touchOverlay];
+                CGFloat factor = self.zoomScale / prevScale;
+                CGFloat cx = self.videoContainer.bounds.size.width * 0.5;
+                CGFloat cy = self.videoContainer.bounds.size.height * 0.5;
+                self.panX = (self.panX - (focus.x - cx)) * factor + (focus.x - cx);
+                self.panY = (self.panY - (focus.y - cy)) * factor + (focus.y - cy);
+            }
+        }
+        [self applyZoomAndPanTransforms];
+    }
+}
+
+- (void)handleTwoFingerPan:(UIPanGestureRecognizer *)gr {
+    CGPoint pt = [gr locationInView:self.touchOverlay];
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        self.lastTwoFingerPoint = pt;
+    } else if (gr.state == UIGestureRecognizerStateChanged) {
+        CGFloat dx = pt.x - self.lastTwoFingerPoint.x;
+        CGFloat dy = pt.y - self.lastTwoFingerPoint.y;
+        self.lastTwoFingerPoint = pt;
+        if (self.zoomScale > 1.02) {
+            self.panX += dx;
+            self.panY += dy;
+            [self applyZoomAndPanTransforms];
+        } else if (fabs(dy) >= 4.0) {
+            CGPoint n = self.trackpadMode
+                ? CGPointMake(self.cursorNx, self.cursorNy)
+                : [self normalizedPointFromContainerPoint:pt];
+            [self.videoBridge sendTouchPayload:@{ @"type": @"scroll", @"x": @(n.x), @"y": @(n.y), @"delta": @((NSInteger)(dy * 5.0)) }];
+        }
+    }
+}
+
+#pragma mark - Native Soft Keyboard (Vietnamese IME) & iOS 13.4+ Hardware Keyboard
+
+- (void)buildKeyboardBar {
+    self.kbdBar = [[UIView alloc] initWithFrame:CGRectZero];
+    self.kbdBar.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.96];
+    self.kbdBar.layer.cornerRadius = 16.0;
+    self.kbdBar.layer.borderWidth = 1.0;
+    self.kbdBar.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.20].CGColor;
+    self.kbdBar.hidden = YES;
+
+    self.kbdQuickScroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    self.kbdQuickScroll.showsHorizontalScrollIndicator = NO;
+    [self.kbdBar addSubview:self.kbdQuickScroll];
+
+    NSArray<NSArray<NSString *> *> *keys = @[
+        @[@"Esc", @"key:esc"],
+        @[@"Tab", @"key:tab"],
+        @[@"Ctrl+C", @"hotkey:CTRL+C"],
+        @[@"Ctrl+V", @"hotkey:CTRL+V"],
+        @[@"Ctrl+Z", @"hotkey:CTRL+Z"],
+        @[@"Win", @"hotkey:WIN"],
+        @[@"Alt+Tab", @"hotkey:ALT+TAB"],
+        @[@"←", @"hotkey:LEFT"],
+        @[@"↑", @"hotkey:UP"],
+        @[@"↓", @"hotkey:DOWN"],
+        @[@"→", @"hotkey:RIGHT"],
+        @[@"Del", @"hotkey:DEL"],
+    ];
+    CGFloat qx = 0.0;
+    for (NSUInteger i = 0; i < keys.count; i++) {
+        UIButton *kb = [self makePillButton:keys[i][0]
+                                         bg:[UIColor colorWithWhite:1.0 alpha:0.12]
+                                         fg:[UIColor whiteColor]
+                                     action:@selector(didTapQuickKey:)];
+        kb.tag = (NSInteger)i;
+        kb.accessibilityIdentifier = keys[i][1];
+        CGSize sz = [kb sizeThatFits:CGSizeMake(140.0, 30.0)];
+        CGFloat bw = MAX(42.0, ceil(sz.width));
+        kb.frame = CGRectMake(qx, 0.0, bw, 30.0);
+        [self.kbdQuickScroll addSubview:kb];
+        qx += bw + 6.0;
+    }
+    self.kbdQuickScroll.contentSize = CGSizeMake(MAX(qx - 6.0, 1.0), 30.0);
+
+    self.kbdField = [[SDKeyInputTextField alloc] initWithFrame:CGRectZero];
+    self.kbdField.delegate = self;
+    self.kbdField.backgroundColor = [UIColor colorWithRed:0.05 green:0.055 blue:0.067 alpha:1.0];
+    self.kbdField.textColor = [UIColor whiteColor];
+    self.kbdField.font = [UIFont systemFontOfSize:14.0];
+    self.kbdField.layer.cornerRadius = 10.0;
+    self.kbdField.layer.borderWidth = 1.0;
+    self.kbdField.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    self.kbdField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"Nhập tiếng Việt hoặc văn bản gửi tới Windows..."
+                                                                          attributes:@{ NSForegroundColorAttributeName: [UIColor colorWithWhite:0.55 alpha:1.0] }];
+    self.kbdField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 36)];
+    self.kbdField.leftViewMode = UITextFieldViewModeAlways;
+    self.kbdField.returnKeyType = UIReturnKeySend;
+    self.kbdField.autocorrectionType = UITextAutocorrectionTypeDefault;
+    __weak typeof(self) weakSelf = self;
+    self.kbdField.onEmptyBackspace = ^{
+        [weakSelf.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"backspace" }];
+    };
+    [self.kbdBar addSubview:self.kbdField];
+
+    self.kbdSendBtn = [self makePillButton:@"Gửi"
+                                        bg:[UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0]
+                                        fg:[UIColor whiteColor]
+                                    action:@selector(didTapSendKbdText)];
+    [self.kbdBar addSubview:self.kbdSendBtn];
+
+    self.kbdBkspBtn = [self makePillButton:@"⌫"
+                                        bg:[UIColor colorWithWhite:1.0 alpha:0.12]
+                                        fg:[UIColor whiteColor]
+                                    action:@selector(didTapKbdBackspace)];
+    [self.kbdBar addSubview:self.kbdBkspBtn];
+
+    self.kbdCloseBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.kbdCloseBtn setTitle:@"✕" forState:UIControlStateNormal];
+    [self.kbdCloseBtn setTitleColor:[UIColor colorWithWhite:0.90 alpha:1.0] forState:UIControlStateNormal];
+    self.kbdCloseBtn.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    self.kbdCloseBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    self.kbdCloseBtn.layer.cornerRadius = 15.0;
+    [self.kbdCloseBtn addTarget:self action:@selector(hideKeyboardBar) forControlEvents:UIControlEventTouchUpInside];
+    [self.kbdBar addSubview:self.kbdCloseBtn];
+
+    [self.view addSubview:self.kbdBar];
+}
+
+- (void)layoutKeyboardBar {
+    UIEdgeInsets ins = [self safeOverlayInsets];
+    CGFloat barH = 94.0;
+    CGFloat w = MAX(260.0, self.view.bounds.size.width - ins.left - ins.right);
+    CGFloat bottomInset = MAX(ins.bottom, self.keyboardVisibleHeight + 8.0);
+    CGFloat y = MAX(ins.top, self.view.bounds.size.height - bottomInset - barH);
+    self.kbdBar.frame = CGRectMake(ins.left, y, w, barH);
+
+    CGFloat innerW = w - 20.0;
+    self.kbdQuickScroll.frame = CGRectMake(10.0, 10.0, innerW, 30.0);
+
+    CGFloat rowY = 48.0;
+    CGFloat closeW = 30.0;
+    CGFloat bkspW = 44.0;
+    CGFloat sendW = 54.0;
+    CGFloat fieldW = MAX(100.0, innerW - sendW - bkspW - closeW - 18.0);
+    self.kbdField.frame = CGRectMake(10.0, rowY, fieldW, 36.0);
+    self.kbdSendBtn.frame = CGRectMake(10.0 + fieldW + 6.0, rowY, sendW, 36.0);
+    self.kbdBkspBtn.frame = CGRectMake(10.0 + fieldW + 6.0 + sendW + 6.0, rowY, bkspW, 36.0);
+    self.kbdCloseBtn.frame = CGRectMake(10.0 + innerW - closeW, rowY + 3.0, closeW, 30.0);
+}
+
+- (void)showKeyboardBar {
+    [self hideFloatingBar];
+    self.kbdBar.hidden = NO;
+    [self.view bringSubviewToFront:self.kbdBar];
+    [self layoutKeyboardBar];
+    [self.kbdField becomeFirstResponder];
+}
+
+- (void)hideKeyboardBar {
+    [self.kbdField resignFirstResponder];
+    self.kbdBar.hidden = YES;
+    [self becomeFirstResponder];
+}
+
+- (void)handleKeyboardWillChangeFrame:(NSNotification *)note {
+    CGRect endFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    CGRect inView = [self.view convertRect:endFrame fromView:nil];
+    CGFloat overlap = MAX(0.0, CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(inView));
+    self.keyboardVisibleHeight = overlap;
+    if (!self.kbdBar.hidden) {
+        [UIView animateWithDuration:0.20 animations:^{
+            [self layoutKeyboardBar];
+        }];
+    }
+}
+
+- (void)didTapQuickKey:(UIButton *)sender {
+    NSString *spec = sender.accessibilityIdentifier;
+    if ([spec hasPrefix:@"key:"]) {
+        NSString *k = [spec substringFromIndex:4];
+        [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": k }];
+    } else if ([spec hasPrefix:@"hotkey:"]) {
+        NSString *c = [spec substringFromIndex:7];
+        [self.videoBridge sendTouchPayload:@{ @"type": @"hotkey", @"combo": c }];
+    }
+}
+
+- (void)didTapSendKbdText {
+    NSString *txt = self.kbdField.text;
+    if (txt.length > 0) {
+        [self.videoBridge sendTouchPayload:@{ @"type": @"text", @"text": txt }];
+        self.kbdField.text = @"";
+    }
+}
+
+- (void)didTapKbdBackspace {
+    if (self.kbdField.text.length > 0) {
+        [self.kbdField deleteBackward];
+    } else {
+        [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"backspace" }];
+    }
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    NSString *txt = textField.text;
+    if (txt.length > 0) {
+        [self.videoBridge sendTouchPayload:@{ @"type": @"text", @"text": txt }];
+        textField.text = @"";
+    }
+    [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"enter" }];
+    return NO;
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    if (@available(iOS 13.4, *)) {
+        if (self.videoBridge.isConnected && !self.inDeckMode && !self.kbdField.isFirstResponder) {
+            BOOL handled = NO;
+            for (UIPress *press in presses) {
+                UIKey *key = press.key;
+                if (key == nil) continue;
+                NSInteger hid = (NSInteger)key.keyCode;
+                // Ignore bare modifier keys (USB HID 0xE0..0xE7)
+                if (hid >= 0xE0 && hid <= 0xE7) continue;
+
+                UIKeyModifierFlags mods = key.modifierFlags;
+                BOOL hasCtrl  = (mods & UIKeyModifierControl) != 0;
+                BOOL hasAlt   = (mods & UIKeyModifierAlternate) != 0;
+                BOOL hasCmd   = (mods & UIKeyModifierCommand) != 0;
+                BOOL hasShift = (mods & UIKeyModifierShift) != 0;
+
+                NSString *specialTok = nil;
+                switch (hid) {
+                    case 0x28: case 0x58: specialTok = @"ENTER"; break;
+                    case 0x29: specialTok = @"ESC"; break;
+                    case 0x2A: specialTok = @"BACKSPACE"; break;
+                    case 0x2B: specialTok = @"TAB"; break;
+                    case 0x2C: specialTok = @"SPACE"; break;
+                    case 0x4A: specialTok = @"HOME"; break;
+                    case 0x4B: specialTok = @"PGUP"; break;
+                    case 0x4C: specialTok = @"DEL"; break;
+                    case 0x4D: specialTok = @"END"; break;
+                    case 0x4E: specialTok = @"PGDN"; break;
+                    case 0x4F: specialTok = @"RIGHT"; break;
+                    case 0x50: specialTok = @"LEFT"; break;
+                    case 0x51: specialTok = @"DOWN"; break;
+                    case 0x52: specialTok = @"UP"; break;
+                    default:
+                        if (hid >= 0x3A && hid <= 0x45) {
+                            specialTok = [NSString stringWithFormat:@"F%ld", (long)(hid - 0x3A + 1)];
+                        }
+                        break;
+                }
+
+                if (hasCtrl || hasAlt || hasCmd) {
+                    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+                    if (hasCtrl)  [parts addObject:@"CTRL"];
+                    if (hasAlt)   [parts addObject:@"ALT"];
+                    if (hasCmd)   [parts addObject:@"WIN"];
+                    if (hasShift) [parts addObject:@"SHIFT"];
+                    NSString *tok = specialTok;
+                    if (!tok) {
+                        if (hid >= 0x04 && hid <= 0x1D) {
+                            unichar ch = (unichar)('A' + (hid - 0x04));
+                            tok = [NSString stringWithCharacters:&ch length:1];
+                        } else if (hid >= 0x1E && hid <= 0x26) {
+                            unichar ch = (unichar)('1' + (hid - 0x1E));
+                            tok = [NSString stringWithCharacters:&ch length:1];
+                        } else if (hid == 0x27) {
+                            tok = @"0";
+                        }
+                    }
+                    if (tok) {
+                        [parts addObject:tok];
+                        [self.videoBridge sendTouchPayload:@{ @"type": @"hotkey", @"combo": [parts componentsJoinedByString:@"+"] }];
+                        handled = YES;
+                        continue;
+                    }
+                }
+
+                if (hid == 0x28 || hid == 0x58) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"enter" }];
+                    handled = YES;
+                } else if (hid == 0x2A) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"backspace" }];
+                    handled = YES;
+                } else if (hid == 0x29) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"esc" }];
+                    handled = YES;
+                } else if (hid == 0x2B) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"tab" }];
+                    handled = YES;
+                } else if (hid == 0x2C) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"key", @"key": @"space" }];
+                    handled = YES;
+                } else if (specialTok) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"hotkey", @"combo": specialTok }];
+                    handled = YES;
+                } else if (key.characters.length > 0) {
+                    [self.videoBridge sendTouchPayload:@{ @"type": @"text", @"text": key.characters }];
+                    handled = YES;
+                }
+            }
+            if (handled) return;
+        }
+    }
+    [super pressesBegan:presses withEvent:event];
 }
 
 #pragma mark - Draggable Gear & Smart Auto-Wrapping Popover UI
@@ -430,25 +1128,28 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     b.layer.cornerRadius = 11.0;
     b.layer.borderWidth = 0.8;
     b.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     b.contentEdgeInsets = UIEdgeInsetsMake(7, 12, 7, 12);
+    #pragma clang diagnostic pop
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
 
 - (void)buildFloatingBar {
     self.monButtons = [NSMutableArray array];
+    self.qualityButtons = [NSMutableArray array];
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     if ([ud objectForKey:@"gear_rel_x"] != nil && [ud objectForKey:@"gear_rel_y"] != nil) {
         self.gearRelX = (CGFloat)[ud doubleForKey:@"gear_rel_x"];
         self.gearRelY = (CGFloat)[ud doubleForKey:@"gear_rel_y"];
     } else {
-        // Default: upper-right with comfortable breathing room
         self.gearRelX = 0.98;
         self.gearRelY = 0.04;
     }
 
-    // 1. Smart Auto-Wrapping Popover Card (Frame-managed so it NEVER clips off any edge!)
-    self.floatingBar = [[UIView alloc] initWithFrame:CGRectMake(12, 64, 340, 120)];
+    // 1. Smart Auto-Wrapping Popover Card
+    self.floatingBar = [[UIView alloc] initWithFrame:CGRectMake(12, 64, 340, 140)];
     self.floatingBar.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.11 alpha:0.94];
     self.floatingBar.layer.cornerRadius = 18.0;
     self.floatingBar.layer.borderWidth = 1.0;
@@ -468,6 +1169,15 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     self.fpsPillLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightBold];
     self.fpsPillLabel.textColor = [UIColor colorWithRed:0.20 green:0.83 blue:0.60 alpha:1.0];
     [self.floatingHeader addSubview:self.fpsPillLabel];
+
+    self.refreshBarBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.refreshBarBtn setTitle:@"↻" forState:UIControlStateNormal];
+    [self.refreshBarBtn setTitleColor:[UIColor colorWithWhite:0.88 alpha:1.0] forState:UIControlStateNormal];
+    self.refreshBarBtn.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightBold];
+    self.refreshBarBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    self.refreshBarBtn.layer.cornerRadius = 14.0;
+    [self.refreshBarBtn addTarget:self action:@selector(requestRefresh) forControlEvents:UIControlEventTouchUpInside];
+    [self.floatingHeader addSubview:self.refreshBarBtn];
 
     self.closeBarBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.closeBarBtn setTitle:@"✕" forState:UIControlStateNormal];
@@ -489,6 +1199,27 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     self.deckBtn.layer.borderColor = [UIColor clearColor].CGColor;
     [self.floatingBar addSubview:self.deckBtn];
 
+    self.connectBtn = [self makePillButton:@"Kết nối"
+                                        bg:[UIColor colorWithWhite:1.0 alpha:0.12]
+                                        fg:[UIColor whiteColor]
+                                    action:@selector(showHostPicker)];
+    [self.floatingBar addSubview:self.connectBtn];
+
+    NSArray<NSArray<NSString *> *> *profs = @[
+        @[@"Ultra", @"ultra_60"],
+        @[@"Balanced", @"balanced_60"],
+        @[@"Eco", @"eco_30"],
+    ];
+    for (NSArray<NSString *> *p in profs) {
+        UIButton *qb = [self makePillButton:p[0]
+                                         bg:[UIColor colorWithWhite:1.0 alpha:0.11]
+                                         fg:[UIColor whiteColor]
+                                     action:@selector(didTapQualityButton:)];
+        qb.accessibilityIdentifier = p[1];
+        [self.floatingBar addSubview:qb];
+        [self.qualityButtons addObject:qb];
+    }
+
     self.rclickBtn = [self makePillButton:@"Chuột phải"
                                        bg:[UIColor colorWithWhite:1.0 alpha:0.11]
                                        fg:[UIColor whiteColor]
@@ -501,9 +1232,33 @@ static const uint32_t kNotReadyFlushThreshold = 3;
                                  action:@selector(toggleDragMode)];
     [self.floatingBar addSubview:self.dragBtn];
 
+    self.trackpadBtn = [self makePillButton:@"Trackpad"
+                                         bg:[UIColor colorWithWhite:1.0 alpha:0.11]
+                                         fg:[UIColor whiteColor]
+                                     action:@selector(toggleTrackpadMode)];
+    [self.floatingBar addSubview:self.trackpadBtn];
+
+    self.fillBtn = [self makePillButton:@"Vừa khung"
+                                     bg:[UIColor colorWithWhite:1.0 alpha:0.11]
+                                     fg:[UIColor whiteColor]
+                                 action:@selector(toggleFillMode)];
+    [self.floatingBar addSubview:self.fillBtn];
+
+    self.safeFitBtn = [self makePillButton:@"Tránh tai thỏ"
+                                        bg:[UIColor colorWithWhite:1.0 alpha:0.11]
+                                        fg:[UIColor whiteColor]
+                                    action:@selector(toggleSafeAreaFit)];
+    [self.floatingBar addSubview:self.safeFitBtn];
+
+    self.kbdBtn = [self makePillButton:@"Bàn phím"
+                                    bg:[UIColor colorWithWhite:1.0 alpha:0.11]
+                                    fg:[UIColor whiteColor]
+                                action:@selector(showKeyboardBar)];
+    [self.floatingBar addSubview:self.kbdBtn];
+
     [self.view addSubview:self.floatingBar];
 
-    // 2. Freely Draggable Floating Gear Button (AssistiveTouch-grade, 44x44pt touch target)
+    // 2. Freely Draggable Floating Gear Button (44x44pt AssistiveTouch-grade)
     self.showBarBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     self.showBarBtn.frame = CGRectMake(0, 0, 44.0, 44.0);
     [self.showBarBtn setTitle:@"⚙" forState:UIControlStateNormal];
@@ -534,6 +1289,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     self.tapDot.hidden = YES;
     [self.view addSubview:self.tapDot];
 
+    [self refreshToggleButtons];
     [self rebuildMonitorButtons];
     [self applyGearPositionFromRelative];
     [self layoutFloatingBarAndPosition];
@@ -541,12 +1297,16 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self updateVideoContainerAndLayout];
     if (CGAffineTransformIsIdentity(self.showBarBtn.transform)) {
         [self applyGearPositionFromRelative];
     }
     if (self.barExpanded && !self.floatingBar.hidden) {
         self.floatingBar.transform = CGAffineTransformIdentity;
         [self layoutFloatingBarAndPosition];
+    }
+    if (!self.kbdBar.hidden) {
+        [self layoutKeyboardBar];
     }
 }
 
@@ -608,7 +1368,6 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         }
     } else if (gr.state == UIGestureRecognizerStateEnded || gr.state == UIGestureRecognizerStateCancelled) {
         CGPoint snapped = [self clampedGearCenter:self.showBarBtn.center];
-        // Gentle magnetic snap only when dropped very close (< 22pt) to a screen edge
         UIEdgeInsets ins = [self safeOverlayInsets];
         CGFloat half = 22.0;
         CGFloat minX = ins.left + half;
@@ -648,17 +1407,21 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     CGFloat btnH = 34.0;
     CGFloat headerH = 28.0;
 
-    // Compact, touch-friendly max panel width that wraps cleanly into neat rows on any orientation
-    CGFloat maxPanelW = MIN(420.0, safeW - 8.0);
+    CGFloat maxPanelW = MIN(430.0, safeW - 8.0);
     CGFloat maxInnerW = MAX(196.0, maxPanelW - padX * 2.0);
 
     NSMutableArray<UIButton *> *items = [NSMutableArray array];
     if (self.deckBtn) [items addObject:self.deckBtn];
+    if (self.connectBtn) [items addObject:self.connectBtn];
     [items addObjectsFromArray:self.monButtons];
+    [items addObjectsFromArray:self.qualityButtons];
     if (self.rclickBtn) [items addObject:self.rclickBtn];
     if (self.dragBtn) [items addObject:self.dragBtn];
+    if (self.trackpadBtn) [items addObject:self.trackpadBtn];
+    if (self.fillBtn) [items addObject:self.fillBtn];
+    if (self.safeFitBtn) [items addObject:self.safeFitBtn];
+    if (self.kbdBtn) [items addObject:self.kbdBtn];
 
-    // Measure natural pill sizes & flow-wrap cleanly so zero buttons ever clip or truncate
     CGFloat curX = 0.0;
     CGFloat curY = 0.0;
     CGFloat maxRowW = 0.0;
@@ -666,7 +1429,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
     for (UIButton *b in items) {
         CGSize sz = [b sizeThatFits:CGSizeMake(maxInnerW, btnH)];
-        CGFloat bw = MAX(66.0, MIN(maxInnerW, ceil(sz.width)));
+        CGFloat bw = MAX(62.0, MIN(maxInnerW, ceil(sz.width)));
         if (curX > 0.0 && (curX + bw) > maxInnerW) {
             curX = 0.0;
             curY += btnH + gapY;
@@ -678,9 +1441,8 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         curX += gapX;
     }
 
-    // Header needs at least enough width for FPS label + Close button
     [self.fpsPillLabel sizeToFit];
-    CGFloat minHeaderInnerW = ceil(self.fpsPillLabel.bounds.size.width) + 12.0 + 28.0;
+    CGFloat minHeaderInnerW = ceil(self.fpsPillLabel.bounds.size.width) + 12.0 + 64.0;
     CGFloat innerW = MIN(maxInnerW, MAX(maxRowW, minHeaderInnerW));
     CGFloat panelW = innerW + padX * 2.0;
 
@@ -688,9 +1450,9 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     CGFloat buttonsTotalH = (items.count > 0) ? (curY + btnH) : 0.0;
     CGFloat panelH = buttonsStartY + buttonsTotalH + padY;
 
-    // Apply internal frames
     self.floatingHeader.frame = CGRectMake(padX, padY, innerW, headerH);
-    self.fpsPillLabel.frame = CGRectMake(0, 0, innerW - 34.0, headerH);
+    self.fpsPillLabel.frame = CGRectMake(0, 0, innerW - 68.0, headerH);
+    self.refreshBarBtn.frame = CGRectMake(innerW - 62.0, 0, 28.0, 28.0);
     self.closeBarBtn.frame = CGRectMake(innerW - 28.0, 0, 28.0, 28.0);
     self.floatingDivider.frame = CGRectMake(padX, padY + headerH + 8.0, innerW, 1.0);
 
@@ -699,7 +1461,6 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         items[i].frame = CGRectMake(padX + rf.origin.x, buttonsStartY + rf.origin.y, rf.size.width, rf.size.height);
     }
 
-    // Smart anchor next to the draggable gear button — auto-flips above/below & clamps inside safe bounds!
     CGPoint gc = self.showBarBtn.center;
     CGRect gearF = CGRectMake(gc.x - 22.0, gc.y - 22.0, 44.0, 44.0);
     CGFloat anchorGap = 10.0;
@@ -710,17 +1471,13 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
     CGFloat y;
     if ((safeBot - (CGRectGetMaxY(gearF) + anchorGap)) >= panelH) {
-        // Enough room below gear
         y = CGRectGetMaxY(gearF) + anchorGap;
     } else if (((CGRectGetMinY(gearF) - anchorGap) - safeTop) >= panelH) {
-        // Flip above gear when gear is in lower part of screen
         y = CGRectGetMinY(gearF) - anchorGap - panelH;
     } else {
-        // Fallback: clamp vertically inside safe area
         y = MAX(safeTop, MIN(safeBot - panelH, CGRectGetMidY(gearF) - panelH * 0.5));
     }
 
-    // Align horizontally with gear side (left-aligned if gear is on left half, right-aligned on right half)
     CGFloat x;
     if (CGRectGetMidX(gearF) > self.view.bounds.size.width * 0.5) {
         x = CGRectGetMaxX(gearF) - panelW;
@@ -729,7 +1486,6 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     }
     x = MAX(safeLeft, MIN(safeRight - panelW, x));
 
-    // Guarantee panel stays inside safe height too
     if (panelH > safeH) {
         y = safeTop;
     }
@@ -742,7 +1498,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     }
     [self.monButtons removeAllObjects];
 
-    NSInteger cnt = MAX(1, MIN(4, self.monitorCount));
+    NSInteger cnt = MAX(1, MIN(6, self.monitorCount));
     for (NSInteger i = 0; i < cnt; i++) {
         BOOL active = (i == self.activeMonitor);
         UIButton *b = [self makePillButton:[NSString stringWithFormat:@"Màn %ld", (long)(i + 1)]
@@ -758,18 +1514,67 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 }
 
 - (void)didTapMonitorButton:(UIButton *)sender {
-    self.activeMonitor = sender.tag;
+    [self switchTargetDisplay:sender.tag];
+}
+
+- (void)switchTargetDisplay:(NSInteger)idx {
+    self.activeMonitor = MAX(0, idx);
     [self rebuildMonitorButtons];
-    [self.videoBridge sendSwitchMonitor:(uint8_t)sender.tag];
+    [self.videoBridge sendSwitchMonitor:(uint8_t)self.activeMonitor];
+}
+
+- (void)didTapQualityButton:(UIButton *)sender {
+    NSString *pid = sender.accessibilityIdentifier;
+    if (pid.length > 0) {
+        [self selectVideoProfile:pid];
+    }
+}
+
+- (void)selectVideoProfile:(NSString *)profileId {
+    self.activeProfile = profileId;
+    [[NSUserDefaults standardUserDefaults] setObject:profileId forKey:@"video_profile"];
+    [self refreshToggleButtons];
+    if (self.videoBridge.isConnected) {
+        [self sendCurrentClientCaps];
+    }
+}
+
+- (void)sendCurrentClientCaps {
+    UIScreen *scr = [UIScreen mainScreen];
+    CGRect nb = scr.nativeBounds;
+    NSInteger w = (NSInteger)llround(MAX(nb.size.width, nb.size.height));
+    NSInteger h = (NSInteger)llround(MIN(nb.size.width, nb.size.height));
+    NSInteger hz = MAX(30, MIN(240, scr.maximumFramesPerSecond));
+    NSString *devName = [UIDevice currentDevice].model ?: @"iOS";
+    [self.videoBridge sendClientCapsWidth:w height:h hz:hz profile:self.activeProfile deviceName:devName];
 }
 
 - (void)refreshToggleButtons {
-    self.rclickBtn.backgroundColor = self.rightClickNext
-        ? [UIColor colorWithRed:0.96 green:0.62 blue:0.04 alpha:1.0]
-        : [UIColor colorWithWhite:1.0 alpha:0.11];
-    self.dragBtn.backgroundColor = self.dragMode
-        ? [UIColor colorWithRed:0.96 green:0.62 blue:0.04 alpha:1.0]
-        : [UIColor colorWithWhite:1.0 alpha:0.11];
+    UIColor *idleBg = [UIColor colorWithWhite:1.0 alpha:0.11];
+    UIColor *amberBg = [UIColor colorWithRed:0.96 green:0.62 blue:0.04 alpha:1.0];
+    UIColor *blueBg = [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1.0];
+    UIColor *greenBg = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:1.0];
+
+    self.rclickBtn.backgroundColor = self.rightClickNext ? amberBg : idleBg;
+    self.dragBtn.backgroundColor = self.dragMode ? amberBg : idleBg;
+
+    [self.trackpadBtn setTitle:(self.trackpadMode ? @"Trackpad ✓" : @"Chạm trực tiếp") forState:UIControlStateNormal];
+    self.trackpadBtn.backgroundColor = self.trackpadMode ? greenBg : idleBg;
+
+    [self.fillBtn setTitle:(self.fillMode ? @"Tràn màn" : @"Vừa khung") forState:UIControlStateNormal];
+    self.fillBtn.backgroundColor = self.fillMode ? blueBg : idleBg;
+
+    [self.safeFitBtn setTitle:(self.safeAreaFit ? @"Tránh tai thỏ ✓" : @"Tràn viền") forState:UIControlStateNormal];
+    self.safeFitBtn.backgroundColor = self.safeAreaFit ? blueBg : idleBg;
+
+    for (UIButton *qb in self.qualityButtons) {
+        BOOL active = [qb.accessibilityIdentifier isEqualToString:self.activeProfile];
+        qb.backgroundColor = active ? blueBg : idleBg;
+    }
+
+    if (self.barExpanded) {
+        [self layoutFloatingBarAndPosition];
+    }
 }
 
 - (void)refreshGearButtonAppearance {
@@ -789,6 +1594,32 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
 - (void)toggleDragMode {
     self.dragMode = !self.dragMode;
+    [self refreshToggleButtons];
+}
+
+- (void)toggleTrackpadMode {
+    self.trackpadMode = !self.trackpadMode;
+    [[NSUserDefaults standardUserDefaults] setBool:self.trackpadMode forKey:@"trackpad_mode"];
+    [self refreshToggleButtons];
+}
+
+- (void)toggleFillMode {
+    self.fillMode = !self.fillMode;
+    self.zoomScale = 1.0;
+    self.panX = 0.0;
+    self.panY = 0.0;
+    [[NSUserDefaults standardUserDefaults] setBool:self.fillMode forKey:@"fill_mode"];
+    [self updateVideoContainerAndLayout];
+    [self refreshToggleButtons];
+}
+
+- (void)toggleSafeAreaFit {
+    self.safeAreaFit = !self.safeAreaFit;
+    self.zoomScale = 1.0;
+    self.panX = 0.0;
+    self.panY = 0.0;
+    [[NSUserDefaults standardUserDefaults] setBool:self.safeAreaFit forKey:@"safe_area_fit"];
+    [self updateVideoContainerAndLayout];
     [self refreshToggleButtons];
 }
 
@@ -838,13 +1669,15 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 - (void)openStreamDeck {
     self.inDeckMode = YES;
     self.barExpanded = NO;
+    [self hideKeyboardBar];
     [self.videoBridge sendPaused:YES];
-    self.videoView.hidden = YES;
+    self.videoContainer.hidden = YES;
     self.floatingBar.hidden = YES;
     self.showBarBtn.hidden = YES;
+    self.overlayScrollView.hidden = YES;
     self.webView.hidden = NO;
     if (!self.deckLoaded) {
-        [self loadLocalDeckUrl];
+        [self loadDeckUrl];
     } else {
         [self.webView evaluateJavaScript:@"if(typeof switchTab==='function'){switchTab('deck');}" completionHandler:nil];
     }
@@ -853,11 +1686,13 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 - (void)showNativeMonitorView {
     self.inDeckMode = NO;
     self.webView.hidden = YES;
-    self.videoView.hidden = NO;
-    self.overlayView.hidden = YES;
+    self.videoContainer.hidden = NO;
+    self.overlayScrollView.hidden = YES;
     self.showBarBtn.hidden = NO;
+    [self updateVideoContainerAndLayout];
     [self applyGearPositionFromRelative];
     [self showFloatingBar];
+    [self becomeFirstResponder];
 
     AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
     [_decodeLock lock];
@@ -876,14 +1711,33 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
 - (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message {
     if ([message.body isKindOfClass:[NSDictionary class]]) {
-        NSString *act = message.body[@"action"];
+        NSDictionary *body = (NSDictionary *)message.body;
+        NSString *act = body[@"action"];
         if ([act isEqualToString:@"show_native_video"] && self.videoBridge.isConnected) {
             [self showNativeMonitorView];
+        } else if ([act isEqualToString:@"set_video_profile"]) {
+            NSString *pid = body[@"profile"];
+            if ([pid isKindOfClass:[NSString class]] && pid.length > 0) {
+                [self selectVideoProfile:pid];
+            }
+        } else if ([act isEqualToString:@"set_target_display"]) {
+            NSNumber *idx = body[@"monitor"];
+            if ([idx isKindOfClass:[NSNumber class]]) {
+                [self switchTargetDisplay:idx.integerValue];
+            }
+        } else if ([act isEqualToString:@"request_refresh"]) {
+            [self requestRefresh];
+        } else if ([act isEqualToString:@"connect_host"]) {
+            NSString *ip = body[@"ip"];
+            NSString *pin = body[@"pin"];
+            if ([ip isKindOfClass:[NSString class]] && ip.length > 0) {
+                [self connectToWifiHost:ip httpPort:8585 videoPort:8587 pin:[pin isKindOfClass:[NSString class]] ? pin : @""];
+            }
         }
     }
 }
 
-#pragma mark - DirectVideoBridgeDelegate (Apple A7 Hardware H.264 60 FPS!)
+#pragma mark - DirectVideoBridgeDelegate (Hardware H.264 60/120 FPS!)
 
 - (void)directVideoWillStartSession {
     AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
@@ -899,7 +1753,15 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     [_decodeLock unlock];
 }
 
-- (void)directVideoDidConnect {
+- (void)directVideoDidConnectViaUsb:(BOOL)isUsb hostLabel:(NSString *)hostLabel {
+    self.lastRttMs = -1;
+    self.deckLoaded = NO;
+    [self sendCurrentClientCaps];
+    self.dotView.backgroundColor = [UIColor colorWithRed:0.133 green:0.773 blue:0.369 alpha:1.0];
+    self.statusLabel.textColor = [UIColor colorWithRed:0.133 green:0.773 blue:0.369 alpha:1.0];
+    self.statusLabel.text = isUsb
+        ? @"Đã kết nối cáp USB H.264 60 FPS!"
+        : [NSString stringWithFormat:@"Đã kết nối Wi-Fi (%@) H.264 60 FPS!", hostLabel];
     [self showNativeMonitorView];
 }
 
@@ -913,20 +1775,37 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     }
     [_decodeLock unlock];
 
+    self.lastRttMs = -1;
     if (!self.inDeckMode) {
         self.barExpanded = NO;
+        [self hideKeyboardBar];
         [self refreshGearButtonAppearance];
-        self.videoView.hidden = YES;
+        self.videoContainer.hidden = YES;
         self.floatingBar.hidden = YES;
         self.showBarBtn.hidden = YES;
         if (!self.usbBridge.isConnected) {
-            self.overlayView.hidden = NO;
-            self.overlayView.alpha = 1.0;
-            self.statusLabel.text = @"Mất kết nối cáp USB — đang chờ cắm lại...";
+            self.overlayScrollView.hidden = NO;
+            self.overlayScrollView.alpha = 1.0;
+            self.dotView.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+            self.statusLabel.textColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+            self.statusLabel.text = @"Mất kết nối — đang chờ cắm lại cáp USB hoặc Wi-Fi...";
         } else {
             self.webView.hidden = NO;
         }
     }
+}
+
+- (void)directVideoDidFailAuthWithMessage:(NSString *)message {
+    self.barExpanded = NO;
+    [self hideKeyboardBar];
+    self.videoContainer.hidden = YES;
+    self.floatingBar.hidden = YES;
+    self.showBarBtn.hidden = YES;
+    self.overlayScrollView.hidden = NO;
+    self.overlayScrollView.alpha = 1.0;
+    self.dotView.backgroundColor = [UIColor colorWithRed:0.94 green:0.27 blue:0.27 alpha:1.0];
+    self.statusLabel.textColor = [UIColor colorWithRed:0.97 green:0.44 blue:0.44 alpha:1.0];
+    self.statusLabel.text = message ?: @"Sai mã PIN 6 số.";
 }
 
 - (void)directVideoDidReceiveConfigWidth:(uint16_t)width height:(uint16_t)height formatDesc:(CMVideoFormatDescriptionRef)formatDesc {
@@ -948,12 +1827,11 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     dispatch_async(dispatch_get_main_queue(), ^{
         self.videoWidth = (CGFloat)width;
         self.videoHeight = (CGFloat)height;
+        [self updateVideoContainerAndLayout];
     });
 }
 
 - (void)directVideoDidReceiveSampleBuffer:(CMSampleBufferRef)sampleBuffer isIdr:(BOOL)isIdr {
-    // Moonlight-iOS pattern: enqueue directly on the QOS_CLASS_USER_INTERACTIVE video receive thread!
-    // Avoids 60 main-thread context switches/sec on dual-core Apple A7 -> zero UI/touch jitter!
     AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
     if (layer == nil) return;
 
@@ -1009,7 +1887,6 @@ static const uint32_t kNotReadyFlushThreshold = 3;
                 return;
             }
         } else {
-            // Dropping a P-frame breaks DPB reference continuity -> gate until fresh IDR arrives
             _waitingForIdr = YES;
             if (_consecutiveNotReadyDrops >= kNotReadyFlushThreshold) {
                 [self flushDisplayLayerLocked:layer];
@@ -1062,11 +1939,23 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     [self rebuildMonitorButtons];
 }
 
-#pragma mark - UsbBridgeDelegate (HTTP/WS Stream Deck on port 8586)
+- (void)directVideoDidMeasureRttMs:(NSInteger)rttMs {
+    self.lastRttMs = rttMs;
+}
 
-- (void)loadLocalDeckUrl {
+#pragma mark - UsbBridgeDelegate (HTTP/WS Stream Deck on port 8586 / Wi-Fi 8585)
+
+- (void)loadDeckUrl {
     self.deckLoaded = YES;
-    NSURL *url = [NSURL URLWithString:@"http://127.0.0.1:8585/?usb=1&native=1"];
+    NSString *urlStr = nil;
+    if (self.videoBridge.isConnected && !self.videoBridge.isUsbSession && self.wifiHost.length > 0) {
+        NSString *pinQ = (self.wifiPin.length > 0) ? [NSString stringWithFormat:@"pin=%@&", self.wifiPin] : @"";
+        urlStr = [NSString stringWithFormat:@"http://%@:%u/?%@native=1", self.wifiHost, self.wifiHttpPort, pinQ];
+    } else {
+        urlStr = @"http://127.0.0.1:8585/?usb=1&native=1";
+    }
+    NSURL *url = [NSURL URLWithString:urlStr];
+    if (!url) return;
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:6.0];
@@ -1077,11 +1966,10 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     self.dotView.backgroundColor = [UIColor colorWithRed:0.133 green:0.773 blue:0.369 alpha:1.0];
     self.statusLabel.textColor = [UIColor colorWithRed:0.133 green:0.773 blue:0.369 alpha:1.0];
     self.statusLabel.text = @"Đã kết nối USB H.264 60 FPS! Đang tải...";
-    // Keep WKWebView idle during native H.264 video (saves 100% of Apple A7 CPU/RAM!);
-    // auto-load WebView only if native video port 8587 doesn't connect within 1.5s.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (self.usbBridge.isConnected && !self.videoBridge.isConnected && !self.deckLoaded) {
-            [self loadLocalDeckUrl];
+            self.webView.hidden = NO;
+            [self loadDeckUrl];
         }
     });
 }
@@ -1091,9 +1979,9 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     if (!self.videoBridge.isConnected) {
         self.dotView.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
         self.statusLabel.textColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
-        self.statusLabel.text = @"Mất kết nối cáp USB — đang chờ cắm lại...";
-        self.overlayView.hidden = NO;
-        self.overlayView.alpha = 1.0;
+        self.statusLabel.text = @"Mất kết nối cáp USB — đang chờ cắm lại hoặc chọn Wi-Fi...";
+        self.overlayScrollView.hidden = NO;
+        self.overlayScrollView.alpha = 1.0;
     }
 }
 
@@ -1103,27 +1991,32 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     }
     if (!self.videoBridge.isConnected || self.inDeckMode) {
         [UIView animateWithDuration:0.20 animations:^{
-            self.overlayView.alpha = 0.0;
+            self.overlayScrollView.alpha = 0.0;
         } completion:^(BOOL finished) {
-            if (self.overlayView.alpha == 0.0) self.overlayView.hidden = YES;
+            if (self.overlayScrollView.alpha == 0.0) self.overlayScrollView.hidden = YES;
         }];
     }
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-    if (self.usbBridge.isConnected) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (self.usbBridge.isConnected) [self loadLocalDeckUrl];
+    if (self.usbBridge.isConnected || (self.videoBridge.isConnected && self.inDeckMode)) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self.inDeckMode) [self loadDeckUrl];
         });
     }
 }
 
-#pragma mark - Waiting Overlay & Manual Wi-Fi Fallback
+#pragma mark - Waiting Overlay, UDP 8588 Discovery & Host Picker
 
 - (void)buildWaitingOverlay {
-    self.overlayView = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.overlayView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.overlayView.backgroundColor = [UIColor colorWithRed:0.067 green:0.071 blue:0.078 alpha:1.0];
+    self.overlayScrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    self.overlayScrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.overlayScrollView.backgroundColor = [UIColor colorWithRed:0.067 green:0.071 blue:0.078 alpha:1.0];
+    self.overlayScrollView.alwaysBounceVertical = YES;
+
+    UIView *content = [[UIView alloc] init];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.overlayScrollView addSubview:content];
 
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1131,7 +2024,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     card.layer.cornerRadius = 24.0;
     card.layer.borderWidth = 1.0;
     card.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.10].CGColor;
-    [self.overlayView addSubview:card];
+    [content addSubview:card];
 
     self.dotView = [[UIView alloc] init];
     self.dotView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1141,14 +2034,14 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
     UILabel *titleLbl = [[UILabel alloc] init];
     titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLbl.text = @"StreamDesk USB Pro";
-    titleLbl.font = [UIFont systemFontOfSize:26.0 weight:UIFontWeightBold];
+    titleLbl.text = @"StreamDesk Pro";
+    titleLbl.font = [UIFont systemFontOfSize:25.0 weight:UIFontWeightBold];
     titleLbl.textColor = [UIColor colorWithWhite:0.96 alpha:1.0];
     [card addSubview:titleLbl];
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.statusLabel.text = @"Đang chờ cáp Type-C to Lightning (H.264 60 FPS)...";
+    self.statusLabel.text = @"Đang chờ cáp USB (Lightning / USB-C) hoặc Wi-Fi H.264...";
     self.statusLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
     self.statusLabel.textColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
     self.statusLabel.numberOfLines = 0;
@@ -1156,64 +2049,217 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
     UILabel *guideLbl = [[UILabel alloc] init];
     guideLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    guideLbl.text = @"1. Cắm cáp Type-C to Lightning từ iPad vào máy tính Windows.\n2. Mở StreamDeskIOS.exe v5.0 trên PC.\n3. Giải mã phần cứng H.264 gốc 2048×1536 • 60 FPS tự chạy ngay!";
-    guideLbl.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightRegular];
+    guideLbl.text = @"1. Cắm cáp USB (Lightning / USB-C) từ iPhone / iPad vào máy tính Windows.\n2. Mở StreamDeskIOS.exe v6.0 trên PC (tự truyền H.264 phần cứng < 2 ms).\n3. Hoặc chọn 'Tìm PC Wi-Fi / Nhập IP' để truyền H.264 60/120 FPS không dây!";
+    guideLbl.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
     guideLbl.textColor = [UIColor colorWithRed:0.61 green:0.64 blue:0.69 alpha:1.0];
     guideLbl.numberOfLines = 0;
     [card addSubview:guideLbl];
 
+    UIButton *wifiBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    wifiBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [wifiBtn setTitle:@"Tìm PC Wi-Fi / Nhập IP (H.264 60 FPS)" forState:UIControlStateNormal];
+    [wifiBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    wifiBtn.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightBold];
+    wifiBtn.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+    wifiBtn.layer.cornerRadius = 12.0;
+    [wifiBtn addTarget:self action:@selector(showHostPicker) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:wifiBtn];
+
     UIButton *manualBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     manualBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [manualBtn setTitle:@"Hoặc mở địa chỉ Wi-Fi / LAN thủ công" forState:UIControlStateNormal];
-    [manualBtn setTitleColor:[UIColor colorWithWhite:0.92 alpha:1.0] forState:UIControlStateNormal];
-    manualBtn.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    [manualBtn setTitle:@"Mở link Web / Cloudflare thủ công" forState:UIControlStateNormal];
+    [manualBtn setTitleColor:[UIColor colorWithWhite:0.90 alpha:1.0] forState:UIControlStateNormal];
+    manualBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     manualBtn.backgroundColor = [UIColor colorWithRed:0.137 green:0.149 blue:0.173 alpha:1.0];
     manualBtn.layer.cornerRadius = 12.0;
     manualBtn.layer.borderWidth = 1.0;
     manualBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
-    [manualBtn addTarget:self action:@selector(promptManualUrl) forControlEvents:UIControlEventTouchUpInside];
+    [manualBtn addTarget:self action:@selector(promptManualWebUrl) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:manualBtn];
 
-    [NSLayoutConstraint activateConstraints:@[
-        [card.centerXAnchor constraintEqualToAnchor:self.overlayView.centerXAnchor],
-        [card.centerYAnchor constraintEqualToAnchor:self.overlayView.centerYAnchor],
-        [card.widthAnchor constraintLessThanOrEqualToConstant:480.0],
-        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.overlayView.leadingAnchor constant:24.0],
-        [card.trailingAnchor constraintLessThanOrEqualToAnchor:self.overlayView.trailingAnchor constant:-24.0],
+    UILayoutGuide *frameG = self.overlayScrollView.frameLayoutGuide;
+    UILayoutGuide *contentG = self.overlayScrollView.contentLayoutGuide;
 
-        [self.dotView.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:28.0],
+    [NSLayoutConstraint activateConstraints:@[
+        [content.topAnchor constraintEqualToAnchor:contentG.topAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:contentG.bottomAnchor],
+        [content.leadingAnchor constraintEqualToAnchor:contentG.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:contentG.trailingAnchor],
+        [content.widthAnchor constraintEqualToAnchor:frameG.widthAnchor],
+        [content.heightAnchor constraintGreaterThanOrEqualToAnchor:frameG.heightAnchor],
+
+        [card.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
+        [card.widthAnchor constraintLessThanOrEqualToConstant:480.0],
+        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:content.leadingAnchor constant:20.0],
+        [card.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-20.0],
+        [card.topAnchor constraintGreaterThanOrEqualToAnchor:content.topAnchor constant:24.0],
+        [card.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-24.0],
+
+        [self.dotView.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
         [self.dotView.centerYAnchor constraintEqualToAnchor:titleLbl.centerYAnchor],
         [self.dotView.widthAnchor constraintEqualToConstant:12.0],
         [self.dotView.heightAnchor constraintEqualToConstant:12.0],
 
-        [titleLbl.topAnchor constraintEqualToAnchor:card.topAnchor constant:28.0],
+        [titleLbl.topAnchor constraintEqualToAnchor:card.topAnchor constant:24.0],
         [titleLbl.leadingAnchor constraintEqualToAnchor:self.dotView.trailingAnchor constant:12.0],
-        [titleLbl.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-28.0],
+        [titleLbl.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
 
-        [self.statusLabel.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:14.0],
-        [self.statusLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:28.0],
-        [self.statusLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-28.0],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:12.0],
+        [self.statusLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
+        [self.statusLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
 
-        [guideLbl.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:16.0],
-        [guideLbl.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:28.0],
-        [guideLbl.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-28.0],
+        [guideLbl.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:14.0],
+        [guideLbl.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
+        [guideLbl.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
 
-        [manualBtn.topAnchor constraintEqualToAnchor:guideLbl.bottomAnchor constant:22.0],
-        [manualBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:28.0],
-        [manualBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-28.0],
-        [manualBtn.heightAnchor constraintEqualToConstant:44.0],
-        [manualBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-28.0],
+        [wifiBtn.topAnchor constraintEqualToAnchor:guideLbl.bottomAnchor constant:20.0],
+        [wifiBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
+        [wifiBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
+        [wifiBtn.heightAnchor constraintEqualToConstant:44.0],
+
+        [manualBtn.topAnchor constraintEqualToAnchor:wifiBtn.bottomAnchor constant:10.0],
+        [manualBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
+        [manualBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
+        [manualBtn.heightAnchor constraintEqualToConstant:42.0],
+        [manualBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-24.0],
     ]];
 
-    [self.view addSubview:self.overlayView];
+    [self.view addSubview:self.overlayScrollView];
 }
 
-- (void)promptManualUrl {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Mở địa chỉ StreamDesk"
+- (void)showHostPicker {
+    [self hideFloatingBar];
+
+    UIAlertController *scanning = [UIAlertController alertControllerWithTitle:@"Đang quét mạng LAN..."
+                                                                      message:@"Đang tìm máy tính Windows chạy StreamDesk (UDP 8588)..."
+                                                               preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:scanning animated:YES completion:^{
+        [DirectVideoBridge discoverLanHostsWithTimeoutMs:1100 completion:^(NSArray<SDDiscoveredHost *> *hosts) {
+            [scanning dismissViewControllerAnimated:YES completion:^{
+                [self presentHostPickerSheetWithHosts:hosts];
+            }];
+        }];
+    }];
+}
+
+- (void)presentHostPickerSheetWithHosts:(NSArray<SDDiscoveredHost *> *)hosts {
+    NSString *msg = (hosts.count > 0)
+        ? [NSString stringWithFormat:@"Tìm thấy %lu máy tính Windows trên mạng LAN:", (unsigned long)hosts.count]
+        : @"Không tìm thấy PC tự động — chọn chế độ kết nối bên dưới:";
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Chọn máy tính StreamDesk"
+                                                                   message:msg
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+
+    // 1. Prefer USB cable
+    [sheet addAction:[UIAlertAction actionWithTitle:@"🔌 Ưu tiên cáp USB (Lightning / USB-C)"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"prefer_wifi_mode"];
+        [self.videoBridge disconnectWifiAndPreferUsb];
+        self.dotView.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+        self.statusLabel.textColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+        self.statusLabel.text = @"Đang chờ cáp USB (Lightning / USB-C)...";
+    }]];
+
+    // 2. Discovered LAN hosts (UDP 8588)
+    for (SDDiscoveredHost *h in hosts) {
+        NSString *ver = (h.version.length > 0) ? [NSString stringWithFormat:@" · v%@", h.version] : @"";
+        NSString *title = [NSString stringWithFormat:@"🖥 %@ (%@)%@", h.name, h.ip, ver];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+            [self promptWifiHost:h.ip httpPort:h.httpPort videoPort:h.videoPort];
+        }]];
+    }
+
+    // 3. Manual Wi-Fi H.264 IP + PIN
+    [sheet addAction:[UIAlertAction actionWithTitle:@"📡 Nhập IP & Mã PIN Wi-Fi (H.264 60 FPS)"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        [self promptWifiHost:self.wifiHost httpPort:self.wifiHttpPort videoPort:self.wifiVideoPort];
+    }]];
+
+    // 4. Web / Cloudflare fallback
+    [sheet addAction:[UIAlertAction actionWithTitle:@"🌐 Mở link Web / Cloudflare thủ công"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+        [self promptManualWebUrl];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+
+    // Mandatory iPad popover anchor so ActionSheet never crashes on iPad!
+    UIPopoverPresentationController *pop = sheet.popoverPresentationController;
+    if (pop) {
+        pop.sourceView = self.view;
+        pop.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1.0, 1.0);
+        pop.permittedArrowDirections = 0;
+    }
+
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)promptWifiHost:(NSString *)prefillIp httpPort:(uint16_t)httpPort videoPort:(uint16_t)videoPort {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Kết nối Wi-Fi H.264 60 FPS"
+                                                                message:@"Nhập IP / tên máy Windows và mã PIN 6 số:"
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"192.168.1.10 hoặc PC.local";
+        tf.keyboardType = UIKeyboardTypeURL;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        if (prefillIp.length > 0) tf.text = prefillIp;
+    }];
+    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Mã PIN 6 số trên Windows";
+        tf.keyboardType = UIKeyboardTypeNumberPad;
+        if (self.wifiPin.length > 0) tf.text = self.wifiPin;
+    }];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Kết nối" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *rawHost = [ac.textFields[0].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if ([rawHost hasPrefix:@"http://"]) rawHost = [rawHost substringFromIndex:7];
+        if ([rawHost hasPrefix:@"https://"]) rawHost = [rawHost substringFromIndex:8];
+        NSRange slashR = [rawHost rangeOfString:@"/"];
+        if (slashR.location != NSNotFound) rawHost = [rawHost substringToIndex:slashR.location];
+        NSRange colonR = [rawHost rangeOfString:@":"];
+        if (colonR.location != NSNotFound) rawHost = [rawHost substringToIndex:colonR.location];
+
+        NSString *rawPin = [ac.textFields[1].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (rawHost.length > 0) {
+            [self connectToWifiHost:rawHost httpPort:httpPort videoPort:videoPort pin:rawPin];
+        }
+    }]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
+- (void)connectToWifiHost:(NSString *)host httpPort:(uint16_t)httpPort videoPort:(uint16_t)videoPort pin:(NSString *)pin {
+    self.wifiHost = host;
+    self.wifiHttpPort = (httpPort > 0) ? httpPort : 8585;
+    self.wifiVideoPort = (videoPort > 0) ? videoPort : 8587;
+    self.wifiPin = pin ?: @"";
+    self.deckLoaded = NO;
+
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    [ud setBool:YES forKey:@"prefer_wifi_mode"];
+    [ud setObject:self.wifiHost forKey:@"wifi_host"];
+    [ud setObject:self.wifiPin forKey:@"wifi_pin"];
+    [ud setInteger:(NSInteger)self.wifiHttpPort forKey:@"wifi_http_port"];
+    [ud setInteger:(NSInteger)self.wifiVideoPort forKey:@"wifi_vid_port"];
+
+    self.dotView.backgroundColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+    self.statusLabel.textColor = [UIColor colorWithRed:0.976 green:0.451 blue:0.086 alpha:1.0];
+    self.statusLabel.text = [NSString stringWithFormat:@"Đang kết nối Wi-Fi tới %@:%u...", self.wifiHost, self.wifiVideoPort];
+    [self.videoBridge connectToWifiHost:self.wifiHost videoPort:self.wifiVideoPort pin:self.wifiPin];
+}
+
+- (void)promptManualWebUrl {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Mở địa chỉ StreamDesk Web"
                                                                 message:@"Nhập link LAN hoặc Cloudflare kèm mã PIN:"
                                                          preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"http://BaoHoanHao.local:8585/?pin=...";
+        tf.placeholder = @"https://...trycloudflare.com/?pin=...";
         tf.keyboardType = UIKeyboardTypeURL;
         tf.autocorrectionType = UITextAutocorrectionTypeNo;
         tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -1221,7 +2267,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         if (saved.length > 0) tf.text = saved;
     }];
     [ac addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"Kết nối" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [ac addAction:[UIAlertAction actionWithTitle:@"Mở Web" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         NSString *raw = [ac.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (raw.length == 0) return;
         if (![raw hasPrefix:@"http://"] && ![raw hasPrefix:@"https://"]) {
@@ -1231,7 +2277,9 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         NSURL *u = [NSURL URLWithString:raw];
         if (u) {
             self.inDeckMode = YES;
-            self.videoView.hidden = YES;
+            self.videoContainer.hidden = YES;
+            self.floatingBar.hidden = YES;
+            self.showBarBtn.hidden = YES;
             self.webView.hidden = NO;
             [self.webView loadRequest:[NSURLRequest requestWithURL:u]];
         }
