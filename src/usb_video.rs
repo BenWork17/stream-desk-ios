@@ -3,8 +3,9 @@ use crate::usb_mux::{connect_usbmux_raw, IPAD_VIDEO_PORT};
 use crate::wgc_capture::{
     is_wgc_supported, preferred_d3d12_encode_adapter, run_wgc_nv12_pump,
 };
-use crate::win_capture::{find_dxgi_for_monitor, handle_touch_input, MonitorDesc};
+use crate::win_capture::{find_dxgi_for_monitor, MonitorDesc};
 use std::io::Read;
+use std::net::SocketAddr;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,20 +19,52 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 
 const VID_MAGIC_HOST: &[u8; 8] = b"SDVID01\n";
+const VID_MAGIC_V2: &[u8; 8] = b"SDVID02\n";
 const VID_MAGIC_IPAD: &[u8; 8] = b"SDVIDOK\n";
+const VID_MAGIC_DENY: &[u8; 8] = b"SDVIDNO\n";
 
-// Binary wire protocol on dedicated raw USB port 8587:
+pub const DISCOVERY_UDP_PORT: u16 = 8588;
+pub const DISCOVERY_MAGIC: &[u8] = b"STREAMDESK_DISCOVER";
+
+// Binary wire protocol on dedicated raw USB/Wi-Fi port 8587:
 // [u8 kind][u32_le payload_len][payload...]
-const PKT_CONFIG: u8 = 1;     // Host -> iPad: [u16 w][u16 h][u16 sps_len][sps][u16 pps_len][pps]
-const PKT_H264_AU: u8 = 2;    // Host -> iPad: AVCC 4-byte-BE length-prefixed slice NAL unit(s)
-const PKT_TOUCH: u8 = 3;      // iPad -> Host: UTF-8 JSON touch input payload
-const PKT_PING: u8 = 4;       // Bidirectional heartbeat
+const PKT_CONFIG: u8 = 1;      // Host -> Client: [u16 w][u16 h][u16 sps_len][sps][u16 pps_len][pps]
+const PKT_H264_AU: u8 = 2;     // Host -> Client: AVCC 4-byte-BE length-prefixed slice NAL unit(s)
+const PKT_TOUCH: u8 = 3;       // Client -> Host: UTF-8 JSON touch/trackpad/keyboard input payload
+const PKT_PING: u8 = 4;        // Bidirectional heartbeat
 const PKT_PONG: u8 = 5;
-const PKT_PAUSE: u8 = 6;      // iPad -> Host: pause H.264 stream (user opened Stream Deck)
-const PKT_RESUME: u8 = 7;     // iPad -> Host: resume H.264 stream (user returned to Monitor)
-const PKT_SET_MON: u8 = 8;    // iPad -> Host: [u8 mon_idx] switch monitor directly
-const PKT_MON_INFO: u8 = 9;   // Host -> iPad: UTF-8 JSON {"count":3,"monitor":2,"w":2048,"h":1536}
-const PKT_REQ_IDR: u8 = 10;   // iPad -> Host: request immediate SPS/PPS + IDR recovery frame
+const PKT_PAUSE: u8 = 6;       // Client -> Host: pause H.264 stream (user opened Stream Deck)
+const PKT_RESUME: u8 = 7;      // Client -> Host: resume H.264 stream (user returned to Monitor)
+const PKT_SET_MON: u8 = 8;     // Client -> Host: [u8 mon_idx] switch monitor directly
+const PKT_MON_INFO: u8 = 9;    // Host -> Client: UTF-8 JSON {"count":3,"monitor":2,"w":2048,"h":1536}
+const PKT_REQ_IDR: u8 = 10;    // Client -> Host: request immediate SPS/PPS + IDR recovery frame
+const PKT_CLIENT_CAPS: u8 = 11; // Client -> Host: UTF-8 JSON device resolution/Hz/platform/profile
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct ClientCaps {
+    #[serde(default)]
+    pub w: u32,
+    #[serde(default)]
+    pub h: u32,
+    #[serde(default)]
+    pub hz: u32,
+    #[serde(default)]
+    pub platform: String,
+    #[serde(default)]
+    pub transport: String,
+    #[serde(default)]
+    pub profile: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+pub fn parse_client_caps(payload: &[u8]) -> Option<ClientCaps> {
+    let mut caps: ClientCaps = serde_json::from_slice(payload).ok()?;
+    caps.w = caps.w.min(7680);
+    caps.h = caps.h.min(4320);
+    caps.hz = caps.hz.min(240);
+    Some(caps)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CapturePlan {
@@ -325,8 +358,13 @@ fn read_flv_tag(r: &mut impl Read, body: &mut Vec<u8>) -> std::io::Result<u8> {
     Ok(tag_type)
 }
 
-/// Resolve USB H.264 output resolution, FPS cap, and bitrate budget for the chosen performance profile.
-pub fn resolve_video_profile(profile: &str, mon: &MonitorDesc) -> (u32, u32, u32, &'static str, &'static str) {
+/// Resolve USB/Wi-Fi H.264 output resolution, FPS cap, and bitrate budget for the chosen performance profile.
+pub fn resolve_video_profile_ex(
+    profile: &str,
+    mon: &MonitorDesc,
+    is_wifi: bool,
+    client_hz: u32,
+) -> (u32, u32, u32, &'static str, &'static str) {
     let raw_w = (mon.width & !1).max(2) as u32;
     let raw_h = (mon.height & !1).max(2) as u32;
     let scale_cap = |max_w: u32| -> (u32, u32) {
@@ -339,16 +377,50 @@ pub fn resolve_video_profile(profile: &str, mon: &MonitorDesc) -> (u32, u32, u32
         }
     };
     match profile {
+        "pro_120" => {
+            let fps = if client_hz == 0 || client_hz >= 100 {
+                120
+            } else {
+                60
+            };
+            if is_wifi {
+                (raw_w, raw_h, fps, "18M", "26M")
+            } else {
+                (raw_w, raw_h, fps, "32M", "44M")
+            }
+        }
         "balanced_60" => {
             let (w, h) = scale_cap(1600);
-            (w, h, 60, "18M", "26M")
+            if is_wifi {
+                (w, h, 60, "12M", "18M")
+            } else {
+                (w, h, 60, "18M", "26M")
+            }
         }
         "eco_30" => {
             let (w, h) = scale_cap(1600);
-            (w, h, 30, "12M", "18M")
+            if is_wifi {
+                (w, h, 30, "8M", "12M")
+            } else {
+                (w, h, 30, "12M", "18M")
+            }
         }
-        _ => (raw_w, raw_h, 60, "26M", "36M"),
+        _ => {
+            if is_wifi {
+                (raw_w, raw_h, 60, "14M", "20M")
+            } else {
+                (raw_w, raw_h, 60, "26M", "36M")
+            }
+        }
     }
+}
+
+/// Resolve USB H.264 output resolution, FPS cap, and bitrate budget for the chosen performance profile.
+pub fn resolve_video_profile(
+    profile: &str,
+    mon: &MonitorDesc,
+) -> (u32, u32, u32, &'static str, &'static str) {
+    resolve_video_profile_ex(profile, mon, false, 60)
 }
 
 fn spawn_h264_pipeline(
@@ -356,12 +428,21 @@ fn spawn_h264_pipeline(
     mon: &MonitorDesc,
     plan: CapturePlan,
     profile: &str,
+    is_wifi: bool,
+    client_hz: u32,
 ) -> Option<SpawnedPipeline> {
-    let (w, h, target_fps, bitrate, maxrate) = resolve_video_profile(profile, mon);
+    let (w, h, target_fps, bitrate, maxrate) =
+        resolve_video_profile_ex(profile, mon, is_wifi, client_hz);
     let fps_str = target_fps.to_string();
-    // Long GOP over reliable USB TCP (0% packet loss): eliminates periodic 2-6s forced-IDR QP pumping!
+    // Long GOP over reliable TCP (0% packet loss): eliminates periodic 2-6s forced-IDR QP pumping!
     // Client decoder error/resume recovery uses on-demand PKT_REQ_IDR instead of short 1s keyframe intervals.
-    let gop_frames: u32 = if target_fps <= 30 { 300 } else { 600 };
+    let gop_frames: u32 = if target_fps <= 30 {
+        300
+    } else if target_fps >= 100 {
+        1200
+    } else {
+        600
+    };
     let gop_str = gop_frames.to_string();
     let wgc_err = Arc::new(Mutex::new(String::new()));
 
@@ -405,7 +486,7 @@ fn spawn_h264_pipeline(
                 // 3. Use `-rc_mode QVBR` ONLY on NVIDIA (AMD Vega D3D12VA QVBR emits QP=0 @ 115 Mbps!).
                 let (enc_idx, is_nvidia) = preferred_d3d12_encode_adapter();
                 let enc_dev = format!("d3d12va=enc:{}", enc_idx);
-                let qvbr_q = if profile == "balanced_60" || profile == "eco_30" {
+                let qvbr_q = if is_wifi || profile == "balanced_60" || profile == "eco_30" {
                     "20"
                 } else {
                     "18"
@@ -753,6 +834,7 @@ pub async fn run_device_video_loop(
                     ffmpeg_exe.clone(),
                     Arc::clone(&engine),
                     Arc::clone(&stop_flag),
+                    false,
                 )
                 .await;
             }
@@ -770,11 +852,155 @@ pub async fn run_device_video_loop(
     }
 }
 
+/// Authenticate an inbound TCP video client on port 8587.
+/// - Loopback (`127.0.0.1` / `::1`, e.g. Android `adb reverse`): accepts `SDVID01\n` (zero-PIN) or `SDVID02\n` + PIN.
+/// - Non-loopback LAN/Wi-Fi (iOS/Android Wi-Fi H.264): REQUIRES `SDVID02\n` + `[u8 pin_len (0..=64)][pin_utf8]` verified via `SharedEngine::verify_lan_pin`.
+/// Returns `Ok(is_wifi)` after sending `SDVIDOK\n`, or `Err` after sending `SDVIDNO\n`.
+pub async fn accept_inbound_video_handshake(
+    stream: &mut tokio::net::TcpStream,
+    peer: SocketAddr,
+    engine: &SharedEngine,
+) -> std::io::Result<bool> {
+    let mut magic = [0u8; 8];
+    tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut magic))
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "video handshake timeout"))??;
+
+    if &magic == VID_MAGIC_HOST {
+        if peer.ip().is_loopback() {
+            stream.write_all(VID_MAGIC_IPAD).await?;
+            return Ok(false);
+        }
+        let _ = stream.write_all(VID_MAGIC_DENY).await;
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "SDVID01 requires loopback transport",
+        ));
+    }
+
+    if &magic == VID_MAGIC_V2 {
+        let mut len_buf = [0u8; 1];
+        tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut len_buf))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "pin len timeout"))??;
+        let pin_len = len_buf[0] as usize;
+        if pin_len > 64 {
+            let _ = stream.write_all(VID_MAGIC_DENY).await;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid PIN length",
+            ));
+        }
+        let mut pin_bytes = vec![0u8; pin_len];
+        if pin_len > 0 {
+            tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut pin_bytes))
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "pin timeout"))??;
+        }
+        let pin_str = std::str::from_utf8(&pin_bytes).unwrap_or("");
+        if engine.verify_lan_pin(peer.ip(), pin_str) {
+            stream.write_all(VID_MAGIC_IPAD).await?;
+            return Ok(!peer.ip().is_loopback());
+        }
+        let _ = stream.write_all(VID_MAGIC_DENY).await;
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "invalid PIN",
+        ));
+    }
+
+    let _ = stream.write_all(VID_MAGIC_DENY).await;
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "unknown video handshake magic",
+    ))
+}
+
+/// Spawn the inbound TCP H.264 video listener on `0.0.0.0:8587` for Android USB (`adb reverse`),
+/// Android Wi-Fi H.264, and iOS 12–18+ Wi-Fi H.264 clients.
+pub fn spawn_tcp_video_listener(
+    rt: &tokio::runtime::Runtime,
+    root_dir: PathBuf,
+    engine: Arc<SharedEngine>,
+    stop_flag: Arc<AtomicBool>,
+) {
+    rt.spawn(async move {
+        let addr = SocketAddr::from(([0, 0, 0, 0], IPAD_VIDEO_PORT));
+        let Ok(listener) = tokio::net::TcpListener::bind(addr).await else {
+            return;
+        };
+        while !stop_flag.load(Ordering::Relaxed) {
+            match tokio::time::timeout(Duration::from_millis(500), listener.accept()).await {
+                Ok(Ok((mut stream, peer))) => {
+                    let root = root_dir.clone();
+                    let eng = Arc::clone(&engine);
+                    let stop = Arc::clone(&stop_flag);
+                    tokio::spawn(async move {
+                        let _ = stream.set_nodelay(true);
+                        let is_wifi = match accept_inbound_video_handshake(&mut stream, peer, &eng).await {
+                            Ok(w) => w,
+                            Err(_) => return,
+                        };
+                        let Some(ffmpeg_exe) = find_ffmpeg_exe(&root) else {
+                            return;
+                        };
+                        let _ = run_video_session(stream, ffmpeg_exe, eng, stop, is_wifi).await;
+                    });
+                }
+                Ok(Err(_)) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(_) => {}
+            }
+        }
+    });
+}
+
+/// Spawn the zero-config UDP LAN discovery responder on `0.0.0.0:8588`.
+/// Replies to `"STREAMDESK_DISCOVER"` probes with host metadata JSON.
+pub fn spawn_udp_discovery_responder(
+    rt: &tokio::runtime::Runtime,
+    http_port: u16,
+    vid_port: u16,
+    stop_flag: Arc<AtomicBool>,
+) {
+    rt.spawn(async move {
+        let addr = SocketAddr::from(([0, 0, 0, 0], DISCOVERY_UDP_PORT));
+        let Ok(sock) = tokio::net::UdpSocket::bind(addr).await else {
+            return;
+        };
+        let mut buf = [0u8; 256];
+        while !stop_flag.load(Ordering::Relaxed) {
+            match tokio::time::timeout(Duration::from_millis(500), sock.recv_from(&mut buf)).await {
+                Ok(Ok((n, src))) => {
+                    let probe = std::str::from_utf8(&buf[..n]).unwrap_or("").trim();
+                    if probe.as_bytes() == DISCOVERY_MAGIC {
+                        let reply = serde_json::json!({
+                            "hostname": crate::config::get_hostname(),
+                            "ip": crate::config::get_lan_ip(),
+                            "http_port": http_port,
+                            "vid_port": vid_port,
+                            "version": env!("CARGO_PKG_VERSION"),
+                        })
+                        .to_string();
+                        let _ = sock.send_to(reply.as_bytes(), src).await;
+                    }
+                }
+                Ok(Err(_)) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(_) => {}
+            }
+        }
+    });
+}
+
 async fn run_video_session(
     usb_stream: tokio::net::TcpStream,
     ffmpeg_exe: PathBuf,
     engine: Arc<SharedEngine>,
     stop_flag: Arc<AtomicBool>,
+    is_wifi: bool,
 ) -> std::io::Result<()> {
     let _ = usb_stream.set_nodelay(true);
     let (mut usb_rd, mut usb_wr) = usb_stream.into_split();
@@ -783,9 +1009,10 @@ async fn run_video_session(
     let paused = Arc::new(AtomicBool::new(false));
     let mon_generation = Arc::new(AtomicU64::new(0));
     let idr_requested = Arc::new(AtomicBool::new(false));
-    // Ultra-tight 4-frame channel: zero H.264 queue delay over <1ms USB!
+    let client_caps = Arc::new(Mutex::new(ClientCaps::default()));
+    // Ultra-tight 4-frame channel: zero H.264 queue delay over USB/Wi-Fi TCP!
     let (tx_pkt, mut rx_pkt) = mpsc::channel::<Vec<u8>>(4);
-    engine.native_video_active.store(true, Ordering::Relaxed);
+    let _video_guard = engine.acquire_native_video();
 
     // Send initial monitor info
     send_mon_info(&engine, &tx_pkt).await;
@@ -827,6 +1054,7 @@ async fn run_video_session(
     let paused_p = Arc::clone(&paused);
     let gen_p = Arc::clone(&mon_generation);
     let idr_p = Arc::clone(&idr_requested);
+    let caps_p = Arc::clone(&client_caps);
     let tx_prod = tx_pkt.clone();
 
     let producer_handle = std::thread::spawn(move || {
@@ -853,7 +1081,9 @@ async fn run_video_session(
             let start_prof_gen = eng_prod.video_profile_gen.load(Ordering::Relaxed);
             idr_p.store(false, Ordering::Relaxed);
             let cur_profile = eng_prod.get_usb_video_profile();
-            let (out_w, out_h, _, _, _) = resolve_video_profile(&cur_profile, &mon);
+            let client_hz = caps_p.lock().map(|g| g.hz).unwrap_or(60);
+            let (out_w, out_h, _, _, _) =
+                resolve_video_profile_ex(&cur_profile, &mon, is_wifi, client_hz);
             let _ = tx_prod.blocking_send(encode_vid_packet(
                 PKT_MON_INFO,
                 serde_json::json!({
@@ -868,7 +1098,14 @@ async fn run_video_session(
 
             let mut spawned: Option<(SpawnedPipeline, CapturePlan)> = None;
             loop {
-                if let Some(p) = spawn_h264_pipeline(&ffmpeg_exe, &mon, plan, &cur_profile) {
+                if let Some(p) = spawn_h264_pipeline(
+                    &ffmpeg_exe,
+                    &mon,
+                    plan,
+                    &cur_profile,
+                    is_wifi,
+                    client_hz,
+                ) {
                     spawned = Some((p, plan));
                     break;
                 }
@@ -889,7 +1126,11 @@ async fn run_video_session(
                 continue;
             };
 
-            eng_prod.set_video_engine(active_plan.label());
+            if is_wifi {
+                eng_prod.set_video_engine(&format!("{} · Wi-Fi", active_plan.label()));
+            } else {
+                eng_prod.set_video_engine(active_plan.label());
+            }
 
             // Watchdog stops WGC feeder & kills FFmpeg immediately on monitor change / pause / IDR request / exit
             let child_kill_flag = Arc::new(AtomicBool::new(false));
@@ -1049,10 +1290,9 @@ async fn run_video_session(
                 eng_prod.set_last_video_error("");
             }
         }
-        eng_prod.set_video_engine("");
     });
 
-    // Reader loop: handles Touch input, Pause/Resume, Monitor Switch, IDR Recovery, and Ping/Pong from iPad
+    // Reader loop: handles Touch input, Pause/Resume, Monitor Switch, IDR Recovery, Client Caps, and Ping/Pong
     let mut hdr = [0u8; 5];
     let mut last_idr_req = Instant::now() - Duration::from_secs(10);
     let res: std::io::Result<()> = loop {
@@ -1075,7 +1315,7 @@ async fn run_video_session(
         if len > 64 * 1024 {
             break Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "invalid iPad ctrl frame",
+                "invalid client ctrl frame",
             ));
         }
         let mut payload = vec![0u8; len];
@@ -1088,7 +1328,7 @@ async fn run_video_session(
             PKT_TOUCH => {
                 if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&payload) {
                     if let Some((mon, _, _)) = engine.active_monitor() {
-                        tokio::task::spawn_blocking(move || handle_touch_input(&mon, &val));
+                        engine.enqueue_touch(mon, val);
                     }
                 }
             }
@@ -1116,16 +1356,35 @@ async fn run_video_session(
                     idr_requested.store(true, Ordering::Relaxed);
                 }
             }
+            PKT_CLIENT_CAPS => {
+                if let Some(caps) = parse_client_caps(&payload) {
+                    let req_prof = caps.profile.trim().to_string();
+                    let prev_hz = client_caps.lock().map(|g| g.hz).unwrap_or(0);
+                    let new_hz = caps.hz;
+                    if let Ok(mut g) = client_caps.lock() {
+                        *g = caps;
+                    }
+                    if matches!(
+                        req_prof.as_str(),
+                        "ultra_60" | "balanced_60" | "eco_30" | "pro_120"
+                    ) && engine.get_usb_video_profile() != req_prof
+                    {
+                        engine.set_usb_video_profile(req_prof);
+                    }
+                    if (prev_hz >= 100) != (new_hz >= 100) {
+                        mon_generation.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
             _ => {}
         }
     };
 
     session_stop.store(true, Ordering::Relaxed);
-    engine.native_video_active.store(false, Ordering::Relaxed);
-    engine.set_video_engine("");
     drop(tx_pkt);
     let _ = writer_task.await;
     let _ = producer_handle.join();
+    drop(_video_guard);
     res
 }
 

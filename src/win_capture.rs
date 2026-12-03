@@ -1237,6 +1237,70 @@ pub fn check_vdd_health() -> VddHealth {
     }
 }
 
+/// Standard multi-device Virtual Display Driver presets covering iPad Air/Mini/Pro,
+/// modern Android 16:10 tablets, 20:9 phones, and 16:9 / 4:3 displays.
+pub const MULTI_DEVICE_VDD_RES: &[(u32, u32, &str)] = &[
+    (2048, 1536, "iPad Air / Mini (4:3)"),
+    (2388, 1668, "iPad Pro 11\" / Air 11\""),
+    (2732, 2048, "iPad Pro 12.9\" / 13\""),
+    (2560, 1600, "Android Tablet 16:10 (2.5K)"),
+    (1920, 1200, "Android Tablet 16:10 (FHD+)"),
+    (2400, 1080, "Phone 20:9 (FHD+)"),
+    (1920, 1080, "Standard 16:9 (1080p)"),
+    (1280, 960, "Compact 4:3 (960p)"),
+];
+
+/// Ensure `vdd_settings.xml` includes all multi-device resolutions (idempotent, preserves existing GPU & Hz).
+pub fn ensure_vdd_multi_device_resolutions(root_dir: &std::path::Path) -> bool {
+    let paths = [
+        std::path::PathBuf::from(r"C:\VirtualDisplayDriver\vdd_settings.xml"),
+        root_dir
+            .join("bin")
+            .join("VDD-Control")
+            .join("Dependencies")
+            .join("vdd_settings.xml"),
+    ];
+    let mut updated = false;
+    for p in paths {
+        let Ok(txt) = std::fs::read_to_string(&p) else {
+            continue;
+        };
+        let Some(end_idx) = txt.find("</resolutions>") else {
+            continue;
+        };
+        let mut additions = String::new();
+        for &(w, h, _) in MULTI_DEVICE_VDD_RES {
+            let needle_w = format!("<width>{}</width>", w);
+            let needle_h = format!("<height>{}</height>", h);
+            // Check whether this exact (w, h) pair already exists inside a <resolution> block
+            let mut exists = false;
+            for block in txt.split("<resolution>").skip(1) {
+                let seg = block.split("</resolution>").next().unwrap_or("");
+                if seg.contains(&needle_w) && seg.contains(&needle_h) {
+                    exists = true;
+                    break;
+                }
+            }
+            if !exists {
+                additions.push_str(&format!(
+                    "        <resolution>\r\n            <width>{}</width>\r\n            <height>{}</height>\r\n            <refresh_rate>60</refresh_rate>\r\n        </resolution>\r\n",
+                    w, h
+                ));
+            }
+        }
+        if !additions.is_empty() {
+            let mut new_txt = String::with_capacity(txt.len() + additions.len());
+            new_txt.push_str(&txt[..end_idx]);
+            new_txt.push_str(&additions);
+            new_txt.push_str(&txt[end_idx..]);
+            if std::fs::write(&p, new_txt).is_ok() {
+                updated = true;
+            }
+        }
+    }
+    updated
+}
+
 /// Pin `vdd_settings.xml` from `default` to the always-on integrated GPU to stop dual-GPU Sleep Code 43 crashes.
 pub fn pin_vdd_xml_to_igpu(root_dir: &std::path::Path, igpu: &str) -> bool {
     if igpu.trim().is_empty() {

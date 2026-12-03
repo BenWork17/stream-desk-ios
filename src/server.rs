@@ -289,6 +289,22 @@ enum InputJob {
     SetCaffeine(bool),
 }
 
+pub struct NativeVideoGuard {
+    engine: Arc<SharedEngine>,
+}
+
+impl Drop for NativeVideoGuard {
+    fn drop(&mut self) {
+        let prev = self
+            .engine
+            .native_video_active
+            .fetch_sub(1, Ordering::Relaxed);
+        if prev <= 1 {
+            self.engine.set_video_engine("");
+        }
+    }
+}
+
 pub struct SharedEngine {
     pub pin: RwLock<String>,
     pub monitor_index: AtomicUsize,
@@ -298,7 +314,7 @@ pub struct SharedEngine {
     pub video_profile_gen: AtomicU64,
     pub active_clients: AtomicUsize,
     pub active_ws_video_clients: AtomicUsize,
-    pub native_video_active: AtomicBool,
+    pub native_video_active: AtomicUsize,
     pub video_engine: RwLock<String>,
     pub last_video_error: RwLock<String>,
     pub stop_flag: AtomicBool,
@@ -357,7 +373,7 @@ impl SharedEngine {
             video_profile_gen: AtomicU64::new(0),
             active_clients: AtomicUsize::new(0),
             active_ws_video_clients: AtomicUsize::new(0),
-            native_video_active: AtomicBool::new(false),
+            native_video_active: AtomicUsize::new(0),
             video_engine: RwLock::new(String::new()),
             last_video_error: RwLock::new(String::new()),
             stop_flag: AtomicBool::new(false),
@@ -594,6 +610,32 @@ impl SharedEngine {
         st
     }
 
+    pub fn verify_lan_pin(&self, ip: IpAddr, candidate_pin: &str) -> bool {
+        if self.check_rate_limit(ip).is_some() {
+            return false;
+        }
+        let expected = self.pin.read().unwrap().clone();
+        if candidate_pin.trim() == expected {
+            self.clear_auth_failure(ip);
+            true
+        } else {
+            let _ = self.record_auth_failure(ip);
+            false
+        }
+    }
+
+    pub fn is_native_video_active(&self) -> bool {
+        self.native_video_active.load(Ordering::Relaxed) > 0
+    }
+
+    pub fn acquire_native_video(self: &Arc<Self>) -> NativeVideoGuard {
+        self.native_video_active.fetch_add(1, Ordering::Relaxed);
+        self.wake_idle();
+        NativeVideoGuard {
+            engine: Arc::clone(self),
+        }
+    }
+
     pub fn is_gui_visible(&self) -> bool {
         self.gui_visible.load(Ordering::Relaxed)
     }
@@ -601,7 +643,7 @@ impl SharedEngine {
     pub fn is_active(&self) -> bool {
         self.gui_visible.load(Ordering::Relaxed)
             || self.active_clients.load(Ordering::Relaxed) > 0
-            || self.native_video_active.load(Ordering::Relaxed)
+            || self.is_native_video_active()
     }
 
     pub fn wake_idle(&self) {
@@ -968,7 +1010,7 @@ impl SharedEngine {
                 // Sleep at 0.0% CPU (and release 1ms Windows system timer!) whenever no WS JPEG video client
                 // is active OR native USB H.264 is streaming!
                 let ws_clients = eng.active_ws_video_clients.load(Ordering::Relaxed);
-                let native_on = eng.native_video_active.load(Ordering::Relaxed);
+                let native_on = eng.is_native_video_active();
                 if ws_clients == 0 || native_on {
                     if timer_guard.is_some() {
                         timer_guard = None;

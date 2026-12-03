@@ -196,7 +196,129 @@ fn main() -> eframe::Result<()> {
             cfg_parsed,
             slices_ok
         ));
+
+        // Stage 11: Multi-device TCP 8587 handshake (SDVID01/SDVID02), PKT_CLIENT_CAPS, audio, clipboard, deck_pages
+        let test_engine = server::SharedEngine::new(
+            "654321".to_string(),
+            0,
+            cfg.quality.clone(),
+            cfg.usb_video_profile.clone(),
+            cfg.mobile_ui_config(),
+        );
+        let (hs_v1_ok, hs_v2_ok, hs_v2_deny_ok) = rt.block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let Ok(listener) = tokio::net::TcpListener::bind("127.0.0.1:0").await else {
+                return (false, false, false);
+            };
+            let port = listener.local_addr().unwrap().port();
+            let eng_srv = std::sync::Arc::clone(&test_engine);
+            let srv = tokio::spawn(async move {
+                let mut results = Vec::new();
+                for _ in 0..3 {
+                    if let Ok((mut s, peer)) = listener.accept().await {
+                        let r = usb_video::accept_inbound_video_handshake(&mut s, peer, &eng_srv).await;
+                        results.push(r.is_ok());
+                    }
+                }
+                results
+            });
+
+            // 1) SDVID01 loopback -> SDVIDOK
+            let mut v1_ok = false;
+            if let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+                if c.write_all(b"SDVID01\n").await.is_ok() {
+                    let mut ack = [0u8; 8];
+                    if c.read_exact(&mut ack).await.is_ok() && &ack == b"SDVIDOK\n" {
+                        v1_ok = true;
+                    }
+                }
+            }
+            // 2) SDVID02 valid PIN -> SDVIDOK
+            let mut v2_ok = false;
+            if let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+                let mut hs = Vec::new();
+                hs.extend_from_slice(b"SDVID02\n");
+                hs.push(6u8);
+                hs.extend_from_slice(b"654321");
+                if c.write_all(&hs).await.is_ok() {
+                    let mut ack = [0u8; 8];
+                    if c.read_exact(&mut ack).await.is_ok() && &ack == b"SDVIDOK\n" {
+                        v2_ok = true;
+                    }
+                }
+            }
+            // 3) SDVID02 wrong PIN -> SDVIDNO
+            let mut v2_deny_ok = false;
+            if let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+                let mut hs = Vec::new();
+                hs.extend_from_slice(b"SDVID02\n");
+                hs.push(6u8);
+                hs.extend_from_slice(b"000000");
+                if c.write_all(&hs).await.is_ok() {
+                    let mut ack = [0u8; 8];
+                    if c.read_exact(&mut ack).await.is_ok() && &ack == b"SDVIDNO\n" {
+                        v2_deny_ok = true;
+                    }
+                }
+            }
+            let srv_res = srv.await.unwrap_or_default();
+            let srv_match = srv_res == vec![true, true, false];
+            (v1_ok && srv_match, v2_ok && srv_match, v2_deny_ok && srv_match)
+        });
+        test_engine.request_stop();
+
+        let caps_json = br#"{"w":2556,"h":1179,"hz":120,"platform":"ios","transport":"wifi","profile":"pro_120","name":"iPhone 15 Pro"}"#;
+        let caps_ok = usb_video::parse_client_caps(caps_json)
+            .map(|c| {
+                c.w == 2556
+                    && c.h == 1179
+                    && c.hz == 120
+                    && c.platform == "ios"
+                    && c.transport == "wifi"
+                    && c.profile == "pro_120"
+                    && c.name == "iPhone 15 Pro"
+            })
+            .unwrap_or(false);
+        let dummy_mon = win_capture::MonitorDesc {
+            index: 0,
+            x: 0,
+            y: 0,
+            width: 2048,
+            height: 1536,
+            primary: false,
+        };
+        let (_, _, fps_u, _, _) = usb_video::resolve_video_profile("ultra_60", &dummy_mon);
+        let (_, _, fps_p, _, _) = usb_video::resolve_video_profile_ex("pro_120", &dummy_mon, true, 120);
+        let prof_ok = fps_u == 60 && fps_p == 120;
+        let audio_q = audio::read_quick_audio();
+        let audio_m = audio::list_audio_mixer();
+        let audio_ok = audio_q.master_vol <= 100 && audio_m.master_vol <= 100;
+        let clip_snap = clipboard::get_clipboard_snapshot();
+        let clip_ok = clipboard::is_valid_http_url("https://example.com")
+            && !clipboard::is_valid_http_url("javascript:alert(1)")
+            && clip_snap.current.len() <= 1_048_576;
+        let mut cfg_mig = cfg.clone();
+        cfg_mig.deck_pages.clear();
+        cfg_mig.normalize_deck_pages();
+        let deck_pages_ok = !cfg_mig.deck_pages.is_empty();
+        let vdd_res_count = win_capture::MULTI_DEVICE_VDD_RES.len();
+
+        log.push_str(&format!(
+            "11:multi_device_ok:hs_v1={} hs_v2={} hs_v2_deny={} caps={} prof={} audio={} clip={} deck_pages={} vdd_res={}\n",
+            hs_v1_ok,
+            hs_v2_ok,
+            hs_v2_deny_ok,
+            caps_ok,
+            prof_ok,
+            audio_ok,
+            clip_ok,
+            deck_pages_ok,
+            vdd_res_count
+        ));
         let _ = std::fs::write("selftest.log", &log);
+        if !(hs_v1_ok && hs_v2_ok && hs_v2_deny_ok && caps_ok && prof_ok && audio_ok && clip_ok && deck_pages_ok) {
+            std::process::exit(1);
+        }
         return Ok(());
     }
 

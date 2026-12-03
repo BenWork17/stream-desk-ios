@@ -5,9 +5,9 @@ use crate::config::{
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
 use crate::win_capture::{
-    attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz, is_mpo_disabled,
-    pin_vdd_xml_to_igpu, repair_vdd_driver, set_mpo_enabled, set_vdd_refresh_rate,
-    set_vdd_resolution, shell_execute, VddDisplayState,
+    attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz,
+    ensure_vdd_multi_device_resolutions, is_mpo_disabled, pin_vdd_xml_to_igpu, repair_vdd_driver,
+    set_mpo_enabled, set_vdd_refresh_rate, set_vdd_resolution, shell_execute, VddDisplayState,
 };
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
@@ -187,10 +187,11 @@ const QUALITY_ITEMS: [(&str, &str); 4] = [
     ("native", "Gốc 2560p 4:4:4 • 90Hz"),
 ];
 
-const USB_PROFILE_ITEMS: [(&str, &str); 3] = [
+const USB_PROFILE_ITEMS: [(&str, &str); 4] = [
     ("ultra_60", "Siêu nét 2048×1536 · 60 FPS (Retina gốc)"),
     ("balanced_60", "Cân bằng 1600×1200 · 60 FPS (Nhẹ GPU hơn 40%)"),
     ("eco_30", "Chơi game 2 màn chính · 30 FPS (Nhẹ GPU hơn 70%)"),
+    ("pro_120", "ProMotion 120 FPS (iPad Pro / iPhone Pro / Android 120Hz)"),
 ];
 
 const DASH_LAYOUTS: [(&str, &str, &str); 3] = [
@@ -297,6 +298,7 @@ pub struct StreamDeskGui {
     engine: Arc<SharedEngine>,
     rt: tokio::runtime::Runtime,
     server_shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    net_video_stop: Arc<AtomicBool>,
     capture_thread: Option<std::thread::JoinHandle<()>>,
     telemetry_thread: Option<std::thread::JoinHandle<()>>,
     tunnel_child: Option<Child>,
@@ -364,6 +366,7 @@ impl StreamDeskGui {
             engine,
             rt,
             server_shutdown: None,
+            net_video_stop: Arc::new(AtomicBool::new(false)),
             capture_thread: None,
             telemetry_thread: None,
             tunnel_child: None,
@@ -394,6 +397,7 @@ impl StreamDeskGui {
             mpo_disabled: is_mpo_disabled(),
         };
 
+        let _ = ensure_vdd_multi_device_resolutions(&app.root_dir);
         let mut startup_note: Option<String> = None;
         if app.cfg.auto_toggle_vdd_with_app
             && app.vdd_display_state.map(|s| !s.attached).unwrap_or(false)
@@ -409,7 +413,11 @@ impl StreamDeskGui {
                 startup_note = Some(msg);
             }
         }
-        let hz_msg = ensure_vdd_display_60hz();
+        let hz_msg = if app.cfg.usb_video_profile == "pro_120" {
+            None
+        } else {
+            ensure_vdd_display_60hz()
+        };
         app.vdd_display_state = app.engine.refresh_vdd_display_state();
         if let Some(st) = app.vdd_display_state {
             if st.attached && st.width >= 1280 && st.height >= 900 {
@@ -552,6 +560,7 @@ impl StreamDeskGui {
         }
         self.is_running = true;
         self.engine.stop_flag.store(false, Ordering::Relaxed);
+        self.net_video_stop.store(false, Ordering::Relaxed);
         self.engine.refresh_monitors();
         self.capture_thread = Some(self.engine.spawn_capture_thread());
         self.telemetry_thread = Some(self.engine.spawn_telemetry_thread());
@@ -560,6 +569,18 @@ impl StreamDeskGui {
             self.cfg.port,
             self.root_dir.clone(),
             Arc::clone(&self.engine),
+        );
+        crate::usb_video::spawn_tcp_video_listener(
+            &self.rt,
+            self.root_dir.clone(),
+            Arc::clone(&self.engine),
+            Arc::clone(&self.net_video_stop),
+        );
+        crate::usb_video::spawn_udp_discovery_responder(
+            &self.rt,
+            self.cfg.port,
+            crate::usb_mux::IPAD_VIDEO_PORT,
+            Arc::clone(&self.net_video_stop),
         );
 
         let router = build_router(Arc::clone(&self.engine));
@@ -756,6 +777,7 @@ impl StreamDeskGui {
     fn stop_all(&mut self) {
         self.is_running = false;
         self.stop_tunnel();
+        self.net_video_stop.store(true, Ordering::Relaxed);
         self.engine.usb_mgr.set_usb_mode(false);
         self.engine.usb_mgr.stop();
         self.engine.request_stop();
@@ -3491,7 +3513,7 @@ impl StreamDeskGui {
                 if ui
                     .add(
                         egui::Button::new(
-                            egui::RichText::new("Mở tường lửa Windows cổng 8585 (Chế độ LAN)")
+                            egui::RichText::new("Mở tường lửa Windows cổng 8585 / 8587 / 8588 (LAN & Wi-Fi H.264)")
                                 .size(13.0)
                                 .color(pal.ink),
                         )
@@ -3501,12 +3523,23 @@ impl StreamDeskGui {
                     )
                     .clicked()
                 {
+                    let http_p = self.cfg.port;
+                    let vid_p = crate::usb_mux::IPAD_VIDEO_PORT;
+                    let disc_p = crate::usb_video::DISCOVERY_UDP_PORT;
                     let params = format!(
-                        "/c netsh advfirewall firewall delete rule name=\"StreamDesk iOS {0}\" >nul 2>&1 & netsh advfirewall firewall add rule name=\"StreamDesk iOS {0}\" dir=in action=allow protocol=TCP localport={0} profile=any",
-                        self.cfg.port
+                        "/c netsh advfirewall firewall delete rule name=\"StreamDesk iOS {0}\" >nul 2>&1 & \
+                         netsh advfirewall firewall add rule name=\"StreamDesk iOS {0}\" dir=in action=allow protocol=TCP localport={0} profile=any & \
+                         netsh advfirewall firewall delete rule name=\"StreamDesk Video {1}\" >nul 2>&1 & \
+                         netsh advfirewall firewall add rule name=\"StreamDesk Video {1}\" dir=in action=allow protocol=TCP localport={1} profile=any & \
+                         netsh advfirewall firewall delete rule name=\"StreamDesk Discovery {2}\" >nul 2>&1 & \
+                         netsh advfirewall firewall add rule name=\"StreamDesk Discovery {2}\" dir=in action=allow protocol=UDP localport={2} profile=any",
+                        http_p, vid_p, disc_p
                     );
                     shell_execute("runas", "cmd.exe", &params, "");
-                    self.set_log("Đã mở tường lửa Windows cho cổng 8585.");
+                    self.set_log(format!(
+                        "Đã mở tường lửa Windows cho TCP {} / TCP {} / UDP {}.",
+                        http_p, vid_p, disc_p
+                    ));
                 }
                 });
             });
@@ -3796,11 +3829,15 @@ impl eframe::App for StreamDeskGui {
                                     .color(pal.ink_2),
                             );
                         });
-                    if usb_st.connected {
-                        let usb_badge = if !status.video_engine.is_empty() {
-                            format!("⚡ USB · {}", status.video_engine)
+                    if usb_st.connected || !status.video_engine.is_empty() {
+                        let badge_text = if usb_st.connected {
+                            if !status.video_engine.is_empty() {
+                                format!("⚡ USB · {}", status.video_engine)
+                            } else {
+                                "⚡ USB Trực tiếp".to_string()
+                            }
                         } else {
-                            "⚡ USB Trực tiếp".to_string()
+                            format!("📡 {}", status.video_engine)
                         };
                         egui::Frame::NONE
                             .fill(pal.surface)
@@ -3809,7 +3846,7 @@ impl eframe::App for StreamDeskGui {
                             .inner_margin(egui::Margin::symmetric(8, 2))
                             .show(ui, |ui| {
                                 ui.label(
-                                    egui::RichText::new(usb_badge)
+                                    egui::RichText::new(badge_text)
                                         .size(11.0)
                                         .strong()
                                         .color(pal.ok),
