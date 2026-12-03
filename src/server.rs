@@ -5,8 +5,9 @@ use crate::telemetry::{
 };
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
-    check_vdd_health, handle_deck_action, handle_touch_input, list_monitors, preset_for,
-    GdiCapturer, HighResTimerGuard, MonitorDesc, VddHealth,
+    check_vdd_health, get_vdd_display_state, handle_deck_action, handle_touch_input,
+    list_monitors, preset_for, GdiCapturer, HighResTimerGuard, MonitorDesc, VddDisplayState,
+    VddHealth,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Notify};
 
@@ -92,9 +93,12 @@ pub struct SharedEngine {
     pub video_engine: RwLock<String>,
     pub last_video_error: RwLock<String>,
     pub stop_flag: AtomicBool,
+    pub gui_visible: Arc<AtomicBool>,
+    pub idle_wake: Arc<(Mutex<u64>, Condvar)>,
     pub keyframe_requested: AtomicBool,
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
     pub vdd_health: RwLock<VddHealth>,
+    pub vdd_display_state: RwLock<Option<VddDisplayState>>,
     pub ui_config: RwLock<MobileUiConfig>,
     pub telemetry: RwLock<SystemTelemetry>,
     pub media_slot: Arc<RwLock<MediaInfo>>,
@@ -124,6 +128,7 @@ impl SharedEngine {
         let mut init_gpu = GpuSampler::new();
         let init_tele = read_system_snapshot(&mut init_cpu, &mut init_gpu, MediaInfo::default());
         let init_vdd = check_vdd_health();
+        let init_vdd_disp = get_vdd_display_state();
 
         Arc::new(Self {
             pin: RwLock::new(pin),
@@ -138,9 +143,12 @@ impl SharedEngine {
             video_engine: RwLock::new(String::new()),
             last_video_error: RwLock::new(String::new()),
             stop_flag: AtomicBool::new(false),
+            gui_visible: Arc::new(AtomicBool::new(true)),
+            idle_wake: Arc::new((Mutex::new(0), Condvar::new())),
             keyframe_requested: AtomicBool::new(true),
             monitors_cache: RwLock::new(mons),
             vdd_health: RwLock::new(init_vdd),
+            vdd_display_state: RwLock::new(init_vdd_disp),
             ui_config: RwLock::new(ui_config),
             telemetry: RwLock::new(init_tele),
             media_slot: Arc::new(RwLock::new(MediaInfo::default())),
@@ -246,7 +254,41 @@ impl SharedEngine {
     pub fn refresh_vdd_health(&self) -> VddHealth {
         let h = check_vdd_health();
         *self.vdd_health.write().unwrap() = h.clone();
+        self.refresh_vdd_display_state();
         h
+    }
+
+    pub fn get_vdd_display_state(&self) -> Option<VddDisplayState> {
+        *self.vdd_display_state.read().unwrap()
+    }
+
+    pub fn refresh_vdd_display_state(&self) -> Option<VddDisplayState> {
+        let st = get_vdd_display_state();
+        *self.vdd_display_state.write().unwrap() = st;
+        st
+    }
+
+    pub fn is_gui_visible(&self) -> bool {
+        self.gui_visible.load(Ordering::Relaxed)
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.gui_visible.load(Ordering::Relaxed)
+            || self.active_clients.load(Ordering::Relaxed) > 0
+            || self.native_video_active.load(Ordering::Relaxed)
+    }
+
+    pub fn wake_idle(&self) {
+        let (lock, cv) = &*self.idle_wake;
+        let mut g = lock.lock().unwrap();
+        *g = g.wrapping_add(1);
+        cv.notify_all();
+    }
+
+    pub fn request_stop(&self) {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        self.wake_idle();
+        self.frame_notify.notify_waiters();
     }
 
     pub fn request_keyframe(&self) {
@@ -254,8 +296,13 @@ impl SharedEngine {
     }
 
     pub fn set_external_fps(&self, fps: f32) {
+        let mut was_zero = false;
         if let Ok(mut fs) = self.frames.write() {
+            was_zero = fs.capture_fps == 0.0;
             fs.capture_fps = fps;
+        }
+        if was_zero && fps > 0.0 {
+            self.wake_idle();
         }
     }
 
@@ -302,18 +349,40 @@ impl SharedEngine {
         std::thread::spawn(move || {
             let mut cpu = CpuSampler::new();
             let mut gpu = GpuSampler::new();
-            let media_watcher =
-                MediaWatcher::spawn(Arc::clone(&eng.media_slot), Arc::clone(&eng.media_thumb));
+            let eng_act = Arc::clone(&eng);
+            let media_watcher = MediaWatcher::spawn(
+                Arc::clone(&eng.media_slot),
+                Arc::clone(&eng.media_thumb),
+                Arc::clone(&eng.idle_wake),
+                Arc::new(move || eng_act.is_active()),
+            );
             let mut last_broadcast = Instant::now() - Duration::from_secs(10);
             let mut tick_count: u64 = 0;
 
             while !eng.stop_flag.load(Ordering::Relaxed) {
+                // True 0.0% CPU sleep when hidden in system tray and 0 clients connected!
+                if !eng.is_active() {
+                    let (lock, cv) = &*eng.idle_wake;
+                    let mut g = lock.lock().unwrap();
+                    while !eng.stop_flag.load(Ordering::Relaxed) && !eng.is_active() {
+                        g = cv.wait(g).unwrap();
+                    }
+                    drop(g);
+                    if eng.stop_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    // Refresh baseline after waking from idle
+                    let _ = cpu.sample();
+                    tick_count = 0;
+                }
+
                 let media = eng.media_slot.read().unwrap().clone();
                 let snap = read_system_snapshot(&mut cpu, &mut gpu, media);
                 let prev = eng.telemetry.read().unwrap().clone();
                 *eng.telemetry.write().unwrap() = snap.clone();
 
-                // Every ~3s: automatically detect display hot-plug / wake-from-sleep & VDD driver health
+                // Every ~3s (only while active): detect display hot-plug / wake-from-sleep.
+                // NEVER spawn pnputil.exe in a 3s loop — only probe VDD health on actual display list changes!
                 if tick_count % 3 == 0 {
                     let fresh_mons = list_monitors();
                     let old_mons = eng.monitors_cache.read().unwrap().clone();
@@ -330,12 +399,8 @@ impl SharedEngine {
                             eng.monitor_index.store(target, Ordering::Relaxed);
                             eng.request_keyframe();
                         }
+                        eng.refresh_vdd_health();
                         eng.broadcast_json(&serde_json::json!({"type": "status", "data": eng.get_status()}));
-                    }
-                    let prev_healthy = eng.vdd_health.read().map(|v| v.healthy).unwrap_or(false);
-                    if !prev_healthy || tick_count % 15 == 0 {
-                        let vdd = check_vdd_health();
-                        *eng.vdd_health.write().unwrap() = vdd;
                     }
                 }
                 tick_count = tick_count.wrapping_add(1);
@@ -347,11 +412,10 @@ impl SharedEngine {
                     last_broadcast = Instant::now();
                 }
 
-                for _ in 0..10 {
-                    if eng.stop_flag.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
+                let (lock, cv) = &*eng.idle_wake;
+                let g = lock.lock().unwrap();
+                if !eng.stop_flag.load(Ordering::Relaxed) && eng.is_active() {
+                    let _ = cv.wait_timeout(g, Duration::from_secs(1)).unwrap();
                 }
             }
 
@@ -362,23 +426,42 @@ impl SharedEngine {
     pub fn spawn_capture_thread(self: &Arc<Self>) -> std::thread::JoinHandle<()> {
         let eng = Arc::clone(self);
         std::thread::spawn(move || {
-            let _timer_guard = HighResTimerGuard::new();
+            let mut timer_guard: Option<HighResTimerGuard> = None;
             let mut capturer = GdiCapturer::new();
             let mut fps_frames: u32 = 0;
             let mut fps_window = Instant::now();
 
             while !eng.stop_flag.load(Ordering::Relaxed) {
-                // Sleep at 0% CPU whenever no WebSocket JPEG video client is active OR native USB H.264 is streaming!
-                if eng.active_ws_video_clients.load(Ordering::Relaxed) == 0
-                    || eng.native_video_active.load(Ordering::Relaxed)
-                {
-                    if !eng.native_video_active.load(Ordering::Relaxed) {
+                // Sleep at 0.0% CPU (and release 1ms Windows system timer!) whenever no WS JPEG video client
+                // is active OR native USB H.264 is streaming!
+                let ws_clients = eng.active_ws_video_clients.load(Ordering::Relaxed);
+                let native_on = eng.native_video_active.load(Ordering::Relaxed);
+                if ws_clients == 0 || native_on {
+                    if timer_guard.is_some() {
+                        timer_guard = None;
+                    }
+                    if !native_on {
                         eng.frames.write().unwrap().capture_fps = 0.0;
                     }
                     fps_frames = 0;
                     fps_window = Instant::now();
-                    std::thread::sleep(Duration::from_millis(80));
+
+                    let (lock, cv) = &*eng.idle_wake;
+                    let mut g = lock.lock().unwrap();
+                    if ws_clients == 0 {
+                        while !eng.stop_flag.load(Ordering::Relaxed)
+                            && eng.active_ws_video_clients.load(Ordering::Relaxed) == 0
+                        {
+                            g = cv.wait(g).unwrap();
+                        }
+                    } else if !eng.stop_flag.load(Ordering::Relaxed) {
+                        let _ = cv.wait_timeout(g, Duration::from_millis(250)).unwrap();
+                    }
                     continue;
+                }
+
+                if timer_guard.is_none() {
+                    timer_guard = Some(HighResTimerGuard::new());
                 }
 
                 let t0 = Instant::now();
@@ -682,8 +765,11 @@ async fn route_ws(
 }
 
 async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_usb: bool) {
-    eng.active_clients.fetch_add(1, Ordering::Relaxed);
-    eng.active_ws_video_clients.fetch_add(1, Ordering::Relaxed);
+    let prev_clients = eng.active_clients.fetch_add(1, Ordering::Relaxed);
+    let prev_vid = eng.active_ws_video_clients.fetch_add(1, Ordering::Relaxed);
+    if prev_clients == 0 || prev_vid == 0 {
+        eng.wake_idle();
+    }
     eng.request_keyframe();
 
     let (mut ws_tx, mut ws_rx) = socket.split();
@@ -734,7 +820,9 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                 }
                 if s == "r" {
                     if paused_recv.swap(false, Ordering::Relaxed) {
-                        eng_recv.active_ws_video_clients.fetch_add(1, Ordering::Relaxed);
+                        if eng_recv.active_ws_video_clients.fetch_add(1, Ordering::Relaxed) == 0 {
+                            eng_recv.wake_idle();
+                        }
                     }
                     eng_recv.request_keyframe();
                     eng_recv.frame_notify.notify_waiters();

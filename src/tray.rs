@@ -27,6 +27,8 @@ const CMD_QUIT: usize = 1002;
 struct TrayShared {
     ctx: egui::Context,
     really_quit: Arc<AtomicBool>,
+    gui_visible: Arc<AtomicBool>,
+    on_wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 static TRAY_SHARED: OnceLock<TrayShared> = OnceLock::new();
@@ -37,6 +39,9 @@ fn to_wide(s: &str) -> Vec<u16> {
 }
 
 pub fn hide_main_window() {
+    if let Some(shared) = TRAY_SHARED.get() {
+        shared.gui_visible.store(false, Ordering::SeqCst);
+    }
     let title = to_wide(MAIN_WINDOW_TITLE);
     unsafe {
         let hwnd = FindWindowW(ptr::null(), title.as_ptr());
@@ -47,6 +52,10 @@ pub fn hide_main_window() {
 }
 
 pub fn show_main_window() {
+    if let Some(shared) = TRAY_SHARED.get() {
+        shared.gui_visible.store(true, Ordering::SeqCst);
+        (shared.on_wake)();
+    }
     let title = to_wide(MAIN_WINDOW_TITLE);
     unsafe {
         let hwnd = FindWindowW(ptr::null(), title.as_ptr());
@@ -169,8 +178,18 @@ unsafe extern "system" fn tray_wnd_proc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-pub fn spawn_tray_icon(ctx: egui::Context, really_quit: Arc<AtomicBool>) {
-    let _ = TRAY_SHARED.set(TrayShared { ctx, really_quit });
+pub fn spawn_tray_icon(
+    ctx: egui::Context,
+    really_quit: Arc<AtomicBool>,
+    gui_visible: Arc<AtomicBool>,
+    on_wake: Arc<dyn Fn() + Send + Sync>,
+) {
+    let _ = TRAY_SHARED.set(TrayShared {
+        ctx,
+        really_quit,
+        gui_visible,
+        on_wake,
+    });
 
     std::thread::spawn(move || unsafe {
         let hinst = GetModuleHandleW(ptr::null());

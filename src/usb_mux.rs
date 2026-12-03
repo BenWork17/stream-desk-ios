@@ -57,6 +57,8 @@ impl Default for UsbStatus {
 pub struct UsbBridgeManager {
     pub status: Arc<RwLock<UsbStatus>>,
     stop_flag: Arc<AtomicBool>,
+    usb_mode_active: Arc<AtomicBool>,
+    tether_notify: Arc<tokio::sync::Notify>,
 }
 
 impl UsbBridgeManager {
@@ -64,7 +66,21 @@ impl UsbBridgeManager {
         Arc::new(Self {
             status: Arc::new(RwLock::new(UsbStatus::default())),
             stop_flag: Arc::new(AtomicBool::new(false)),
+            usb_mode_active: Arc::new(AtomicBool::new(false)),
+            tether_notify: Arc::new(tokio::sync::Notify::new()),
         })
+    }
+
+    pub fn set_usb_mode(&self, active: bool) {
+        let prev = self.usb_mode_active.swap(active, Ordering::Relaxed);
+        if prev != active {
+            if !active {
+                if let Ok(mut st) = self.status.write() {
+                    st.tether_ip = None;
+                }
+            }
+            self.tether_notify.notify_waiters();
+        }
     }
 
     pub fn get_status(&self) -> UsbStatus {
@@ -73,6 +89,7 @@ impl UsbBridgeManager {
 
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Relaxed);
+        self.tether_notify.notify_waiters();
     }
 
     pub fn start(
@@ -99,10 +116,14 @@ impl UsbBridgeManager {
         let active_workers: Arc<tokio::sync::Mutex<HashSet<u32>>> =
             Arc::new(tokio::sync::Mutex::new(HashSet::new()));
 
-        // Background USB tether IP scanner (supports iPhone / Cellular iPad Safari USB Tethering)
+        // Background USB tether IP scanner (only runs when USB mode is selected — 0 idle wakeups otherwise!)
         let tether_mgr = Arc::clone(&self);
         tokio::spawn(async move {
             while !tether_mgr.stop_flag.load(Ordering::Relaxed) {
+                if !tether_mgr.usb_mode_active.load(Ordering::Relaxed) {
+                    tether_mgr.tether_notify.notified().await;
+                    continue;
+                }
                 let ip = tokio::task::spawn_blocking(detect_usb_tether_ip)
                     .await
                     .ok()
@@ -110,7 +131,11 @@ impl UsbBridgeManager {
                 if let Ok(mut st) = tether_mgr.status.write() {
                     st.tether_ip = ip;
                 }
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(3),
+                    tether_mgr.tether_notify.notified(),
+                )
+                .await;
             }
         });
 
@@ -220,7 +245,12 @@ impl UsbBridgeManager {
             }
 
             if !self.stop_flag.load(Ordering::Relaxed) {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                let backoff = if self.status.read().map(|s| s.service_available).unwrap_or(false) {
+                    Duration::from_secs(2)
+                } else {
+                    Duration::from_secs(8)
+                };
+                let _ = tokio::time::timeout(backoff, self.tether_notify.notified()).await;
             }
         }
     }
@@ -392,8 +422,12 @@ pub async fn run_mux_session(
 
     // Tight channel prevents multi-megabyte USB bufferbloat while keeping pipe saturated
     let (tx_usb, mut rx_usb) = mpsc::channel::<Vec<u8>>(24);
+    // Reusable frame buffer pool (eliminates per-chunk 64KB allocations + payload copies!)
+    let (free_tx, free_rx) = mpsc::channel::<Vec<u8>>(24);
+    let free_rx = Arc::new(tokio::sync::Mutex::new(free_rx));
 
     let stop_wr = Arc::clone(&stop_flag);
+    let free_tx_wr = free_tx.clone();
     let writer_task = tokio::spawn(async move {
         let mut ping_interval = tokio::time::interval(Duration::from_secs(2));
         loop {
@@ -401,7 +435,11 @@ pub async fn run_mux_session(
                 maybe_frame = rx_usb.recv() => {
                     match maybe_frame {
                         Some(frame) => {
-                            if usb_wr.write_all(&frame).await.is_err() {
+                            let err = usb_wr.write_all(&frame).await.is_err();
+                            if frame.capacity() >= 4096 {
+                                let _ = free_tx_wr.try_send(frame);
+                            }
+                            if err {
                                 break;
                             }
                         }
@@ -476,6 +514,7 @@ pub async fn run_mux_session(
                 }
 
                 let tx_usb_c = tx_usb.clone();
+                let free_rx_c = Arc::clone(&free_rx);
                 let streams_c = Arc::clone(&streams);
                 let status_c = Arc::clone(&status_slot);
                 let cnt_c = Arc::clone(&stream_counter);
@@ -498,12 +537,20 @@ pub async fn run_mux_session(
 
                             let tx_usb_rd = tx_usb_c.clone();
                             let rd_local = tokio::spawn(async move {
-                                let mut buf = vec![0u8; 64 * 1024];
+                                const CHUNK_CAP: usize = 64 * 1024;
                                 loop {
-                                    match l_rd.read(&mut buf).await {
+                                    let mut frame = {
+                                        let mut rx = free_rx_c.lock().await;
+                                        rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(9 + CHUNK_CAP))
+                                    };
+                                    frame.resize(9 + CHUNK_CAP, 0);
+                                    match l_rd.read(&mut frame[9..]).await {
                                         Ok(0) | Err(_) => break,
                                         Ok(n) => {
-                                            let frame = encode_mux_frame(FRAME_DATA, stream_id, &buf[..n]);
+                                            frame[0] = FRAME_DATA;
+                                            frame[1..5].copy_from_slice(&stream_id.to_le_bytes());
+                                            frame[5..9].copy_from_slice(&(n as u32).to_le_bytes());
+                                            frame.truncate(9 + n);
                                             if tx_usb_rd.send(frame).await.is_err() {
                                                 break;
                                             }

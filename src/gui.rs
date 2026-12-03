@@ -5,9 +5,9 @@ use crate::config::{
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
 use crate::win_capture::{
-    attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz, get_vdd_display_state,
-    is_mpo_disabled, pin_vdd_xml_to_igpu, repair_vdd_driver, set_mpo_enabled,
-    set_vdd_refresh_rate, set_vdd_resolution, shell_execute, VddDisplayState,
+    attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz, is_mpo_disabled,
+    pin_vdd_xml_to_igpu, repair_vdd_driver, set_mpo_enabled, set_vdd_refresh_rate,
+    set_vdd_resolution, shell_execute, VddDisplayState,
 };
 use eframe::egui;
 use qrcode::{Color as QrColor, QrCode};
@@ -336,7 +336,13 @@ impl StreamDeskGui {
             .build()
             .expect("Tokio runtime init failed");
         let really_quit = Arc::new(AtomicBool::new(false));
-        tray::spawn_tray_icon(cc.egui_ctx.clone(), Arc::clone(&really_quit));
+        let eng_tray = Arc::clone(&engine);
+        tray::spawn_tray_icon(
+            cc.egui_ctx.clone(),
+            Arc::clone(&really_quit),
+            Arc::clone(&engine.gui_visible),
+            Arc::new(move || eng_tray.wake_idle()),
+        );
 
         let desktop_theme_id = if cfg.sync_desktop_theme {
             cfg.theme.clone()
@@ -345,6 +351,7 @@ impl StreamDeskGui {
         };
         apply_desktop_theme(&cc.egui_ctx, &palette_by_id(&desktop_theme_id));
 
+        let init_vdd_state = engine.get_vdd_display_state();
         let mut app = Self {
             root_dir,
             cfg,
@@ -375,7 +382,7 @@ impl StreamDeskGui {
             new_web_url: String::new(),
             preview_page: 0,
             applied_visual_theme: desktop_theme_id,
-            vdd_display_state: get_vdd_display_state(),
+            vdd_display_state: init_vdd_state,
             mpo_disabled: is_mpo_disabled(),
         };
 
@@ -390,12 +397,12 @@ impl StreamDeskGui {
                 app.cfg.vdd_saved_h,
             ) {
                 std::thread::sleep(Duration::from_millis(200));
-                app.vdd_display_state = get_vdd_display_state();
+                app.vdd_display_state = app.engine.refresh_vdd_display_state();
                 startup_note = Some(msg);
             }
         }
         let hz_msg = ensure_vdd_display_60hz();
-        app.vdd_display_state = get_vdd_display_state();
+        app.vdd_display_state = app.engine.refresh_vdd_display_state();
         if let Some(st) = app.vdd_display_state {
             if st.attached && st.width >= 1280 && st.height >= 900 {
                 app.cfg.vdd_saved_x = st.pos_x;
@@ -424,7 +431,7 @@ impl StreamDeskGui {
                 }
                 std::thread::sleep(Duration::from_millis(120));
                 self.engine.refresh_monitors();
-                self.vdd_display_state = get_vdd_display_state();
+                self.vdd_display_state = self.engine.refresh_vdd_display_state();
                 self.set_log("Đã tắt Màn 3 ảo khỏi laptop (gọn còn 2 màn hình). Bấm 'Bật Màn 3' khi cần dùng lại.");
             }
             Err(e) => {
@@ -450,7 +457,7 @@ impl StreamDeskGui {
                     self.engine.set_monitor(m3);
                     self.save_cfg();
                 }
-                self.vdd_display_state = get_vdd_display_state();
+                self.vdd_display_state = self.engine.refresh_vdd_display_state();
                 self.set_log(msg);
             }
             Err(e) => {
@@ -575,6 +582,9 @@ impl StreamDeskGui {
 
     fn restart_tunnel_if_needed(&mut self) {
         self.stop_tunnel();
+        self.engine
+            .usb_mgr
+            .set_usb_mode(self.is_running && self.cfg.mode == NetMode::UsbLightning);
         if !self.is_running {
             return;
         }
@@ -736,8 +746,9 @@ impl StreamDeskGui {
     fn stop_all(&mut self) {
         self.is_running = false;
         self.stop_tunnel();
+        self.engine.usb_mgr.set_usb_mode(false);
         self.engine.usb_mgr.stop();
-        self.engine.stop_flag.store(true, Ordering::Relaxed);
+        self.engine.request_stop();
         if let Some(tx) = self.server_shutdown.take() {
             let _ = tx.send(());
         }
@@ -1035,7 +1046,7 @@ impl StreamDeskGui {
                                                 Ok(msg) => {
                                                     std::thread::sleep(Duration::from_millis(160));
                                                     self.engine.refresh_monitors();
-                                                    self.vdd_display_state = get_vdd_display_state();
+                                                    self.vdd_display_state = self.engine.refresh_vdd_display_state();
                                                     if let Some(s) = self.vdd_display_state {
                                                         self.cfg.vdd_saved_w = s.width;
                                                         self.cfg.vdd_saved_h = s.height;
@@ -3321,7 +3332,7 @@ impl StreamDeskGui {
                                     {
                                         match set_vdd_refresh_rate(hz) {
                                             Ok(m) => {
-                                                self.vdd_display_state = get_vdd_display_state();
+                                                self.vdd_display_state = self.engine.refresh_vdd_display_state();
                                                 self.set_log(m);
                                             }
                                             Err(e) => self.set_log(format!("Lỗi đổi Hz Màn 3: {}", e)),
@@ -3466,6 +3477,11 @@ impl eframe::App for StreamDeskGui {
             return;
         }
 
+        // True 0% GPU/CPU repaint while hidden in system tray!
+        if !self.engine.is_gui_visible() {
+            return;
+        }
+
         let desired_desktop_theme = if self.cfg.sync_desktop_theme {
             self.cfg.theme.clone()
         } else {
@@ -3478,7 +3494,7 @@ impl eframe::App for StreamDeskGui {
 
         if self.last_repaint.elapsed() >= Duration::from_millis(500) {
             self.last_repaint = Instant::now();
-            self.vdd_display_state = get_vdd_display_state();
+            self.vdd_display_state = self.engine.get_vdd_display_state();
             ctx.request_repaint_after(Duration::from_millis(500));
         }
 

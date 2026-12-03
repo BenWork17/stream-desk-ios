@@ -242,7 +242,8 @@ pub fn config_path(root: &Path) -> PathBuf {
 pub fn load_or_create_config(root: &Path) -> AppConfig {
     let path = config_path(root);
     if let Ok(txt) = std::fs::read_to_string(&path) {
-        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&txt) {
+        let clean = txt.trim_start_matches('\u{FEFF}');
+        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(clean) {
             if cfg.pin.len() != 6 {
                 cfg.pin = generate_pin();
             }
@@ -268,8 +269,25 @@ pub fn load_or_create_config(root: &Path) -> AppConfig {
 }
 
 pub fn save_config(root: &Path, cfg: &AppConfig) {
+    use std::io::Write;
     let path = config_path(root);
+    let tmp_path = root.join("config.json.tmp");
     if let Ok(json) = serde_json::to_string_pretty(cfg) {
+        let wrote_tmp = std::fs::File::create(&tmp_path).and_then(|mut f| {
+            f.write_all(json.as_bytes())?;
+            f.sync_all()
+        });
+        if wrote_tmp.is_ok() {
+            if std::fs::rename(&tmp_path, &path).is_ok() {
+                return;
+            }
+            // Brief retry in case Windows AV/indexer briefly holds config.json
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if std::fs::rename(&tmp_path, &path).is_ok() {
+                return;
+            }
+            let _ = std::fs::remove_file(&tmp_path);
+        }
         let _ = std::fs::write(path, json);
     }
 }

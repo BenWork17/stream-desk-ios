@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::{w, PCWSTR};
 use windows::Media::Control::{
@@ -609,17 +609,22 @@ pub fn probe_native_gsmtc() -> bool {
 
 /// 100% Native in-process WinRT GSMTC Watcher (zero PowerShell subprocesses!).
 /// Reads title, artist, album, app, playback status, live timeline, and real cover/video artwork.
+/// Sleeps at 0.0% CPU on `idle_wake` whenever desktop GUI is hidden in tray and 0 clients are connected.
 pub struct MediaWatcher {
     stop_flag: Arc<AtomicBool>,
+    idle_wake: Arc<(Mutex<u64>, Condvar)>,
 }
 
 impl MediaWatcher {
     pub fn spawn(
         media_slot: Arc<RwLock<MediaInfo>>,
         thumb_slot: Arc<RwLock<MediaThumbnail>>,
+        idle_wake: Arc<(Mutex<u64>, Condvar)>,
+        is_active: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Self {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_c = Arc::clone(&stop_flag);
+        let idle_c = Arc::clone(&idle_wake);
 
         std::thread::spawn(move || {
             unsafe {
@@ -634,6 +639,17 @@ impl MediaWatcher {
             let mut last_thumb_probe = Instant::now() - Duration::from_secs(10);
 
             while !stop_c.load(Ordering::Relaxed) {
+                if !is_active() {
+                    let (lock, cv) = &*idle_c;
+                    let mut g = lock.lock().unwrap();
+                    while !stop_c.load(Ordering::Relaxed) && !is_active() {
+                        g = cv.wait(g).unwrap();
+                    }
+                    if stop_c.load(Ordering::Relaxed) {
+                        break;
+                    }
+                }
+
                 if mgr_opt.is_none() {
                     if let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                     {
@@ -642,11 +658,10 @@ impl MediaWatcher {
                         }
                     }
                     if mgr_opt.is_none() {
-                        for _ in 0..20 {
-                            if stop_c.load(Ordering::Relaxed) {
-                                return;
-                            }
-                            std::thread::sleep(Duration::from_millis(100));
+                        let (lock, cv) = &*idle_c;
+                        let g = lock.lock().unwrap();
+                        if !stop_c.load(Ordering::Relaxed) {
+                            let _ = cv.wait_timeout(g, Duration::from_secs(2)).unwrap();
                         }
                         continue;
                     }
@@ -781,21 +796,27 @@ impl MediaWatcher {
                     }
                 }
 
-                // 600ms poll: ultra-responsive timeline/seek/track updates at ~0.05% CPU
-                for _ in 0..6 {
-                    if stop_c.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
+                // 600ms poll when active (wakes immediately on stop or idle transition)
+                let (lock, cv) = &*idle_c;
+                let g = lock.lock().unwrap();
+                if !stop_c.load(Ordering::Relaxed) && is_active() {
+                    let _ = cv.wait_timeout(g, Duration::from_millis(600)).unwrap();
                 }
             }
         });
 
-        Self { stop_flag }
+        Self {
+            stop_flag,
+            idle_wake,
+        }
     }
 
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Relaxed);
+        let (lock, cv) = &*self.idle_wake;
+        let mut g = lock.lock().unwrap();
+        *g = g.wrapping_add(1);
+        cv.notify_all();
     }
 }
 
