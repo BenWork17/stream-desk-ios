@@ -19,10 +19,10 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{broadcast, Notify};
 
 const INDEX_HTML: &str = include_str!("web/index.html");
@@ -38,23 +38,79 @@ const LOGIN_HTML: &str = r#"<!DOCTYPE html>
   <link rel="apple-touch-icon" href="/icon.png">
   <title>StreamDesk iOS - Đăng nhập</title>
   <style>
-    body { background:#111214; color:#f2f3f5; font-family:-apple-system,Helvetica,sans-serif; text-align:center; padding-top:76px; margin:0; }
-    .card { display:inline-block; background:#191b1f; padding:30px 26px; border-radius:22px; border:1px solid #2b2f38; width:88%; max-width:340px; box-shadow:0 24px 60px rgba(0,0,0,0.45); }
+    body { background:#111214; color:#f2f3f5; font-family:-apple-system,Helvetica,sans-serif; text-align:center; padding:64px 16px 24px 16px; margin:0; }
+    .card { display:inline-block; background:#191b1f; padding:30px 26px; border-radius:22px; border:1px solid #2b2f38; width:100%; max-width:340px; box-sizing:border-box; box-shadow:0 24px 60px rgba(0,0,0,0.45); }
     h2 { margin:0 0 8px 0; font-size:21px; font-weight:700; letter-spacing:-0.3px; }
-    p { color:#969ba5; font-size:14px; margin:0 0 20px 0; line-height:1.45; }
-    input { width:100%; padding:13px; font-size:24px; text-align:center; letter-spacing:6px; border-radius:12px; border:1px solid #353944; background:#0d0e11; color:#fff; box-sizing:border-box; margin-bottom:14px; }
-    button { width:100%; padding:13px; font-size:15px; font-weight:600; border-radius:12px; border:none; background:#f97316; color:#fff; }
+    p { color:#969ba5; font-size:14px; margin:0 0 18px 0; line-height:1.45; }
+    input { width:100%; padding:13px; font-size:24px; text-align:center; letter-spacing:6px; border-radius:12px; border:1px solid #353944; background:#0d0e11; color:#fff; box-sizing:border-box; margin-bottom:12px; }
+    button { width:100%; padding:13px; font-size:15px; font-weight:600; border-radius:12px; border:none; background:#f97316; color:#fff; cursor:pointer; }
+    button:disabled { opacity:0.6; }
+    #err { display:none; margin:0 0 12px 0; padding:9px 11px; border-radius:10px; background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.5); color:#fca5a5; font-size:13px; line-height:1.4; }
   </style>
 </head>
 <body>
   <div class="card">
     <h2>StreamDesk iOS</h2>
     <p>Nhập mã PIN 6 số cố định hiển thị trên máy tính Windows:</p>
-    <form method="GET" action="/">
-      <input type="tel" name="pin" maxlength="6" placeholder="000000" autofocus>
-      <button type="submit">Kết nối ngay</button>
+    <div id="err"></div>
+    <form id="f" method="POST" action="/api/auth">
+      <input id="pin-in" type="tel" inputmode="numeric" autocomplete="one-time-code" name="pin" maxlength="6" placeholder="000000" autofocus>
+      <button id="sub-btn" type="submit">Kết nối ngay</button>
     </form>
   </div>
+  <script>
+    (function () {
+      var form = document.getElementById('f');
+      var inp = document.getElementById('pin-in');
+      var btn = document.getElementById('sub-btn');
+      var err = document.getElementById('err');
+      function showErr(msg) {
+        err.textContent = msg;
+        err.style.display = 'block';
+      }
+      if (window.location.search.indexOf('pin=') >= 0) {
+        showErr('Mã PIN trong đường dẫn không đúng hoặc đã thay đổi.');
+      }
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var pin = (inp.value || '').replace(/\s+/g, '');
+        if (pin.length < 4) {
+          showErr('Vui lòng nhập đủ mã PIN 6 số.');
+          return;
+        }
+        err.style.display = 'none';
+        btn.disabled = true;
+        btn.textContent = 'Đang xác thực...';
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/auth', true);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4) return;
+          btn.disabled = false;
+          btn.textContent = 'Kết nối ngay';
+          if (xhr.status === 200) {
+            try { localStorage.setItem('streamdesk_pin', pin); } catch (ex) {}
+            window.location.replace('/');
+            return;
+          }
+          var msg = 'Mã PIN không đúng. Vui lòng kiểm tra trên máy tính Windows.';
+          try {
+            var res = JSON.parse(xhr.responseText);
+            if (res && res.error) msg = res.error;
+          } catch (ex) {}
+          showErr(msg);
+          inp.focus();
+          inp.select();
+        };
+        xhr.onerror = function () {
+          btn.disabled = false;
+          btn.textContent = 'Kết nối ngay';
+          showErr('Không thể kết nối tới máy chủ Windows.');
+        };
+        xhr.send(JSON.stringify({ pin: pin }));
+      }, false);
+    })();
+  </script>
 </body>
 </html>"#;
 
@@ -74,10 +130,25 @@ pub struct EngineStatus {
 
 struct FrameStore {
     latest_packet: Option<Bytes>,
+    latest_is_full_frame: bool,
     latest_keyframe: Option<Bytes>,
     keyframe_seq: u64,
     seq: u64,
     capture_fps: f32,
+}
+
+fn packet_is_full_frame(pkt: &[u8]) -> bool {
+    if pkt.len() < 18 {
+        return false;
+    }
+    let full_w = u16::from_le_bytes([pkt[0], pkt[1]]);
+    let full_h = u16::from_le_bytes([pkt[2], pkt[3]]);
+    let count = u16::from_le_bytes([pkt[4], pkt[5]]);
+    let tx = u16::from_le_bytes([pkt[6], pkt[7]]);
+    let ty = u16::from_le_bytes([pkt[8], pkt[9]]);
+    let tw = u16::from_le_bytes([pkt[10], pkt[11]]);
+    let th = u16::from_le_bytes([pkt[12], pkt[13]]);
+    count == 1 && tx == 0 && ty == 0 && tw == full_w && th == full_h
 }
 
 pub struct SharedEngine {
@@ -108,6 +179,7 @@ pub struct SharedEngine {
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
     event_tx: broadcast::Sender<String>,
+    auth_failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
 }
 
 impl SharedEngine {
@@ -158,6 +230,7 @@ impl SharedEngine {
             usb_mgr: UsbBridgeManager::new(),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
+                latest_is_full_frame: false,
                 latest_keyframe: None,
                 keyframe_seq: 0,
                 seq: 0,
@@ -165,6 +238,7 @@ impl SharedEngine {
             }),
             frame_notify: Notify::new(),
             event_tx,
+            auth_failures: Mutex::new(HashMap::new()),
         })
     }
 
@@ -202,6 +276,7 @@ impl SharedEngine {
         self.keyframe_requested.store(true, Ordering::Relaxed);
         let mut fs = self.frames.write().unwrap();
         fs.latest_packet = None;
+        fs.latest_is_full_frame = false;
         fs.latest_keyframe = None;
         fs.keyframe_seq = 0;
         drop(fs);
@@ -230,6 +305,43 @@ impl SharedEngine {
 
     pub fn set_pin(&self, new_pin: String) {
         *self.pin.write().unwrap() = new_pin;
+        if let Ok(mut map) = self.auth_failures.lock() {
+            map.clear();
+        }
+        self.broadcast_json(&serde_json::json!({"type": "auth_revoked"}));
+    }
+
+    fn check_rate_limit(&self, ip: IpAddr) -> Option<u64> {
+        let mut map = self.auth_failures.lock().unwrap();
+        if let Some((fails, since)) = map.get(&ip).copied() {
+            let elapsed = since.elapsed();
+            if elapsed >= Duration::from_secs(30) {
+                map.remove(&ip);
+                return None;
+            }
+            if fails >= 5 {
+                let rem = 30u64.saturating_sub(elapsed.as_secs()).max(1);
+                return Some(rem);
+            }
+        }
+        None
+    }
+
+    fn record_auth_failure(&self, ip: IpAddr) -> u32 {
+        let mut map = self.auth_failures.lock().unwrap();
+        let entry = map.entry(ip).or_insert((0, Instant::now()));
+        if entry.1.elapsed() >= Duration::from_secs(30) {
+            entry.0 = 0;
+            entry.1 = Instant::now();
+        }
+        entry.0 = entry.0.saturating_add(1);
+        5u32.saturating_sub(entry.0)
+    }
+
+    fn clear_auth_failure(&self, ip: IpAddr) {
+        if let Ok(mut map) = self.auth_failures.lock() {
+            map.remove(&ip);
+        }
     }
 
     pub fn set_ui_config(&self, ui: MobileUiConfig) {
@@ -514,11 +626,13 @@ impl SharedEngine {
 
                 if let Some((mon, _, _)) = eng.active_monitor() {
                     if let Some((pkt, is_sharp_keyframe)) = capturer.capture_smart_packet(&mon, preset) {
+                        let is_full = is_sharp_keyframe || packet_is_full_frame(&pkt);
                         let shared_pkt = Bytes::from(pkt);
                         {
                             let mut fs = eng.frames.write().unwrap();
                             fs.seq = fs.seq.wrapping_add(1);
                             fs.latest_packet = Some(shared_pkt.clone());
+                            fs.latest_is_full_frame = is_full;
                             // Only store crisp 4:4:4 keyframes / static snap-ins (never blurry motion_q Q=72 frames!)
                             if is_sharp_keyframe {
                                 fs.latest_keyframe = Some(shared_pkt);
@@ -556,6 +670,29 @@ impl SharedEngine {
     }
 }
 
+fn client_ip(addr: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    if let Some(ip) = headers
+        .get("cf-connecting-ip")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<IpAddr>().ok())
+    {
+        return ip;
+    }
+    if let Some(ip) = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .and_then(|s| s.trim().parse::<IpAddr>().ok())
+    {
+        return ip;
+    }
+    addr.ip()
+}
+
+fn make_pin_cookie(pin: &str) -> String {
+    format!("ipad_pin={}; Path=/; Max-Age=2592000; SameSite=Lax", pin)
+}
+
 fn check_auth(
     eng: &SharedEngine,
     addr: SocketAddr,
@@ -591,6 +728,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
     Router::new()
         .route("/", get(route_index))
         .route("/icon.png", get(route_icon))
+        .route("/api/auth", post(route_auth))
         .route("/api/status", get(route_status))
         .route("/api/ui-config", get(route_ui_config))
         .route("/api/telemetry", get(route_telemetry))
@@ -604,20 +742,76 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .with_state(engine)
 }
 
+#[derive(Deserialize)]
+struct AuthReq {
+    pin: String,
+}
+
+async fn route_auth(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<AuthReq>,
+) -> Response {
+    let ip = client_ip(addr, &headers);
+    if let Some(retry_after) = eng.check_rate_limit(ip) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": format!("Nhập sai quá nhiều lần. Vui lòng thử lại sau {} giây.", retry_after),
+                "retry_after": retry_after
+            })),
+        )
+            .into_response();
+    }
+    let expected = eng.pin.read().unwrap().clone();
+    if body.pin.trim() == expected {
+        eng.clear_auth_failure(ip);
+        let mut resp = Json(serde_json::json!({"ok": true})).into_response();
+        let cookie = make_pin_cookie(&expected);
+        if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+            resp.headers_mut().insert(header::SET_COOKIE, hv);
+        }
+        return resp;
+    }
+    let remaining = eng.record_auth_failure(ip);
+    let err_msg = if remaining == 0 {
+        "Nhập sai 5 lần liên tiếp. Tạm khóa 30 giây.".to_string()
+    } else {
+        format!("Mã PIN không đúng (còn {} lần thử).", remaining)
+    };
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({
+            "ok": false,
+            "error": err_msg,
+            "remaining": remaining
+        })),
+    )
+        .into_response()
+}
+
 async fn route_index(
     State(eng): State<Arc<SharedEngine>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
+    let ip = client_ip(addr, &headers);
     let expected = eng.pin.read().unwrap().clone();
-    if query.get("pin").map(|s| s.as_str()) == Some(expected.as_str()) {
-        let mut resp = Html(INDEX_HTML).into_response();
-        let cookie = format!("ipad_pin={}; Path=/; Max-Age=2592000", expected);
-        if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
-            resp.headers_mut().insert(header::SET_COOKIE, hv);
+    if let Some(p) = query.get("pin") {
+        if eng.check_rate_limit(ip).is_none() && p == &expected {
+            eng.clear_auth_failure(ip);
+            let mut resp = Html(INDEX_HTML).into_response();
+            let cookie = make_pin_cookie(&expected);
+            if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
+                resp.headers_mut().insert(header::SET_COOKIE, hv);
+            }
+            return resp;
         }
-        return resp;
+        eng.record_auth_failure(ip);
+        return Html(LOGIN_HTML).into_response();
     }
     if !check_auth(&eng, addr, &headers, &query) {
         return Html(LOGIN_HTML).into_response();
@@ -823,27 +1017,41 @@ async fn route_ws(
     let is_local_usb = addr.ip().is_loopback()
         && !headers.contains_key("cf-connecting-ip")
         && !headers.contains_key("x-forwarded-for");
-    ws.on_upgrade(move |socket| handle_ws_client(socket, eng, is_local_usb))
+    // Deck-only / native H.264 clients pass ?video=0 to avoid waking GdiCapturer or sending a 200KB JPEG!
+    let start_paused = query.get("video").map(|v| v == "0").unwrap_or(false);
+    ws.on_upgrade(move |socket| handle_ws_client(socket, eng, is_local_usb, start_paused))
 }
 
-async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_usb: bool) {
+async fn handle_ws_client(
+    socket: WebSocket,
+    eng: Arc<SharedEngine>,
+    is_local_usb: bool,
+    start_paused: bool,
+) {
     let prev_clients = eng.active_clients.fetch_add(1, Ordering::Relaxed);
-    let prev_vid = eng.active_ws_video_clients.fetch_add(1, Ordering::Relaxed);
-    if prev_clients == 0 || prev_vid == 0 {
+    let prev_vid = if !start_paused {
+        eng.active_ws_video_clients.fetch_add(1, Ordering::Relaxed)
+    } else {
+        1
+    };
+    if prev_clients == 0 || (!start_paused && prev_vid == 0) {
         eng.wake_idle();
     }
-    eng.request_keyframe();
+    if !start_paused {
+        eng.request_keyframe();
+    }
 
     let (mut ws_tx, mut ws_rx) = socket.split();
     let in_flight = Arc::new(AtomicUsize::new(0));
-    let paused = Arc::new(AtomicBool::new(false));
+    let paused = Arc::new(AtomicBool::new(start_paused));
     let ack_notify = Arc::new(Notify::new());
+    let resume_notify = Arc::new(Notify::new());
     let (direct_tx, mut direct_rx) = tokio::sync::mpsc::unbounded_channel::<(String, bool)>();
     let mut bcast_rx = eng.event_tx.subscribe();
 
     let _ = direct_tx.send((
         serde_json::json!({"type": "status", "data": eng.get_status()}).to_string(),
-        true,
+        !start_paused,
     ));
     let _ = direct_tx.send((
         serde_json::json!({"type": "ui_config", "data": eng.get_ui_config()}).to_string(),
@@ -858,6 +1066,7 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
     let in_flight_recv = Arc::clone(&in_flight);
     let paused_recv = Arc::clone(&paused);
     let ack_recv = Arc::clone(&ack_notify);
+    let resume_recv = Arc::clone(&resume_notify);
 
     let recv_task = tokio::spawn(async move {
         while let Some(Ok(msg)) = ws_rx.next().await {
@@ -869,6 +1078,16 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                         in_flight_recv.fetch_sub(1, Ordering::Relaxed);
                     }
                     ack_recv.notify_one();
+                    continue;
+                }
+                if s == "ping" || s.starts_with("ping:") {
+                    let ts = s.strip_prefix("ping:").map(|v| v.to_string()).unwrap_or_else(|| {
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_millis().to_string())
+                            .unwrap_or_else(|_| "0".to_string())
+                    });
+                    let _ = direct_tx.send((format!("pong:{}", ts), false));
                     continue;
                 }
                 if s == "p" {
@@ -888,6 +1107,7 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                     }
                     eng_recv.request_keyframe();
                     eng_recv.frame_notify.notify_waiters();
+                    resume_recv.notify_one();
                     continue;
                 }
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(s) {
@@ -945,6 +1165,7 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
     let in_flight_send = Arc::clone(&in_flight);
     let paused_send = Arc::clone(&paused);
     let ack_send = Arc::clone(&ack_notify);
+    let resume_send = Arc::clone(&resume_notify);
 
     let send_task = tokio::spawn(async move {
         // 2 frames in-flight on <2ms USB (zero queue bloat!); 4 frames on Wi-Fi/Cloudflare
@@ -965,11 +1186,17 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
             loop {
                 match bcast_rx.try_recv() {
                     Ok(txt) => {
+                        let is_revoked = txt.contains("\"type\":\"auth_revoked\"");
                         let is_status = txt.contains("\"type\":\"status\"");
+                        if is_revoked && !is_local_usb {
+                            let _ = ws_tx.send(Message::Text(txt.into())).await;
+                            let _ = ws_tx.send(Message::Close(None)).await;
+                            return;
+                        }
                         if ws_tx.send(Message::Text(txt.into())).await.is_err() {
                             return;
                         }
-                        if is_status {
+                        if is_status && !paused_send.load(Ordering::Relaxed) {
                             // Only force a keyframe resend if the cached crisp keyframe is actually newer
                             // (or cleared on monitor switch), preventing status broadcasts from flashing older frames!
                             let fs = eng_send.frames.read().unwrap();
@@ -997,12 +1224,19 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                     }
                     bcast_res = bcast_rx.recv() => {
                         if let Ok(txt) = bcast_res {
+                            if txt.contains("\"type\":\"auth_revoked\"") && !is_local_usb {
+                                let _ = ws_tx.send(Message::Text(txt.into())).await;
+                                let _ = ws_tx.send(Message::Close(None)).await;
+                                return;
+                            }
                             if ws_tx.send(Message::Text(txt.into())).await.is_err() {
                                 return;
                             }
                         }
                     }
-                    _ = tokio::time::sleep(Duration::from_millis(80)) => {}
+                    _ = resume_send.notified() => {
+                        sent_first = false;
+                    }
                 }
                 continue;
             }
@@ -1019,7 +1253,20 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                 if !sent_first {
                     fs.latest_keyframe.clone().map(|p| (p, fs.keyframe_seq))
                 } else if fs.seq != last_seq {
-                    fs.latest_packet.clone().map(|p| (p, fs.seq))
+                    let skipped_delta = last_seq > 0
+                        && fs.seq > last_seq.wrapping_add(1)
+                        && !fs.latest_is_full_frame;
+                    if skipped_delta {
+                        if fs.keyframe_seq > last_seq {
+                            fs.latest_keyframe.clone().map(|p| (p, fs.keyframe_seq))
+                        } else {
+                            // Request fresh crisp 4:4:4 keyframe on next tick so pixels never stay stale
+                            eng_send.request_keyframe();
+                            fs.latest_packet.clone().map(|p| (p, fs.seq))
+                        }
+                    } else {
+                        fs.latest_packet.clone().map(|p| (p, fs.seq))
+                    }
                 } else {
                     None
                 }

@@ -183,6 +183,7 @@ pub struct GdiCapturer {
     prev_bgra: Vec<u8>,
     prev_w: u32,
     prev_h: u32,
+    prev_cursor: (i32, i32),
     force_keyframe: bool,
     needs_sharp_refresh: bool,
     last_motion: Instant,
@@ -204,6 +205,7 @@ impl GdiCapturer {
             prev_bgra: Vec::new(),
             prev_w: 0,
             prev_h: 0,
+            prev_cursor: (-1, -1),
             force_keyframe: true,
             needs_sharp_refresh: false,
             last_motion: Instant::now(),
@@ -324,24 +326,98 @@ impl GdiCapturer {
                 cy = (cy as usize * dh / src_h) as i32;
             }
             self.work_bgra.resize(dw * dh * 4, 0);
-            let src_u32 = unsafe { std::slice::from_raw_parts(bgra.as_ptr() as *const u32, src_w * src_h) };
-            let dst_u32 = unsafe { std::slice::from_raw_parts_mut(self.work_bgra.as_mut_ptr() as *mut u32, dw * dh) };
+            // Crisp 2x2 fixed-point bilinear downscale (much sharper small text than nearest-neighbor!)
+            let max_sx = src_w.saturating_sub(1);
+            let max_sy = src_h.saturating_sub(1);
+            let mut x_map: Vec<(usize, usize, u32)> = Vec::with_capacity(dw);
+            for x in 0..dw {
+                let fp = ((x as u64 * (src_w as u64) * 256) / (dw as u64)) as usize;
+                let sx0 = (fp >> 8).min(max_sx);
+                let sx1 = (sx0 + 1).min(max_sx);
+                let wx = (fp & 0xFF) as u32;
+                x_map.push((sx0 * 4, sx1 * 4, wx));
+            }
             for y in 0..dh {
-                let sy = (y * src_h) / dh;
-                let srow = sy * src_w;
-                let drow = y * dw;
-                for x in 0..dw {
-                    let sx = (x * src_w) / dw;
-                    dst_u32[drow + x] = src_u32[srow + sx];
+                let fy_fp = ((y as u64 * (src_h as u64) * 256) / (dh as u64)) as usize;
+                let sy0 = (fy_fp >> 8).min(max_sy);
+                let sy1 = (sy0 + 1).min(max_sy);
+                let wy = (fy_fp & 0xFF) as u32;
+                let iwy = 256 - wy;
+                let row0 = sy0 * src_w * 4;
+                let row1 = sy1 * src_w * 4;
+                let drow = y * dw * 4;
+                for (x, &(ox0, ox1, wx)) in x_map.iter().enumerate() {
+                    let iwx = 256 - wx;
+                    let w00 = iwx * iwy;
+                    let w10 = wx * iwy;
+                    let w01 = iwx * wy;
+                    let w11 = wx * wy;
+                    let p00 = row0 + ox0;
+                    let p10 = row0 + ox1;
+                    let p01 = row1 + ox0;
+                    let p11 = row1 + ox1;
+                    let dst = drow + x * 4;
+                    self.work_bgra[dst] = ((bgra[p00] as u32 * w00
+                        + bgra[p10] as u32 * w10
+                        + bgra[p01] as u32 * w01
+                        + bgra[p11] as u32 * w11)
+                        >> 16) as u8;
+                    self.work_bgra[dst + 1] = ((bgra[p00 + 1] as u32 * w00
+                        + bgra[p10 + 1] as u32 * w10
+                        + bgra[p01 + 1] as u32 * w01
+                        + bgra[p11 + 1] as u32 * w11)
+                        >> 16) as u8;
+                    self.work_bgra[dst + 2] = ((bgra[p00 + 2] as u32 * w00
+                        + bgra[p10 + 2] as u32 * w10
+                        + bgra[p01 + 2] as u32 * w01
+                        + bgra[p11 + 2] as u32 * w11)
+                        >> 16) as u8;
+                    self.work_bgra[dst + 3] = 255;
                 }
             }
             (dw as u32, dh as u32)
         } else {
+            // Fast zero-copy static check: skip copying 12.6MB BGRA buffer when screen & cursor are unchanged!
+            if !self.force_keyframe
+                && !self.needs_sharp_refresh
+                && self.prev_w == src_w as u32
+                && self.prev_h == src_h as u32
+                && self.prev_bgra.len() == bgra.len()
+                && self.prev_cursor == (cx, cy)
+            {
+                let cur_u32 =
+                    unsafe { std::slice::from_raw_parts(bgra.as_ptr() as *const u32, src_w * src_h) };
+                let prev_u32 = unsafe {
+                    std::slice::from_raw_parts(self.prev_bgra.as_ptr() as *const u32, src_w * src_h)
+                };
+                let mask = preset.diff_mask;
+                let mut any_dirty = false;
+                let mut y = 0usize;
+                'static_scan: while y < src_h {
+                    let in_cur_y = cx >= 0 && (y as i32) >= cy && (y as i32) < cy + 16;
+                    let row_off = y * src_w;
+                    let mut x = 0usize;
+                    while x < src_w {
+                        if !(in_cur_y && (x as i32) >= cx && (x as i32) < cx + 12)
+                            && (cur_u32[row_off + x] & mask) != (prev_u32[row_off + x] & mask)
+                        {
+                            any_dirty = true;
+                            break 'static_scan;
+                        }
+                        x += 4;
+                    }
+                    y += 4;
+                }
+                if !any_dirty {
+                    return None;
+                }
+            }
             self.work_bgra.resize(bgra.len(), 0);
             self.work_bgra.copy_from_slice(bgra);
             (src_w as u32, src_h as u32)
         };
 
+        self.prev_cursor = (cx, cy);
         if cx >= 0 && cy >= 0 {
             draw_cursor_arrow_bgra(&mut self.work_bgra, out_w as usize, out_h as usize, cx, cy);
         }

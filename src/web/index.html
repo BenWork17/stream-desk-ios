@@ -1666,6 +1666,81 @@
       .deck-host-tag, .deck-conn-pill { display: none; }
       .deck-key { min-height: 88px; }
     }
+
+    /* Inline PIN Re-Auth Modal (shown on 403 / PIN change instead of infinite reconnect loop) */
+    #pin-modal {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 260;
+      background: rgba(8, 9, 12, 0.82);
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    #pin-modal.open {
+      display: -webkit-flex;
+      display: flex;
+    }
+    .pin-modal-card {
+      width: 100%;
+      max-width: 340px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      padding: 26px 22px;
+      text-align: center;
+      box-shadow: 0 22px 56px rgba(0, 0, 0, 0.6);
+    }
+    .pin-modal-card h3 {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+    .pin-modal-card p {
+      font-size: 13px;
+      color: var(--ink-2);
+      line-height: 1.45;
+      margin-bottom: 16px;
+    }
+    #pin-modal-err {
+      display: none;
+      margin-bottom: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid var(--danger);
+      color: #fca5a5;
+      font-size: 12.5px;
+    }
+    #pin-modal-input {
+      width: 100%;
+      padding: 12px;
+      font-size: 22px;
+      text-align: center;
+      letter-spacing: 6px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
+      margin-bottom: 12px;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    #pin-modal-submit {
+      width: 100%;
+      padding: 12px;
+      font-size: 14.5px;
+      font-weight: 700;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      color: var(--accent-ink);
+      cursor: pointer;
+    }
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
@@ -1710,6 +1785,19 @@
     <button class="btn" onclick="sendKey('enter')">Enter</button>
     <button class="btn" onclick="sendKey('backspace')">Xóa</button>
     <button class="btn" onclick="toggleKbd()">Đóng</button>
+  </div>
+
+  <!-- Clean PIN Re-Auth Prompt Modal (on 403 / PIN rotated on Windows) -->
+  <div id="pin-modal">
+    <div class="pin-modal-card">
+      <h3>Yêu cầu mã PIN mới</h3>
+      <p>Mã PIN trên Windows đã thay đổi hoặc phiên đăng nhập đã hết hạn.</p>
+      <div id="pin-modal-err"></div>
+      <form id="pin-modal-form">
+        <input id="pin-modal-input" type="tel" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+        <button id="pin-modal-submit" type="submit">Xác nhận &amp; Kết nối</button>
+      </form>
+    </div>
   </div>
 
   <!-- 2-Page Swipeable Stream Desk Console -->
@@ -2030,6 +2118,16 @@
       if (m) {
         urlPin = decodeURIComponent(m[1]);
         try { localStorage.setItem('streamdesk_pin', urlPin); } catch (e) {}
+        // Strip ?pin= from URL bar after QR scan while preserving native=1 / other query params!
+        try {
+          if (window.history && typeof window.history.replaceState === 'function') {
+            var cleaned = window.location.search
+              .replace(/([?&])pin=[^&]*&?/g, '$1')
+              .replace(/[?&]$/, '');
+            var nextUrl = window.location.pathname + cleaned + (window.location.hash || '');
+            window.history.replaceState(null, '', nextUrl);
+          }
+        } catch (e) {}
       } else {
         try { urlPin = localStorage.getItem('streamdesk_pin') || ''; } catch (e) {}
       }
@@ -2043,6 +2141,13 @@
         }
       } catch (e) {}
     })();
+
+    function setText(el, val) {
+      var s = String(val === null || val === undefined ? '' : val);
+      if (el && el.textContent !== s) {
+        el.textContent = s;
+      }
+    }
 
     function escapeHtml(s) {
       return String(s || '')
@@ -2099,7 +2204,7 @@
         dock.className = dashConfig.show_quick_dock ? 'dash-dock' : 'dash-dock hidden-el';
       }
       updateMediaCardClasses();
-      updateClock();
+      updateClock(true);
       renderPinnedDock();
       renderCommandGrid();
     }
@@ -2229,7 +2334,11 @@
 
     // ================= Clock & Vietnamese Date + Smooth Timeline Tick =================
     var VN_DAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
-    function updateClock() {
+    var lastClockSecDisplay = '';
+    var lastClockAmpmDisplay = '';
+    var lastTimelinePct = '';
+    function updateClock(force) {
+      if (!force && !isDeckTab) return;
       var d = new Date();
       var hh = d.getHours();
       var mm = d.getMinutes();
@@ -2243,6 +2352,7 @@
         if (dispH === 0) dispH = 12;
       }
       var hmStr = (dispH < 10 ? '0' : '') + dispH + ':' + (mm < 10 ? '0' : '') + mm;
+      var secStr = (ss < 10 ? '0' : '') + ss;
       var hmEl = document.getElementById('dash-hm');
       var secEl = document.getElementById('dash-sec');
       var ampmEl = document.getElementById('dash-ampm');
@@ -2250,19 +2360,27 @@
       var stageHm = document.getElementById('stage-hm');
       var stageDate = document.getElementById('stage-date');
 
-      if (hmEl) hmEl.innerHTML = hmStr;
+      setText(hmEl, hmStr);
       if (secEl) {
-        secEl.innerHTML = (ss < 10 ? '0' : '') + ss;
-        secEl.style.display = (style === '24h_sec') ? 'block' : 'none';
+        setText(secEl, secStr);
+        var nextSecDisp = (style === '24h_sec') ? 'block' : 'none';
+        if (lastClockSecDisplay !== nextSecDisp) {
+          secEl.style.display = nextSecDisp;
+          lastClockSecDisplay = nextSecDisp;
+        }
       }
       if (ampmEl) {
-        ampmEl.innerHTML = ampmText;
-        ampmEl.style.display = (style === '12h') ? 'inline-block' : 'none';
+        setText(ampmEl, ampmText);
+        var nextAmpmDisp = (style === '12h') ? 'inline-block' : 'none';
+        if (lastClockAmpmDisplay !== nextAmpmDisp) {
+          ampmEl.style.display = nextAmpmDisp;
+          lastClockAmpmDisplay = nextAmpmDisp;
+        }
       }
       var dateStr = VN_DAYS[d.getDay()] + ', ' + d.getDate() + ' tháng ' + (d.getMonth() + 1) + ', ' + d.getFullYear();
-      if (dateEl) dateEl.innerHTML = dateStr;
-      if (stageHm) stageHm.innerHTML = hmStr + (ampmText ? (' ' + ampmText) : '');
-      if (stageDate) stageDate.innerHTML = VN_DAYS[d.getDay()] + ', ' + d.getDate() + '/' + (d.getMonth() + 1);
+      setText(dateEl, dateStr);
+      setText(stageHm, hmStr + (ampmText ? (' ' + ampmText) : ''));
+      setText(stageDate, VN_DAYS[d.getDay()] + ', ' + d.getDate() + '/' + (d.getMonth() + 1));
 
       // Smooth 1-second timeline advance while media is playing
       renderTimelineProgress();
@@ -2271,7 +2389,7 @@
     function renderTimelineProgress() {
       var pos = mediaState.pos || 0;
       var dur = mediaState.dur || 0;
-      if (mediaState.playing && mediaState.syncedAt > 0) {
+      if (mediaState.playing && mediaState.syncedAt > 0 && !isScrubbingTimeline) {
         var extra = Math.floor((new Date().getTime() - mediaState.syncedAt) / 1000);
         if (extra > 0 && extra < 60) {
           pos += extra;
@@ -2282,14 +2400,17 @@
       var fill = document.getElementById('media-timeline-fill');
       var posLbl = document.getElementById('media-pos-lbl');
       var durLbl = document.getElementById('media-dur-lbl');
-      var pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
-      if (fill) fill.style.width = pct.toFixed(1) + '%';
-      if (posLbl) posLbl.innerHTML = dur > 0 ? fmtTimeSec(pos) : (mediaState.hasTitle ? 'Trực tiếp' : '0:00');
-      if (durLbl) durLbl.innerHTML = dur > 0 ? fmtTimeSec(dur) : '--:--';
+      var pctStr = (dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0).toFixed(1) + '%';
+      if (fill && lastTimelinePct !== pctStr) {
+        fill.style.width = pctStr;
+        lastTimelinePct = pctStr;
+      }
+      setText(posLbl, dur > 0 ? fmtTimeSec(pos) : (mediaState.hasTitle ? 'Trực tiếp' : '0:00'));
+      setText(durLbl, dur > 0 ? fmtTimeSec(dur) : '--:--');
     }
 
-    updateClock();
-    setInterval(updateClock, 1000);
+    updateClock(true);
+    setInterval(function () { updateClock(false); }, 1000);
 
     // ================= Artwork Loader & Telemetry Rendering =================
     function loadMediaArtwork(hasThumb, rev) {
@@ -2324,64 +2445,72 @@
       probe.src = fgUrl;
     }
 
+    var barCache = {};
+    var lastPlayIconState = null;
+
     function setBar(id, pct, isBattery) {
+      var clamped = Math.max(0, Math.min(100, pct || 0));
+      var cls = isBattery
+        ? ('bar-fill ' + (clamped <= 20 ? 'danger' : (clamped <= 40 ? 'warn' : 'ok')))
+        : ('bar-fill' + (clamped >= 88 ? ' danger' : (clamped >= 70 ? ' warn' : '')));
+      var key = clamped + '|' + cls;
+      if (barCache[id] === key) return;
       var el = document.getElementById(id);
       if (!el) return;
-      var clamped = Math.max(0, Math.min(100, pct || 0));
+      barCache[id] = key;
       el.style.width = clamped + '%';
-      if (isBattery) {
-        el.className = 'bar-fill ' + (clamped <= 20 ? 'danger' : (clamped <= 40 ? 'warn' : 'ok'));
-      } else {
-        el.className = 'bar-fill' + (clamped >= 88 ? ' danger' : (clamped >= 70 ? ' warn' : ''));
-      }
+      if (el.className !== cls) el.className = cls;
+    }
+
+    function updateConnPill() {
+      var connEl = document.getElementById('dash-conn-state');
+      if (!connEl) return;
+      var txt = wsConnected
+        ? (wsRttMs >= 0 ? ('Trực tuyến · ' + wsRttMs + 'ms') : 'Trực tuyến')
+        : 'Đang nối lại';
+      var cls = wsConnected ? 'deck-conn-pill' : 'deck-conn-pill offline';
+      setText(connEl, txt);
+      if (connEl.className !== cls) connEl.className = cls;
     }
 
     function renderTelemetry(t) {
       if (!t) return;
-      var hostEl = document.getElementById('dash-host');
-      if (hostEl && t.hostname) hostEl.innerHTML = escapeHtml(t.hostname);
+      if (t.hostname) setText(document.getElementById('dash-host'), t.hostname);
 
-      var cpuVal = document.getElementById('m-cpu-val');
-      if (cpuVal) cpuVal.innerHTML = (t.cpu_percent || 0) + '%';
-      setBar('m-cpu-bar', t.cpu_percent || 0, false);
+      var cpuPct = t.cpu_percent || 0;
+      setText(document.getElementById('m-cpu-val'), cpuPct + '%');
+      setBar('m-cpu-bar', cpuPct, false);
 
-      var ramVal = document.getElementById('m-ram-val');
-      var ramSub = document.getElementById('m-ram-sub');
-      if (ramVal) ramVal.innerHTML = (t.ram_percent || 0) + '%';
-      if (ramSub) ramSub.innerHTML = (t.ram_used_gb || 0).toFixed(1) + ' / ' + (t.ram_total_gb || 0).toFixed(1) + ' GB';
-      setBar('m-ram-bar', t.ram_percent || 0, false);
+      var ramPct = t.ram_percent || 0;
+      setText(document.getElementById('m-ram-val'), ramPct + '%');
+      setText(
+        document.getElementById('m-ram-sub'),
+        (t.ram_used_gb || 0).toFixed(1) + ' / ' + (t.ram_total_gb || 0).toFixed(1) + ' GB'
+      );
+      setBar('m-ram-bar', ramPct, false);
 
-      var gpuVal = document.getElementById('m-gpu-val');
-      if (gpuVal) gpuVal.innerHTML = (t.gpu_percent || 0) + '%';
-      setBar('m-gpu-bar', t.gpu_percent || 0, false);
+      var gpuPct = t.gpu_percent || 0;
+      setText(document.getElementById('m-gpu-val'), gpuPct + '%');
+      setBar('m-gpu-bar', gpuPct, false);
 
       var batVal = document.getElementById('m-bat-val');
       var batSub = document.getElementById('m-bat-sub');
       if (t.battery_percent !== null && t.battery_percent !== undefined) {
-        if (batVal) batVal.innerHTML = t.battery_percent + '%';
-        if (batSub) {
-          batSub.innerHTML = t.battery_charging ? 'Đang sạc' : (t.ac_plugged ? 'Nguồn AC' : 'Dùng pin');
-        }
+        setText(batVal, t.battery_percent + '%');
+        setText(batSub, t.battery_charging ? 'Đang sạc' : (t.ac_plugged ? 'Nguồn AC' : 'Dùng pin'));
         setBar('m-bat-bar', t.battery_percent, true);
       } else {
-        if (batVal) batVal.innerHTML = 'AC';
-        if (batSub) batSub.innerHTML = 'Cắm trực tiếp';
+        setText(batVal, 'AC');
+        setText(batSub, 'Cắm trực tiếp');
         setBar('m-bat-bar', 100, true);
       }
 
-      var upEl = document.getElementById('dash-uptime');
-      if (upEl) {
-        var mins = t.uptime_mins || 0;
-        var h = Math.floor(mins / 60);
-        var m = mins % 60;
-        upEl.innerHTML = h > 0 ? (h + 'g ' + m + 'p') : (m + ' phút');
-      }
+      var mins = t.uptime_mins || 0;
+      var h = Math.floor(mins / 60);
+      var m = mins % 60;
+      setText(document.getElementById('dash-uptime'), h > 0 ? (h + 'g ' + m + 'p') : (m + ' phút'));
 
-      var connEl = document.getElementById('dash-conn-state');
-      if (connEl) {
-        connEl.innerHTML = wsConnected ? 'Trực tuyến' : 'Đang nối lại';
-        connEl.className = wsConnected ? 'deck-conn-pill' : 'deck-conn-pill offline';
-      }
+      updateConnPill();
 
       // Media Now Playing + Artwork + Timeline
       var media = t.media || {};
@@ -2399,36 +2528,38 @@
       mediaState.hasTitle = hasTitle;
 
       var eq = document.getElementById('media-eq');
-      if (eq) eq.className = isPlaying ? 'eq-bars playing' : 'eq-bars';
+      var nextEqCls = isPlaying ? 'eq-bars playing' : 'eq-bars';
+      if (eq && eq.className !== nextEqCls) eq.className = nextEqCls;
 
-      var stLbl = document.getElementById('media-state-lbl');
-      if (stLbl) {
-        stLbl.innerHTML = isPlaying ? 'Đang phát' : (status === 'paused' ? 'Đang tạm dừng' : 'Trình phát Media');
-      }
-      var appEl = document.getElementById('media-app');
-      if (appEl) appEl.innerHTML = escapeHtml(media.app || (hasTitle ? 'Windows Media' : 'Sẵn sàng'));
+      setText(
+        document.getElementById('media-state-lbl'),
+        isPlaying ? 'Đang phát' : (status === 'paused' ? 'Đang tạm dừng' : 'Trình phát Media')
+      );
+      setText(document.getElementById('media-app'), media.app || (hasTitle ? 'Windows Media' : 'Sẵn sàng'));
 
       var titleEl = document.getElementById('media-title');
       var artistEl = document.getElementById('media-artist');
       var albumEl = document.getElementById('media-album');
       if (hasTitle) {
-        if (titleEl) titleEl.innerHTML = escapeHtml(media.title);
-        if (artistEl) artistEl.innerHTML = escapeHtml(media.artist || media.app || 'Đang phát trên laptop');
-        if (albumEl) albumEl.innerHTML = media.album ? escapeHtml(media.album) : '';
+        setText(titleEl, media.title);
+        setText(artistEl, media.artist || media.app || 'Đang phát trên laptop');
+        setText(albumEl, media.album || '');
       } else {
-        if (titleEl) titleEl.innerHTML = 'Chưa có video hoặc nhạc đang phát';
-        if (artistEl) artistEl.innerHTML = 'Mở YouTube, Spotify hoặc trình phát trên laptop — ảnh nền tự đồng bộ';
-        if (albumEl) albumEl.innerHTML = '';
+        setText(titleEl, 'Chưa có video hoặc nhạc đang phát');
+        setText(artistEl, 'Mở YouTube, Spotify hoặc trình phát trên laptop — ảnh nền tự đồng bộ');
+        setText(albumEl, '');
       }
 
-      var playSvg = document.getElementById('media-play-svg');
-      var playLbl = document.getElementById('media-play-lbl');
-      if (playSvg) {
-        playSvg.innerHTML = isPlaying
-          ? '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
-          : '<polygon points="6 4 20 12 6 20 6 4"/>';
+      if (lastPlayIconState !== isPlaying) {
+        lastPlayIconState = isPlaying;
+        var playSvg = document.getElementById('media-play-svg');
+        if (playSvg) {
+          playSvg.innerHTML = isPlaying
+            ? '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
+            : '<polygon points="6 4 20 12 6 20 6 4"/>';
+        }
       }
-      if (playLbl) playLbl.innerHTML = isPlaying ? 'Dừng lại' : 'Phát ngay';
+      setText(document.getElementById('media-play-lbl'), isPlaying ? 'Dừng lại' : 'Phát ngay');
 
       loadMediaArtwork(!!media.has_thumb, media.thumb_rev || 0);
       updateMediaCardClasses();
@@ -2643,8 +2774,9 @@
 
     function updateBadge(text, isOffline) {
       var b = document.getElementById('fps-badge');
-      b.innerHTML = text;
-      b.className = isOffline ? 'offline' : '';
+      setText(b, text);
+      var cls = isOffline ? 'offline' : '';
+      if (b && b.className !== cls) b.className = cls;
     }
 
     function sendWsJson(obj) {
@@ -2706,6 +2838,10 @@
       if (!isDeckTab) positionToolbarNearGear();
     }
 
+    var hasImageBitmap = (typeof window.createImageBitmap === 'function');
+    var tilePktSeq = 0;
+    var lastFullPktDrawn = 0;
+
     function decodeTilePacket(buffer) {
       var dv = new DataView(buffer);
       if (buffer.byteLength < 6) {
@@ -2728,13 +2864,53 @@
         return;
       }
 
+      var thisSeq = ++tilePktSeq;
       var offset = 6;
       var remaining = count;
+      var decoded = new Array(count);
+      var isFullPacket = false;
+
+      function releaseDecoded() {
+        for (var j = 0; j < decoded.length; j++) {
+          var item = decoded[j];
+          if (!item) continue;
+          if (item.bmp && typeof item.bmp.close === 'function') {
+            try { item.bmp.close(); } catch (e) {}
+          }
+          if (item.url) {
+            try { URL.revokeObjectURL(item.url); } catch (e) {}
+          }
+        }
+      }
+
+      function paintPacket() {
+        if (thisSeq < lastFullPktDrawn) {
+          releaseDecoded();
+          return;
+        }
+        for (var j = 0; j < decoded.length; j++) {
+          var item = decoded[j];
+          if (!item || !item.src) continue;
+          if (ctx) {
+            ctx.imageSmoothingEnabled = (item.sw < item.w || item.sh < item.h);
+            ctx.drawImage(item.src, item.x, item.y, item.w, item.h);
+          }
+        }
+        if (isFullPacket && thisSeq > lastFullPktDrawn) {
+          lastFullPktDrawn = thisSeq;
+        }
+        releaseDecoded();
+        renderedFrames++;
+      }
 
       function tileDone() {
         remaining--;
         if (remaining <= 0) {
-          renderedFrames++;
+          if (typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(paintPacket);
+          } else {
+            paintPacket();
+          }
           if (ws && ws.readyState === 1) {
             ws.send('a');
           }
@@ -2753,17 +2929,28 @@
         var jpgLen = dv.getUint32(offset + 8, true);
         offset += 12;
 
+        if (count === 1 && tx === 0 && ty === 0 && tw === fullW && th === fullH) {
+          isFullPacket = true;
+        }
+
         var slice = new Uint8Array(buffer, offset, jpgLen);
         offset += jpgLen;
 
-        (function (x, y, w, h, bytes) {
+        (function (idx, x, y, w, h, bytes) {
           var blob = new Blob([bytes], { type: 'image/jpeg' });
+          if (hasImageBitmap) {
+            window.createImageBitmap(blob).then(function (bmp) {
+              decoded[idx] = { x: x, y: y, w: w, h: h, sw: bmp.width, sh: bmp.height, src: bmp, bmp: bmp, url: null };
+              tileDone();
+            }, function () {
+              tileDone();
+            });
+            return;
+          }
           var url = URL.createObjectURL(blob);
           var img = new Image();
           img.onload = function () {
-            if (ctx) { ctx.imageSmoothingEnabled = (img.width < w || img.height < h); }
-            ctx.drawImage(img, x, y, w, h);
-            try { URL.revokeObjectURL(url); } catch (e) {}
+            decoded[idx] = { x: x, y: y, w: w, h: h, sw: img.width, sh: img.height, src: img, bmp: null, url: url };
             tileDone();
           };
           img.onerror = function () {
@@ -2771,48 +2958,237 @@
             tileDone();
           };
           img.src = url;
-        })(tx, ty, tw, th, slice);
+        })(i, tx, ty, tw, th, slice);
       }
+    }
+
+    var wsRttMs = -1;
+    var wsReconnectDelay = 300;
+    var wsReconnectTimer = null;
+    var wsPingTimer = null;
+    var wsPongDeadline = 0;
+    var wsAuthBlocked = false;
+
+    function stopWsTimers() {
+      if (wsPingTimer) {
+        clearInterval(wsPingTimer);
+        wsPingTimer = null;
+      }
+      wsPongDeadline = 0;
+    }
+
+    function sendWsPing(timeoutMs) {
+      if (!ws || ws.readyState !== 1) return;
+      var now = new Date().getTime();
+      try {
+        ws.send('ping:' + now);
+        wsPongDeadline = now + (timeoutMs || 3500);
+      } catch (e) {
+        try { ws.close(); } catch (ex) {}
+      }
+    }
+
+    function openPinModal(msg) {
+      wsAuthBlocked = true;
+      stopWsTimers();
+      if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+      }
+      var modal = document.getElementById('pin-modal');
+      var err = document.getElementById('pin-modal-err');
+      var inp = document.getElementById('pin-modal-input');
+      if (err) {
+        if (msg) {
+          setText(err, msg);
+          err.style.display = 'block';
+        } else {
+          err.style.display = 'none';
+        }
+      }
+      if (modal) modal.className = 'open';
+      if (inp) {
+        inp.value = '';
+        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 60);
+      }
+    }
+
+    function closePinModal() {
+      var modal = document.getElementById('pin-modal');
+      if (modal) modal.className = '';
+      wsAuthBlocked = false;
+    }
+
+    (function () {
+      var form = document.getElementById('pin-modal-form');
+      var inp = document.getElementById('pin-modal-input');
+      var btn = document.getElementById('pin-modal-submit');
+      var err = document.getElementById('pin-modal-err');
+      if (!form) return;
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var pin = (inp.value || '').replace(/\s+/g, '');
+        if (pin.length < 4) {
+          setText(err, 'Vui lòng nhập đủ mã PIN 6 số.');
+          err.style.display = 'block';
+          return;
+        }
+        err.style.display = 'none';
+        btn.disabled = true;
+        setText(btn, 'Đang xác thực...');
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/auth', true);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4) return;
+          btn.disabled = false;
+          setText(btn, 'Xác nhận & Kết nối');
+          if (xhr.status === 200) {
+            urlPin = pin;
+            try { localStorage.setItem('streamdesk_pin', pin); } catch (ex) {}
+            closePinModal();
+            wsReconnectDelay = 300;
+            connectWebSocket();
+            return;
+          }
+          var msg = 'Mã PIN không đúng.';
+          try {
+            var res = JSON.parse(xhr.responseText);
+            if (res && res.error) msg = res.error;
+          } catch (ex) {}
+          setText(err, msg);
+          err.style.display = 'block';
+          inp.focus();
+          inp.select();
+        };
+        xhr.onerror = function () {
+          btn.disabled = false;
+          setText(btn, 'Xác nhận & Kết nối');
+          setText(err, 'Không kết nối được tới PC.');
+          err.style.display = 'block';
+        };
+        xhr.send(JSON.stringify({ pin: pin }));
+      }, false);
+    })();
+
+    function probeAuthBeforeReconnect(cb) {
+      if (isNativeApp) {
+        cb(true);
+        return;
+      }
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', withPin('/api/status'), true);
+      xhr.timeout = 2500;
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status === 403) {
+          openPinModal('Mã PIN trên Windows đã đổi. Hãy nhập PIN mới để tiếp tục.');
+          cb(false);
+        } else {
+          cb(true);
+        }
+      };
+      xhr.ontimeout = function () { cb(true); };
+      xhr.onerror = function () { cb(true); };
+      xhr.send();
+    }
+
+    function scheduleWsReconnect(immediate) {
+      if (wsAuthBlocked) return;
+      if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+      }
+      var delay = immediate ? 80 : wsReconnectDelay;
+      if (!immediate) {
+        var jitter = Math.round(Math.random() * 180);
+        delay = wsReconnectDelay + jitter;
+        wsReconnectDelay = Math.min(2500, Math.round(wsReconnectDelay * 1.8));
+      }
+      wsReconnectTimer = setTimeout(function () {
+        wsReconnectTimer = null;
+        if (!wsAuthBlocked) connectWebSocket();
+      }, delay);
     }
 
     setInterval(function () {
       var now = new Date().getTime();
+      if (wsConnected && wsPongDeadline > 0 && now > wsPongDeadline) {
+        // Zombie socket detected (e.g. after iPad sleep/wake) — force immediate reconnect!
+        wsPongDeadline = 0;
+        try { if (ws) ws.close(); } catch (e) {}
+      }
       var dt = (now - lastFpsCheck) / 1000;
       if (dt >= 1.0) {
         var fps = Math.round(renderedFrames / dt);
         renderedFrames = 0;
         lastFpsCheck = now;
         if (wsConnected) {
-          updateBadge(isDeckTab ? 'Stream Deck' : (fps > 0 ? (fps + ' FPS') : 'Nét (Tĩnh)'), false);
+          var rttTxt = wsRttMs >= 0 ? (' · ' + wsRttMs + 'ms') : '';
+          updateBadge(isDeckTab ? ('Stream Deck' + rttTxt) : (fps > 0 ? (fps + ' FPS' + rttTxt) : ('Nét (Tĩnh)' + rttTxt)), false);
         }
       }
     }, 1000);
 
     function connectWebSocket() {
+      if (wsAuthBlocked) return;
+      if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+      }
+      stopWsTimers();
+      if (ws) {
+        try {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onclose = null;
+          ws.onerror = null;
+          if (ws.readyState === 0 || ws.readyState === 1) ws.close();
+        } catch (e) {}
+        ws = null;
+      }
+
       var proto = (window.location.protocol === 'https:') ? 'wss://' : 'ws://';
-      var wsUrl = proto + window.location.host + withPin('/ws');
+      var wsPath = (isDeckTab || isNativeApp) ? '/ws?video=0' : '/ws';
+      var wsUrl = proto + window.location.host + withPin(wsPath);
+      var sock = null;
       try {
-        ws = new WebSocket(wsUrl);
-        ws.binaryType = 'arraybuffer';
+        sock = new WebSocket(wsUrl);
+        sock.binaryType = 'arraybuffer';
+        ws = sock;
       } catch (e) {
         updateBadge('Lỗi WS', true);
-        setTimeout(connectWebSocket, 1500);
+        scheduleWsReconnect(false);
         return;
       }
 
-      ws.onopen = function () {
+      sock.onopen = function () {
+        if (ws !== sock) return;
         wsConnected = true;
-        updateBadge('Rust 60 FPS', false);
-        var connEl = document.getElementById('dash-conn-state');
-        if (connEl) {
-          connEl.innerHTML = 'Trực tuyến';
-          connEl.className = 'deck-conn-pill';
-        }
-        if (isDeckTab) ws.send('p');
+        wsReconnectDelay = 300;
+        updateBadge(isDeckTab ? 'Stream Deck' : 'Rust 60 FPS', false);
+        updateConnPill();
+        sendWsPing(3500);
+        wsPingTimer = setInterval(function () {
+          sendWsPing(3500);
+        }, 5000);
       };
 
-      ws.onmessage = function (ev) {
+      sock.onmessage = function (ev) {
+        if (ws !== sock) return;
+        wsPongDeadline = 0;
         if (typeof ev.data === 'string') {
+          if (ev.data.indexOf('pong:') === 0) {
+            var sent = parseInt(ev.data.substring(5), 10);
+            if (!isNaN(sent) && sent > 0) {
+              var delta = new Date().getTime() - sent;
+              if (delta >= 0 && delta < 15000) {
+                wsRttMs = delta;
+                updateConnPill();
+              }
+            }
+            return;
+          }
           try {
             var msg = JSON.parse(ev.data);
             if (msg.type === 'status') {
@@ -2821,6 +3197,9 @@
               applyUiConfig(msg.data);
             } else if (msg.type === 'telemetry') {
               renderTelemetry(msg.data);
+            } else if (msg.type === 'auth_revoked') {
+              openPinModal('Mã PIN vừa được đổi trên Windows. Nhập mã PIN mới:');
+              try { sock.close(); } catch (ex) {}
             }
           } catch (e) {}
           return;
@@ -2828,21 +3207,46 @@
         decodeTilePacket(ev.data);
       };
 
-      ws.onclose = function () {
+      sock.onclose = function () {
+        if (ws !== sock) return;
         wsConnected = false;
+        wsRttMs = -1;
+        stopWsTimers();
         updateBadge('Đang nối lại...', true);
-        var connEl = document.getElementById('dash-conn-state');
-        if (connEl) {
-          connEl.innerHTML = 'Đang nối lại';
-          connEl.className = 'deck-conn-pill offline';
-        }
-        setTimeout(connectWebSocket, 1200);
+        updateConnPill();
+        if (wsAuthBlocked) return;
+        probeAuthBeforeReconnect(function (okToRetry) {
+          if (okToRetry && !wsAuthBlocked) {
+            scheduleWsReconnect(false);
+          }
+        });
       };
 
-      ws.onerror = function () {
-        try { ws.close(); } catch (e) {}
+      sock.onerror = function () {
+        try { sock.close(); } catch (e) {}
       };
     }
+
+    function handleResumeSignal() {
+      if (wsAuthBlocked) return;
+      if (!wsConnected || !ws || ws.readyState !== 1) {
+        wsReconnectDelay = 300;
+        scheduleWsReconnect(true);
+      } else {
+        // Probe immediately on foreground return so zombie iOS 12 sockets reconnect in <=2.5s!
+        sendWsPing(2500);
+      }
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) handleResumeSignal();
+    }, false);
+    window.addEventListener('pageshow', function () {
+      handleResumeSignal();
+    }, false);
+    window.addEventListener('online', function () {
+      handleResumeSignal();
+    }, false);
 
     // ================= Touch Mouse Layer (Monitor Mode) =================
     function mapToNormalized(clientX, clientY) {
@@ -3223,6 +3627,7 @@
       document.getElementById('toolbar').style.display = (!isDeckTab && toolbarExpanded) ? 'block' : 'none';
       document.getElementById('touch-layer').style.display = isDeckTab ? 'none' : 'block';
       if (isDeckTab) {
+        updateClock(true);
         goDeckPage(0);
         sendWsJson({ cmd: 'status' });
       } else {
@@ -3236,6 +3641,7 @@
     }
 
     if (isNativeApp) {
+      isDeckTab = true;
       window.addEventListener('load', function () {
         switchTab('deck');
       }, false);
