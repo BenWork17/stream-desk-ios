@@ -396,10 +396,11 @@ fn find_adapter_for_monitor(mon: &MonitorDesc) -> Option<IDXGIAdapter> {
 }
 
 /// Pick the best DXGI adapter index for `d3d12va` H.264 hardware encoding:
-/// prefers discrete NVIDIA (`0x10DE`) regardless of HDMI plug/unplug ordering, falling back to `0`.
-pub fn preferred_d3d12_encode_adapter() -> u32 {
+/// prefers discrete NVIDIA (`0x10DE`) regardless of HDMI plug/unplug ordering, falling back to `(0, false)`.
+/// Returns `(adapter_idx, is_nvidia)` so `usb_video.rs` only enables `QVBR` on NVIDIA (AMD D3D12VA QVBR emits QP=0).
+pub fn preferred_d3d12_encode_adapter() -> (u32, bool) {
     let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
-        return 0;
+        return (0, false);
     };
     for idx in 0..8u32 {
         let Ok(adapter) = (unsafe { factory.EnumAdapters1(idx) }) else {
@@ -407,11 +408,11 @@ pub fn preferred_d3d12_encode_adapter() -> u32 {
         };
         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
             if desc.VendorId == 0x10DE {
-                return idx;
+                return (idx, true);
             }
         }
     }
-    0
+    (0, false)
 }
 
 /// Quick check whether Windows.Graphics.Capture is supported on this OS build (Windows 10 1903+ / Windows 11).
@@ -563,7 +564,7 @@ pub fn run_wgc_nv12_pump<W: Write + Send + 'static>(
         .StartCapture()
         .map_err(|e| format!("WGC StartCapture failed: {}", e))?;
 
-    // 4. Dedicated Non-Blocking Async Pipe Writer Thread (Double-Buffered Drop-Oldest + 2-Frame Tail Flush!)
+    // 4. Dedicated Non-Blocking Async Pipe Writer Thread (Double-Buffered Drop-Oldest + 5-Frame Tail Flush!)
     let nv12_len = (out_w as usize) * (out_h as usize) * 3 / 2;
     let pipe_shared = Arc::new((
         Mutex::new(AsyncPipeSlot {
@@ -589,7 +590,7 @@ pub fn run_wgc_nv12_pump<W: Write + Send + 'static>(
                 let mut slot = lock.lock().unwrap();
                 if slot.pending.is_none() && !slot.closed && !stop_wr.load(Ordering::Relaxed) {
                     let wait = if tail_flushes > 0 {
-                        Duration::from_millis(18)
+                        Duration::from_millis(16)
                     } else {
                         Duration::from_millis(120)
                     };
@@ -617,7 +618,8 @@ pub fn run_wgc_nv12_pump<W: Write + Send + 'static>(
                         slot.recycled = Some(prev);
                     }
                 }
-                tail_flushes = 2;
+                // Flush 5 static refinement P-frames (~80ms @ 16ms) so QVBR/VBR converges to QP 13-15 (54+ dB)
+                tail_flushes = 5;
             } else if tail_flushes > 0 {
                 if let Some(ref cached) = last_sent {
                     if writer.write_all(cached).is_err() || writer.flush().is_err() {

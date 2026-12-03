@@ -31,6 +31,7 @@ const PKT_PAUSE: u8 = 6;      // iPad -> Host: pause H.264 stream (user opened S
 const PKT_RESUME: u8 = 7;     // iPad -> Host: resume H.264 stream (user returned to Monitor)
 const PKT_SET_MON: u8 = 8;    // iPad -> Host: [u8 mon_idx] switch monitor directly
 const PKT_MON_INFO: u8 = 9;   // Host -> iPad: UTF-8 JSON {"count":3,"monitor":2,"w":2048,"h":1536}
+const PKT_REQ_IDR: u8 = 10;   // iPad -> Host: request immediate SPS/PPS + IDR recovery frame
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CapturePlan {
@@ -358,7 +359,10 @@ fn spawn_h264_pipeline(
 ) -> Option<SpawnedPipeline> {
     let (w, h, target_fps, bitrate, maxrate) = resolve_video_profile(profile, mon);
     let fps_str = target_fps.to_string();
-    let gop_str = target_fps.max(30).to_string();
+    // Long GOP over reliable USB TCP (0% packet loss): eliminates periodic 2-6s forced-IDR QP pumping!
+    // Client decoder error/resume recovery uses on-demand PKT_REQ_IDR instead of short 1s keyframe intervals.
+    let gop_frames: u32 = if target_fps <= 30 { 300 } else { 600 };
+    let gop_str = gop_frames.to_string();
     let wgc_err = Arc::new(Mutex::new(String::new()));
 
     if plan.uses_wgc() {
@@ -395,11 +399,17 @@ fn spawn_h264_pipeline(
 
         match plan {
             CapturePlan::WgcD3d12Gpu => {
-                // CRITICAL: Use `-profile:v main` (NOT `high`!) on h264_d3d12va:
-                // FFmpeg 9.0.2 h264_d3d12va + High Profile emits corrupt intra macroblocks on GTX 1650
-                // ("top block unavailable / error while decoding MB 0 0"), causing periodic smearing!
-                // Main Profile + generous 16M VBV buffer yields 0 decode errors and 60 dB razor-sharp text!
-                let enc_dev = format!("d3d12va=enc:{}", preferred_d3d12_encode_adapter());
+                // CRITICAL hardware constraints verified on GTX 1650 + AMD Vega (FFmpeg 9.0.2):
+                // 1. Always use `-profile:v main` (NOT `high`, which emits corrupt intra MBs on GTX 1650).
+                // 2. NEVER pass `-intra_refresh_mode` (crashes GTX 1650 D3D12VA with -1313558101).
+                // 3. Use `-rc_mode QVBR` ONLY on NVIDIA (AMD Vega D3D12VA QVBR emits QP=0 @ 115 Mbps!).
+                let (enc_idx, is_nvidia) = preferred_d3d12_encode_adapter();
+                let enc_dev = format!("d3d12va=enc:{}", enc_idx);
+                let qvbr_q = if profile == "balanced_60" || profile == "eco_30" {
+                    "20"
+                } else {
+                    "18"
+                };
                 cmd.args([
                     "-init_hw_device",
                     &enc_dev,
@@ -417,26 +427,47 @@ fn spawn_h264_pipeline(
                     "0",
                     "-async_depth",
                     "1",
-                    "-rc_mode",
-                    "VBR",
-                    "-b:v",
-                    bitrate,
-                    "-maxrate",
-                    maxrate,
-                    "-bufsize",
-                    "16M",
-                    "-g",
-                    &gop_str,
                 ]);
+                if is_nvidia {
+                    cmd.args([
+                        "-rc_mode",
+                        "QVBR",
+                        "-global_quality",
+                        qvbr_q,
+                        "-b:v",
+                        bitrate,
+                        "-maxrate",
+                        maxrate,
+                        "-bufsize",
+                        "24M",
+                        "-g",
+                        &gop_str,
+                    ]);
+                } else {
+                    cmd.args([
+                        "-rc_mode",
+                        "VBR",
+                        "-b:v",
+                        bitrate,
+                        "-maxrate",
+                        maxrate,
+                        "-bufsize",
+                        "24M",
+                        "-g",
+                        &gop_str,
+                    ]);
+                }
             }
             CapturePlan::WgcAmfGpu => {
+                // Use `-usage lowlatency -rc vbr_peak` (NOT `ultralowlatency` + `vbr_latency` which hard-caps
+                // AU size at ~55 KB on AMD VCN, causing -36.6 dB periodic IDR blur flashes!).
                 cmd.args([
                     "-fps_mode",
                     "passthrough",
                     "-c:v",
                     "h264_amf",
                     "-usage",
-                    "ultralowlatency",
+                    "lowlatency",
                     "-quality",
                     "balanced",
                     "-async_depth",
@@ -450,15 +481,15 @@ fn spawn_h264_pipeline(
                     "-bf",
                     "0",
                     "-profile:v",
-                    "high",
+                    "main",
                     "-rc",
-                    "vbr_latency",
+                    "vbr_peak",
                     "-b:v",
                     bitrate,
                     "-maxrate",
                     maxrate,
                     "-bufsize",
-                    "16M",
+                    "24M",
                     "-g",
                     &gop_str,
                 ]);
@@ -621,7 +652,7 @@ fn spawn_h264_pipeline(
             "-c:v",
             "h264_amf",
             "-usage",
-            "ultralowlatency",
+            "lowlatency",
             "-quality",
             "speed",
             "-async_depth",
@@ -635,15 +666,15 @@ fn spawn_h264_pipeline(
             "-bf",
             "0",
             "-profile:v",
-            "high",
+            "main",
             "-rc",
-            "vbr_latency",
+            "vbr_peak",
             "-b:v",
             bitrate,
             "-maxrate",
             maxrate,
             "-bufsize",
-            "3M",
+            "24M",
             "-g",
             &gop_str,
         ]);
@@ -751,6 +782,7 @@ async fn run_video_session(
     let session_stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
     let mon_generation = Arc::new(AtomicU64::new(0));
+    let idr_requested = Arc::new(AtomicBool::new(false));
     // Ultra-tight 4-frame channel: zero H.264 queue delay over <1ms USB!
     let (tx_pkt, mut rx_pkt) = mpsc::channel::<Vec<u8>>(4);
     engine.native_video_active.store(true, Ordering::Relaxed);
@@ -794,6 +826,7 @@ async fn run_video_session(
     let sess_p = Arc::clone(&session_stop);
     let paused_p = Arc::clone(&paused);
     let gen_p = Arc::clone(&mon_generation);
+    let idr_p = Arc::clone(&idr_requested);
     let tx_prod = tx_pkt.clone();
 
     let producer_handle = std::thread::spawn(move || {
@@ -818,6 +851,7 @@ async fn run_video_session(
             }
             let start_gen = gen_p.load(Ordering::Relaxed);
             let start_prof_gen = eng_prod.video_profile_gen.load(Ordering::Relaxed);
+            idr_p.store(false, Ordering::Relaxed);
             let cur_profile = eng_prod.get_usb_video_profile();
             let (out_w, out_h, _, _, _) = resolve_video_profile(&cur_profile, &mon);
             let _ = tx_prod.blocking_send(encode_vid_packet(
@@ -857,14 +891,17 @@ async fn run_video_session(
 
             eng_prod.set_video_engine(active_plan.label());
 
-            // Watchdog stops WGC feeder & kills FFmpeg immediately on monitor change / pause / exit
+            // Watchdog stops WGC feeder & kills FFmpeg immediately on monitor change / pause / IDR request / exit
             let child_kill_flag = Arc::new(AtomicBool::new(false));
             let kill_done = Arc::clone(&child_kill_flag);
+            let killed_by_ctrl = Arc::new(AtomicBool::new(false));
+            let killed_ctrl_wd = Arc::clone(&killed_by_ctrl);
             let stop_wd = Arc::clone(&stop_p);
             let sess_wd = Arc::clone(&sess_p);
             let paused_wd = Arc::clone(&paused_p);
             let eng_wd = Arc::clone(&eng_prod);
             let gen_wd = Arc::clone(&gen_p);
+            let idr_wd = Arc::clone(&idr_p);
             let child_pid = pipe.pid();
             let wgc_stop_wd = pipe.wgc_stop.clone();
             let mon_rect = (mon.x, mon.y, mon.width, mon.height);
@@ -877,13 +914,16 @@ async fn run_video_session(
                             idx != mon_idx || (m.x, m.y, m.width, m.height) != mon_rect
                         })
                         .unwrap_or(true);
+                    let idr_req = idr_wd.swap(false, Ordering::Relaxed);
                     if stop_wd.load(Ordering::Relaxed)
                         || sess_wd.load(Ordering::Relaxed)
                         || paused_wd.load(Ordering::Relaxed)
                         || gen_wd.load(Ordering::Relaxed) != start_gen
                         || eng_wd.video_profile_gen.load(Ordering::Relaxed) != start_prof_gen
                         || mon_changed
+                        || idr_req
                     {
+                        killed_ctrl_wd.store(true, Ordering::Relaxed);
                         if let Some(ws) = &wgc_stop_wd {
                             ws.store(true, Ordering::Relaxed);
                         }
@@ -991,6 +1031,7 @@ async fn run_video_session(
             eng_prod.set_external_fps(0.0);
 
             if !got_any_frame
+                && !killed_by_ctrl.load(Ordering::Relaxed)
                 && !sess_p.load(Ordering::Relaxed)
                 && !stop_p.load(Ordering::Relaxed)
                 && !paused_p.load(Ordering::Relaxed)
@@ -1011,8 +1052,9 @@ async fn run_video_session(
         eng_prod.set_video_engine("");
     });
 
-    // Reader loop: handles Touch input, Pause/Resume, Monitor Switch, and Ping/Pong from iPad
+    // Reader loop: handles Touch input, Pause/Resume, Monitor Switch, IDR Recovery, and Ping/Pong from iPad
     let mut hdr = [0u8; 5];
+    let mut last_idr_req = Instant::now() - Duration::from_secs(10);
     let res: std::io::Result<()> = loop {
         if stop_flag.load(Ordering::Relaxed) || session_stop.load(Ordering::Relaxed) {
             break Ok(());
@@ -1068,6 +1110,12 @@ async fn run_video_session(
                 let _ = tx_pkt.send(encode_vid_packet(PKT_PONG, &[])).await;
             }
             PKT_PONG => {}
+            PKT_REQ_IDR => {
+                if last_idr_req.elapsed() >= Duration::from_millis(1500) {
+                    last_idr_req = Instant::now();
+                    idr_requested.store(true, Ordering::Relaxed);
+                }
+            }
             _ => {}
         }
     };
