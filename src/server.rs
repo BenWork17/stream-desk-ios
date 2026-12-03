@@ -7,6 +7,9 @@ use crate::telemetry::{
     MediaCmd, MediaInfo, MediaThumbnail, MediaWatcher, SystemTelemetry,
 };
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
+use crate::usb_video::{
+    encode_ws_h264_au, CachedH264Config, H264Broadcaster, H264Event,
+};
 use crate::win_capture::{
     apply_caffeine_on_current_thread, attach_vdd_display, check_vdd_health, detach_vdd_display,
     ensure_vdd_display_60hz, get_vdd_display_state, handle_deck_action, handle_touch_input,
@@ -303,6 +306,7 @@ impl Drop for NativeVideoGuard {
             .fetch_sub(1, Ordering::Relaxed);
         if prev <= 1 {
             self.engine.set_video_engine("");
+            self.engine.wake_idle();
         }
     }
 }
@@ -335,6 +339,7 @@ pub struct SharedEngine {
     media_cmd_tx: RwLock<Option<std::sync::mpsc::Sender<MediaCmd>>>,
     pub usb_mgr: Arc<UsbBridgeManager>,
     pub adb_status: Arc<RwLock<AdbStatus>>,
+    pub h264_broadcaster: Arc<H264Broadcaster>,
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
     event_tx: broadcast::Sender<String>,
@@ -395,6 +400,7 @@ impl SharedEngine {
             media_cmd_tx: RwLock::new(None),
             usb_mgr: UsbBridgeManager::new(),
             adb_status: Arc::new(RwLock::new(AdbStatus::default())),
+            h264_broadcaster: H264Broadcaster::new(),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
                 latest_is_full_frame: false,
@@ -507,6 +513,7 @@ impl SharedEngine {
         fs.latest_keyframe = None;
         fs.keyframe_seq = 0;
         drop(fs);
+        self.h264_broadcaster.notify_config_changed();
         self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
 
@@ -523,6 +530,7 @@ impl SharedEngine {
     pub fn set_usb_video_profile(&self, profile: String) {
         *self.usb_video_profile.write().unwrap() = profile;
         self.video_profile_gen.fetch_add(1, Ordering::Relaxed);
+        self.h264_broadcaster.notify_config_changed();
         self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
 
@@ -665,6 +673,7 @@ impl SharedEngine {
         self.stop_flag.store(true, Ordering::Relaxed);
         self.wake_idle();
         self.frame_notify.notify_waiters();
+        self.h264_broadcaster.wake_worker();
     }
 
     pub fn request_keyframe(&self) {
@@ -1182,6 +1191,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/input", post(route_input))
         .route("/api/deck", post(route_deck))
         .route("/ws", get(route_ws))
+        .route("/ws-h264", get(route_ws_h264))
         .with_state(engine)
 }
 
@@ -2157,4 +2167,298 @@ async fn handle_ws_client(
             eng.active_ws_video_clients.fetch_sub(1, Ordering::Relaxed);
         }
     }
+}
+
+async fn route_ws_h264(
+    ws: WebSocketUpgrade,
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if eng.h264_broadcaster.resolve_ffmpeg().is_none() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let is_local_usb = addr.ip().is_loopback()
+        && !headers.contains_key("cf-connecting-ip")
+        && !headers.contains_key("x-forwarded-for");
+    let is_wifi = !is_local_usb;
+    let start_paused = query.get("paused").map(|v| v == "1").unwrap_or(false);
+    ws.on_upgrade(move |socket| handle_ws_h264_client(socket, eng, is_local_usb, is_wifi, start_paused))
+}
+
+async fn handle_ws_h264_client(
+    socket: WebSocket,
+    eng: Arc<SharedEngine>,
+    is_local_usb: bool,
+    is_wifi: bool,
+    start_paused: bool,
+) {
+    // Subscribes to the shared GPU H264Broadcaster (acquires NativeVideoGuard while active
+    // so GdiCapturer sleeps at 0% CPU, and shares 1 hardware encoder with USB/Wi-Fi TCP clients!)
+    let (sub_handle, mut bcast_rx, initial_cfg) =
+        eng.h264_broadcaster
+            .subscribe(&eng, is_wifi, true, 60, start_paused);
+    let sub_handle = Arc::new(sub_handle);
+
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let paused = Arc::new(AtomicBool::new(start_paused));
+    let awaiting_idr = Arc::new(AtomicBool::new(true));
+    let resume_notify = Arc::new(Notify::new());
+    let (ctrl_tx, mut ctrl_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut auth_rx = eng.event_tx.subscribe();
+
+    let eng_recv = Arc::clone(&eng);
+    let sub_recv = Arc::clone(&sub_handle);
+    let paused_recv = Arc::clone(&paused);
+    let await_idr_recv = Arc::clone(&awaiting_idr);
+    let resume_recv = Arc::clone(&resume_notify);
+
+    let mut recv_task = tokio::spawn(async move {
+        while let Some(Ok(msg)) = ws_rx.next().await {
+            match msg {
+                Message::Text(txt) => {
+                    let s = txt.as_str().trim();
+                    if s == "req_idr" {
+                        await_idr_recv.store(true, Ordering::Relaxed);
+                        eng_recv.h264_broadcaster.request_idr();
+                        resume_recv.notify_one();
+                    } else if s == "pause" {
+                        paused_recv.store(true, Ordering::Relaxed);
+                        sub_recv.set_paused(true);
+                    } else if s == "resume" {
+                        paused_recv.store(false, Ordering::Relaxed);
+                        await_idr_recv.store(true, Ordering::Relaxed);
+                        sub_recv.set_paused(false);
+                        resume_recv.notify_one();
+                    } else if let Some(mon_s) = s.strip_prefix("mon:") {
+                        if let Ok(idx) = mon_s.trim().parse::<usize>() {
+                            eng_recv.set_monitor(idx);
+                        }
+                    } else if let Some(prof_s) = s.strip_prefix("profile:") {
+                        let p = prof_s.trim();
+                        if matches!(p, "ultra_60" | "balanced_60" | "eco_30" | "pro_120") {
+                            eng_recv.set_usb_video_profile(p.to_string());
+                        }
+                    } else if s == "ping" || s.starts_with("ping:") {
+                        let ts = s
+                            .strip_prefix("ping:")
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| {
+                                SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .map(|d| d.as_millis().to_string())
+                                    .unwrap_or_else(|_| "0".to_string())
+                            });
+                        let _ = ctrl_tx.send(format!("pong:{}", ts));
+                    }
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    });
+
+    let eng_send = Arc::clone(&eng);
+    let paused_send = Arc::clone(&paused);
+    let await_idr_send = Arc::clone(&awaiting_idr);
+    let resume_send = Arc::clone(&resume_notify);
+
+    let mut send_task = tokio::spawn(async move {
+        let mut need_idr = true;
+
+        // Immediately send cached PKT_CONFIG to newly-joined browser WebCodecs decoder
+        if !start_paused {
+            if let Some(cfg) = initial_cfg {
+                if tokio::time::timeout(
+                    Duration::from_secs(5),
+                    ws_tx.send(Message::Binary(cfg.config_pkt)),
+                )
+                .await
+                .is_err()
+                {
+                    return;
+                }
+            }
+        }
+
+        loop {
+            if eng_send.stop_flag.load(Ordering::Relaxed) {
+                break;
+            }
+            if await_idr_send.swap(false, Ordering::Relaxed) {
+                need_idr = true;
+            }
+
+            tokio::select! {
+                biased;
+
+                maybe_txt = ctrl_rx.recv() => {
+                    match maybe_txt {
+                        Some(txt) => {
+                            if tokio::time::timeout(
+                                Duration::from_secs(5),
+                                ws_tx.send(Message::Text(txt.into())),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                return;
+                            }
+                        }
+                        None => return,
+                    }
+                }
+
+                auth_ev = auth_rx.recv() => {
+                    if let Ok(txt) = auth_ev {
+                        if txt.contains("\"type\":\"auth_revoked\"") && !is_local_usb {
+                            let _ = ws_tx.send(Message::Close(None)).await;
+                            return;
+                        }
+                    }
+                }
+
+                _ = resume_send.notified() => {
+                    // Drain stale pre-resume backlog, re-send cached config, and wait for IDR
+                    loop {
+                        match bcast_rx.try_recv() {
+                            Ok(_) => {}
+                            Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                            Err(_) => break,
+                        }
+                    }
+                    need_idr = true;
+                    await_idr_send.store(false, Ordering::Relaxed);
+                    if !paused_send.load(Ordering::Relaxed) {
+                        if let Some(cfg) = eng_send.h264_broadcaster.latest_config() {
+                            if tokio::time::timeout(
+                                Duration::from_secs(5),
+                                ws_tx.send(Message::Binary(cfg.config_pkt)),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                ev_res = bcast_rx.recv() => {
+                    match ev_res {
+                        Ok(ev) => {
+                            if paused_send.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            // Drop stale frames safely when a slow browser lags behind (>10 frames)
+                            // without stalling the shared broadcaster or native USB/Wi-Fi clients!
+                            if bcast_rx.len() >= 10 {
+                                let mut latest_cfg: Option<CachedH264Config> = None;
+                                let mut latest_idr: Option<Bytes> = None;
+                                if let H264Event::Config(c) = &*ev {
+                                    latest_cfg = Some(c.clone());
+                                } else if let H264Event::Au { is_keyframe: true, avcc } = &*ev {
+                                    latest_idr = Some(avcc.clone());
+                                }
+                                loop {
+                                    match bcast_rx.try_recv() {
+                                        Ok(newer) => match &*newer {
+                                            H264Event::Config(c) => latest_cfg = Some(c.clone()),
+                                            H264Event::Au { is_keyframe: true, avcc } => {
+                                                latest_idr = Some(avcc.clone());
+                                            }
+                                            _ => {}
+                                        },
+                                        Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                                        Err(_) => break,
+                                    }
+                                }
+                                if let Some(c) = latest_cfg {
+                                    if tokio::time::timeout(
+                                        Duration::from_secs(5),
+                                        ws_tx.send(Message::Binary(c.config_pkt)),
+                                    )
+                                    .await
+                                    .is_err()
+                                    {
+                                        return;
+                                    }
+                                }
+                                if let Some(idr_avcc) = latest_idr {
+                                    need_idr = false;
+                                    let pkt = encode_ws_h264_au(true, &idr_avcc);
+                                    if tokio::time::timeout(
+                                        Duration::from_secs(5),
+                                        ws_tx.send(Message::Binary(pkt)),
+                                    )
+                                    .await
+                                    .is_err()
+                                    {
+                                        return;
+                                    }
+                                } else {
+                                    need_idr = true;
+                                    eng_send.h264_broadcaster.request_idr();
+                                }
+                                continue;
+                            }
+
+                            if await_idr_send.swap(false, Ordering::Relaxed) {
+                                need_idr = true;
+                            }
+                            match &*ev {
+                                H264Event::Config(cfg) => {
+                                    if tokio::time::timeout(
+                                        Duration::from_secs(5),
+                                        ws_tx.send(Message::Binary(cfg.config_pkt.clone())),
+                                    )
+                                    .await
+                                    .is_err()
+                                    {
+                                        return;
+                                    }
+                                }
+                                H264Event::Au { is_keyframe, avcc } => {
+                                    if need_idr {
+                                        if !*is_keyframe {
+                                            continue;
+                                        }
+                                        need_idr = false;
+                                    }
+                                    let pkt = encode_ws_h264_au(*is_keyframe, avcc);
+                                    if tokio::time::timeout(
+                                        Duration::from_secs(5),
+                                        ws_tx.send(Message::Binary(pkt)),
+                                    )
+                                    .await
+                                    .is_err()
+                                    {
+                                        return;
+                                    }
+                                }
+                                H264Event::MonInfo(_) => {}
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            if !paused_send.load(Ordering::Relaxed) {
+                                need_idr = true;
+                                eng_send.h264_broadcaster.request_idr();
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = &mut recv_task => { send_task.abort(); }
+        _ = &mut send_task => { recv_task.abort(); }
+    }
+    drop(sub_handle);
 }

@@ -318,8 +318,95 @@ fn main() -> eframe::Result<()> {
             vdd_res_count,
             adb_framing
         ));
+
+        // Stage 12: Shared H264Broadcaster framing, cached PKT_CONFIG, late-joiner rate-limited IDR & RAII ref-counting
+        let bcast_engine = server::SharedEngine::new(
+            "654321".to_string(),
+            0,
+            cfg.quality.clone(),
+            cfg.usb_video_profile.clone(),
+            cfg.mobile_ui_config(),
+        );
+        let bcast = std::sync::Arc::clone(&bcast_engine.h264_broadcaster);
+        let (sub1, mut rx1, init_cfg1) =
+            bcast.subscribe_test_only(&bcast_engine, false, false, 60, false);
+        let sub1_ok =
+            bcast.active_subscribers() == 1 && bcast_engine.is_native_video_active() && init_cfg1.is_none();
+
+        let sps_sample = vec![0x67u8, 0x4D, 0x40, 0x2A];
+        let pps_sample = vec![0x68u8, 0xEE, 0x3C, 0x80];
+        let pub_cfg = bcast.publish_config(1920, 1080, sps_sample.clone(), pps_sample.clone());
+        let cfg_pkt_ok = pub_cfg.config_pkt.len() == 5 + 8 + sps_sample.len() + pps_sample.len()
+            && pub_cfg.config_pkt[0] == usb_video::PKT_CONFIG
+            && u16::from_le_bytes([pub_cfg.config_pkt[5], pub_cfg.config_pkt[6]]) == 1920
+            && u16::from_le_bytes([pub_cfg.config_pkt[7], pub_cfg.config_pkt[8]]) == 1080
+            && matches!(rx1.try_recv(), Ok(ev) if matches!(&*ev, usb_video::H264Event::Config(c) if c.w == 1920 && c.h == 1080));
+
+        let idr_avcc: &[u8] = &[0, 0, 0, 3, 0x65, 0x88, 0x84];
+        let delta_avcc: &[u8] = &[0, 0, 0, 3, 0x41, 0x9A, 0x22];
+        let idr_detect_ok = usb_video::avcc_slices_has_idr(idr_avcc)
+            && !usb_video::avcc_slices_has_idr(delta_avcc);
+        let ws_idr_pkt = usb_video::encode_ws_h264_au(true, idr_avcc);
+        let ws_delta_pkt = usb_video::encode_ws_h264_au(false, delta_avcc);
+        let ws_frame_ok = idr_detect_ok
+            && ws_idr_pkt.len() == 6 + idr_avcc.len()
+            && ws_idr_pkt[0] == usb_video::PKT_H264_AU
+            && u32::from_le_bytes([ws_idr_pkt[1], ws_idr_pkt[2], ws_idr_pkt[3], ws_idr_pkt[4]])
+                as usize
+                == 1 + idr_avcc.len()
+            && ws_idr_pkt[5] == 1
+            && &ws_idr_pkt[6..] == idr_avcc
+            && ws_delta_pkt[0] == usb_video::PKT_H264_AU
+            && ws_delta_pkt[5] == 0
+            && &ws_delta_pkt[6..] == delta_avcc;
+
+        bcast.publish_au(true, bytes::Bytes::from_static(idr_avcc));
+        bcast.publish_au(false, bytes::Bytes::from_static(delta_avcc));
+        let rx1_au_ok = matches!(rx1.try_recv(), Ok(ev) if matches!(&*ev, usb_video::H264Event::Au { is_keyframe: true, .. }))
+            && matches!(rx1.try_recv(), Ok(ev) if matches!(&*ev, usb_video::H264Event::Au { is_keyframe: false, .. }));
+
+        // Late joiner (WebCodecs /ws-h264) gets cached PKT_CONFIG immediately & triggers rate-limited IDR
+        let (sub2, _rx2, init_cfg2) =
+            bcast.subscribe_test_only(&bcast_engine, true, true, 60, false);
+        let late_join_ok = bcast.active_subscribers() == 2
+            && init_cfg2
+                .as_ref()
+                .map(|c| c.w == 1920 && c.h == 1080 && c.sps == sps_sample && c.pps == pps_sample)
+                .unwrap_or(false)
+            && bcast.is_idr_requested();
+
+        let idr_first = bcast.take_idr_if_ready(std::time::Duration::from_millis(1500));
+        bcast.request_idr();
+        let idr_throttled = !bcast.take_idr_if_ready(std::time::Duration::from_millis(1500))
+            && bcast.is_idr_requested();
+        let rate_limit_ok = idr_first && idr_throttled;
+
+        sub1.set_paused(true);
+        let pause_ok = bcast.active_subscribers() == 1 && bcast_engine.is_native_video_active();
+        drop(sub2);
+        let zero_after_drop =
+            bcast.active_subscribers() == 0 && !bcast_engine.is_native_video_active();
+        drop(sub1);
+        bcast_engine.request_stop();
+        let refcount_ok = sub1_ok && pause_ok && zero_after_drop;
+        let bcast_ok = cfg_pkt_ok && ws_frame_ok && rx1_au_ok && late_join_ok && rate_limit_ok && refcount_ok;
+
+        log.push_str(&format!(
+            "12:h264_broadcaster_ok:cfg={} ws_frame={} rx_au={} late_join={} rate_limit={} refcount={}\n",
+            cfg_pkt_ok, ws_frame_ok, rx1_au_ok, late_join_ok, rate_limit_ok, refcount_ok
+        ));
         let _ = std::fs::write("selftest.log", &log);
-        if !(hs_v1_ok && hs_v2_ok && hs_v2_deny_ok && caps_ok && prof_ok && audio_ok && clip_ok && deck_pages_ok && adb_framing) {
+        if !(hs_v1_ok
+            && hs_v2_ok
+            && hs_v2_deny_ok
+            && caps_ok
+            && prof_ok
+            && audio_ok
+            && clip_ok
+            && deck_pages_ok
+            && adb_framing
+            && bcast_ok)
+        {
             std::process::exit(1);
         }
         return Ok(());

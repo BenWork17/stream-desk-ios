@@ -1,19 +1,21 @@
-use crate::server::SharedEngine;
+use crate::server::{NativeVideoGuard, SharedEngine};
 use crate::usb_mux::{connect_usbmux_raw, IPAD_VIDEO_PORT};
 use crate::wgc_capture::{
     is_wgc_supported, preferred_d3d12_encode_adapter, run_wgc_nv12_pump,
 };
 use crate::win_capture::{find_dxgi_for_monitor, MonitorDesc};
+use bytes::Bytes;
+use std::collections::HashMap;
 use std::io::Read;
 use std::net::SocketAddr;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc, Notify};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
@@ -26,10 +28,10 @@ const VID_MAGIC_DENY: &[u8; 8] = b"SDVIDNO\n";
 pub const DISCOVERY_UDP_PORT: u16 = 8588;
 pub const DISCOVERY_MAGIC: &[u8] = b"STREAMDESK_DISCOVER";
 
-// Binary wire protocol on dedicated raw USB/Wi-Fi port 8587:
+// Binary wire protocol on dedicated raw USB/Wi-Fi port 8587 (and WebCodecs /ws-h264):
 // [u8 kind][u32_le payload_len][payload...]
-const PKT_CONFIG: u8 = 1;      // Host -> Client: [u16 w][u16 h][u16 sps_len][sps][u16 pps_len][pps]
-const PKT_H264_AU: u8 = 2;     // Host -> Client: AVCC 4-byte-BE length-prefixed slice NAL unit(s)
+pub const PKT_CONFIG: u8 = 1;  // Host -> Client: [u16 w][u16 h][u16 sps_len][sps][u16 pps_len][pps]
+pub const PKT_H264_AU: u8 = 2; // Host -> Client: TCP=AVCC slices; /ws-h264=[u8 flags][AVCC slices]
 const PKT_TOUCH: u8 = 3;       // Client -> Host: UTF-8 JSON touch/trackpad/keyboard input payload
 const PKT_PING: u8 = 4;        // Bidirectional heartbeat
 const PKT_PONG: u8 = 5;
@@ -227,6 +229,40 @@ pub fn encode_config_payload(w: u16, h: u16, sps: &[u8], pps: &[u8]) -> Vec<u8> 
     out.extend_from_slice(&(pps.len() as u16).to_le_bytes());
     out.extend_from_slice(pps);
     out
+}
+
+/// Returns true iff a 4-byte-BE length-prefixed AVCC slice payload contains an H.264 IDR NALU (type 5).
+pub fn avcc_slices_has_idr(slices: &[u8]) -> bool {
+    let mut pos = 0usize;
+    while pos + 4 <= slices.len() {
+        let len = u32::from_be_bytes([
+            slices[pos],
+            slices[pos + 1],
+            slices[pos + 2],
+            slices[pos + 3],
+        ]) as usize;
+        pos += 4;
+        if len == 0 || pos + len > slices.len() {
+            break;
+        }
+        if (slices[pos] & 0x1F) == 5 {
+            return true;
+        }
+        pos += len;
+    }
+    false
+}
+
+/// Encode a `/ws-h264` binary Access Unit packet:
+/// `[u8 PKT_H264_AU=2][u32_le (1 + avcc.len())][u8 flags (bit0 = IDR)][AVCC slice bytes...]`.
+pub fn encode_ws_h264_au(is_keyframe: bool, avcc_slices: &[u8]) -> Bytes {
+    let payload_len = 1usize + avcc_slices.len();
+    let mut out = Vec::with_capacity(5 + payload_len);
+    out.push(PKT_H264_AU);
+    out.extend_from_slice(&(payload_len as u32).to_le_bytes());
+    out.push(if is_keyframe { 1 } else { 0 });
+    out.extend_from_slice(avcc_slices);
+    Bytes::from(out)
 }
 
 /// Extract first SPS & PPS NALUs from an ISO 14496-15 `AVCDecoderConfigurationRecord`.
@@ -814,6 +850,714 @@ fn spawn_h264_pipeline(
     })
 }
 
+/// Cached latest H.264 stream configuration (SPS/PPS + resolution) for instant late-joiner bootstrap.
+#[derive(Debug, Clone)]
+pub struct CachedH264Config {
+    pub w: u16,
+    pub h: u16,
+    pub sps: Vec<u8>,
+    pub pps: Vec<u8>,
+    /// Pre-framed `[PKT_CONFIG=1][u32_le len][u16 w][u16 h][u16 sps_len][sps][u16 pps_len][pps]`
+    pub config_pkt: Bytes,
+}
+
+/// Fan-out event emitted by the shared GPU `H264Broadcaster`.
+#[derive(Debug, Clone)]
+pub enum H264Event {
+    Config(CachedH264Config),
+    Au {
+        is_keyframe: bool,
+        /// Pure slice-only 4-byte-BE length-prefixed AVCC bytes
+        avcc: Bytes,
+    },
+    MonInfo(Bytes),
+}
+
+struct SubEntry {
+    paused: bool,
+    is_wifi: bool,
+    is_web: bool,
+    client_hz: u32,
+    guard: Option<NativeVideoGuard>,
+}
+
+struct BroadcasterInner {
+    next_id: u64,
+    subs: HashMap<u64, SubEntry>,
+    cached_config: Option<CachedH264Config>,
+    ffmpeg_exe: Option<PathBuf>,
+    worker_alive: bool,
+    last_idr_trigger: Instant,
+    last_eff_wifi: bool,
+    last_eff_high_hz: bool,
+}
+
+impl BroadcasterInner {
+    fn count_active(&self) -> usize {
+        self.subs.values().filter(|s| !s.paused).count()
+    }
+
+    /// Resolve effective `(any_wifi, max_hz, any_web, any_native, active_count)` across all unpaused subscribers.
+    fn effective_params(&self) -> (bool, u32, bool, bool, usize) {
+        let mut any_wifi = false;
+        let mut max_hz = 0u32;
+        let mut any_web = false;
+        let mut any_native = false;
+        let mut active = 0usize;
+        for s in self.subs.values() {
+            if !s.paused {
+                active += 1;
+                if s.is_wifi {
+                    any_wifi = true;
+                }
+                if s.is_web {
+                    any_web = true;
+                } else {
+                    any_native = true;
+                }
+                if s.client_hz > max_hz {
+                    max_hz = s.client_hz;
+                }
+            }
+        }
+        if max_hz == 0 {
+            max_hz = 60;
+        }
+        (any_wifi, max_hz, any_web, any_native, active)
+    }
+}
+
+/// Lazy shared GPU H.264 capture + encode broadcaster shared across all TCP `:8587` (`SDVID01`/`SDVID02`)
+/// and WebCodecs `/ws-h264` subscribers.
+///
+/// - Starts ONE hardware encode pipeline on first active subscriber.
+/// - Stops cleanly (0% idle CPU/GPU) as soon as active subscriber count returns to 0.
+/// - Caches latest `PKT_CONFIG` (`w, h, sps, pps`) so late joiners configure immediately and
+///   triggers a rate-limited IDR (`>= 1.5s`) without tearing down existing subscribers.
+pub struct H264Broadcaster {
+    inner: Mutex<BroadcasterInner>,
+    wd_wake: (Mutex<u64>, Condvar),
+    bcast_tx: broadcast::Sender<Arc<H264Event>>,
+    active_count: AtomicUsize,
+    config_gen: AtomicU64,
+    idr_requested: AtomicBool,
+}
+
+/// RAII handle for a single subscriber registered with `H264Broadcaster`.
+/// Dropping this handle automatically unregisters the subscriber, releases its `NativeVideoGuard`,
+/// and stops the GPU encoder if no active subscribers remain.
+pub struct H264SubHandle {
+    broadcaster: Arc<H264Broadcaster>,
+    engine: Arc<SharedEngine>,
+    id: u64,
+    spawn_worker: bool,
+}
+
+impl H264SubHandle {
+    pub fn set_paused(&self, paused: bool) {
+        let mut dropped_guard: Option<NativeVideoGuard> = None;
+        let mut need_spawn = false;
+        {
+            let mut inner = self.broadcaster.inner.lock().unwrap();
+            let prev_active = inner.count_active();
+            let changed = if let Some(entry) = inner.subs.get_mut(&self.id) {
+                if entry.paused == paused {
+                    false
+                } else {
+                    entry.paused = paused;
+                    if paused {
+                        dropped_guard = entry.guard.take();
+                    } else {
+                        entry.guard = Some(self.engine.acquire_native_video());
+                    }
+                    true
+                }
+            } else {
+                false
+            };
+            if !changed {
+                return;
+            }
+            let (any_wifi, max_hz, _, _, new_active) = inner.effective_params();
+            let high_hz = max_hz >= 100;
+            self.broadcaster
+                .active_count
+                .store(new_active, Ordering::Relaxed);
+            if prev_active > 0
+                && new_active > 0
+                && (any_wifi != inner.last_eff_wifi || high_hz != inner.last_eff_high_hz)
+            {
+                self.broadcaster.config_gen.fetch_add(1, Ordering::Relaxed);
+            }
+            if new_active > 0 {
+                inner.last_eff_wifi = any_wifi;
+                inner.last_eff_high_hz = high_hz;
+            }
+            if !paused {
+                if self.spawn_worker
+                    && !inner.worker_alive
+                    && !self.engine.stop_flag.load(Ordering::Relaxed)
+                {
+                    inner.worker_alive = true;
+                    need_spawn = true;
+                } else if prev_active > 0 {
+                    // Encoder already running for another subscriber: request IDR for resuming client
+                    self.broadcaster
+                        .idr_requested
+                        .store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        drop(dropped_guard);
+        if need_spawn {
+            H264Broadcaster::spawn_worker(Arc::clone(&self.broadcaster), Arc::clone(&self.engine));
+        }
+        self.broadcaster.wake_worker();
+    }
+
+    pub fn update_client_hz(&self, hz: u32) {
+        let mut changed_cfg = false;
+        {
+            let mut inner = self.broadcaster.inner.lock().unwrap();
+            if let Some(entry) = inner.subs.get_mut(&self.id) {
+                entry.client_hz = hz;
+            } else {
+                return;
+            }
+            let (any_wifi, max_hz, _, _, active) = inner.effective_params();
+            let high_hz = max_hz >= 100;
+            if active > 0 && high_hz != inner.last_eff_high_hz {
+                inner.last_eff_wifi = any_wifi;
+                inner.last_eff_high_hz = high_hz;
+                self.broadcaster.config_gen.fetch_add(1, Ordering::Relaxed);
+                changed_cfg = true;
+            }
+        }
+        if changed_cfg {
+            self.broadcaster.wake_worker();
+        }
+    }
+}
+
+impl Drop for H264SubHandle {
+    fn drop(&mut self) {
+        let dropped_guard: Option<NativeVideoGuard>;
+        {
+            let mut inner = self.broadcaster.inner.lock().unwrap();
+            let prev_active = inner.count_active();
+            dropped_guard = inner.subs.remove(&self.id).and_then(|e| e.guard);
+            let (any_wifi, max_hz, _, _, new_active) = inner.effective_params();
+            let high_hz = max_hz >= 100;
+            self.broadcaster
+                .active_count
+                .store(new_active, Ordering::Relaxed);
+            if prev_active > 0
+                && new_active > 0
+                && (any_wifi != inner.last_eff_wifi || high_hz != inner.last_eff_high_hz)
+            {
+                inner.last_eff_wifi = any_wifi;
+                inner.last_eff_high_hz = high_hz;
+                self.broadcaster.config_gen.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        drop(dropped_guard);
+        self.broadcaster.wake_worker();
+    }
+}
+
+impl H264Broadcaster {
+    pub fn new() -> Arc<Self> {
+        let (bcast_tx, _) = broadcast::channel(64);
+        Arc::new(Self {
+            inner: Mutex::new(BroadcasterInner {
+                next_id: 1,
+                subs: HashMap::new(),
+                cached_config: None,
+                ffmpeg_exe: None,
+                worker_alive: false,
+                last_idr_trigger: Instant::now() - Duration::from_secs(10),
+                last_eff_wifi: false,
+                last_eff_high_hz: false,
+            }),
+            wd_wake: (Mutex::new(0), Condvar::new()),
+            bcast_tx,
+            active_count: AtomicUsize::new(0),
+            config_gen: AtomicU64::new(0),
+            idr_requested: AtomicBool::new(false),
+        })
+    }
+
+    pub fn set_ffmpeg_exe(&self, exe: PathBuf) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.ffmpeg_exe = Some(exe);
+        }
+    }
+
+    pub fn resolve_ffmpeg(&self) -> Option<PathBuf> {
+        if let Ok(inner) = self.inner.lock() {
+            if let Some(p) = &inner.ffmpeg_exe {
+                if p.exists() {
+                    return Some(p.clone());
+                }
+            }
+        }
+        let found = find_ffmpeg_exe(&crate::config::app_root_dir())?;
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.ffmpeg_exe = Some(found.clone());
+        }
+        Some(found)
+    }
+
+    pub fn active_subscribers(&self) -> usize {
+        self.active_count.load(Ordering::Relaxed)
+    }
+
+    pub fn latest_config(&self) -> Option<CachedH264Config> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|g| g.cached_config.clone())
+    }
+
+    pub fn is_idr_requested(&self) -> bool {
+        self.idr_requested.load(Ordering::Relaxed)
+    }
+
+    pub fn request_idr(&self) {
+        self.idr_requested.store(true, Ordering::Relaxed);
+        self.wake_worker();
+    }
+
+    /// Consume a pending IDR request if at least `min_interval` has elapsed since the previous trigger.
+    /// If still within cooldown, keeps `idr_requested == true` so the watchdog fires as soon as ready.
+    pub fn take_idr_if_ready(&self, min_interval: Duration) -> bool {
+        if !self.idr_requested.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut inner = self.inner.lock().unwrap();
+        if inner.last_idr_trigger.elapsed() >= min_interval {
+            self.idr_requested.store(false, Ordering::Relaxed);
+            inner.last_idr_trigger = Instant::now();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn notify_config_changed(&self) {
+        self.config_gen.fetch_add(1, Ordering::Relaxed);
+        self.wake_worker();
+    }
+
+    pub fn wake_worker(&self) {
+        let (lock, cv) = &self.wd_wake;
+        if let Ok(mut g) = lock.lock() {
+            *g = g.wrapping_add(1);
+            cv.notify_all();
+        }
+    }
+
+    pub fn publish_config(
+        &self,
+        w: u16,
+        h: u16,
+        sps: Vec<u8>,
+        pps: Vec<u8>,
+    ) -> CachedH264Config {
+        let payload = encode_config_payload(w, h, &sps, &pps);
+        let config_pkt = Bytes::from(encode_vid_packet(PKT_CONFIG, &payload));
+        let cfg = CachedH264Config {
+            w,
+            h,
+            sps,
+            pps,
+            config_pkt,
+        };
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.cached_config = Some(cfg.clone());
+        }
+        let _ = self.bcast_tx.send(Arc::new(H264Event::Config(cfg.clone())));
+        cfg
+    }
+
+    pub fn publish_au(&self, is_keyframe: bool, avcc: Bytes) {
+        let _ = self.bcast_tx.send(Arc::new(H264Event::Au {
+            is_keyframe,
+            avcc,
+        }));
+    }
+
+    pub fn publish_mon_info(&self, mon_info_pkt: Bytes) {
+        let _ = self.bcast_tx.send(Arc::new(H264Event::MonInfo(mon_info_pkt)));
+    }
+
+    fn subscribe_impl(
+        self: &Arc<Self>,
+        engine: &Arc<SharedEngine>,
+        is_wifi: bool,
+        is_web: bool,
+        client_hz: u32,
+        start_paused: bool,
+        spawn_worker: bool,
+    ) -> (
+        H264SubHandle,
+        broadcast::Receiver<Arc<H264Event>>,
+        Option<CachedH264Config>,
+    ) {
+        let mut need_spawn = false;
+        let id;
+        let initial_config;
+        let rx = self.bcast_tx.subscribe();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let prev_active = inner.count_active();
+            id = inner.next_id;
+            inner.next_id = inner.next_id.wrapping_add(1);
+            let guard = if start_paused {
+                None
+            } else {
+                Some(engine.acquire_native_video())
+            };
+            inner.subs.insert(
+                id,
+                SubEntry {
+                    paused: start_paused,
+                    is_wifi,
+                    is_web,
+                    client_hz,
+                    guard,
+                },
+            );
+            let (any_wifi, max_hz, _, _, new_active) = inner.effective_params();
+            let high_hz = max_hz >= 100;
+            self.active_count.store(new_active, Ordering::Relaxed);
+            if prev_active > 0
+                && new_active > 0
+                && (any_wifi != inner.last_eff_wifi || high_hz != inner.last_eff_high_hz)
+            {
+                self.config_gen.fetch_add(1, Ordering::Relaxed);
+            }
+            if new_active > 0 {
+                inner.last_eff_wifi = any_wifi;
+                inner.last_eff_high_hz = high_hz;
+            }
+            initial_config = inner.cached_config.clone();
+            if !start_paused {
+                if spawn_worker && !inner.worker_alive && !engine.stop_flag.load(Ordering::Relaxed) {
+                    inner.worker_alive = true;
+                    need_spawn = true;
+                } else if prev_active > 0 {
+                    // Late joiner while encoder is already running: request rate-limited IDR
+                    // without tearing down existing subscribers!
+                    self.idr_requested.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        if need_spawn {
+            Self::spawn_worker(Arc::clone(self), Arc::clone(engine));
+        }
+        self.wake_worker();
+        (
+            H264SubHandle {
+                broadcaster: Arc::clone(self),
+                engine: Arc::clone(engine),
+                id,
+                spawn_worker,
+            },
+            rx,
+            initial_config,
+        )
+    }
+
+    pub fn subscribe(
+        self: &Arc<Self>,
+        engine: &Arc<SharedEngine>,
+        is_wifi: bool,
+        is_web: bool,
+        client_hz: u32,
+        start_paused: bool,
+    ) -> (
+        H264SubHandle,
+        broadcast::Receiver<Arc<H264Event>>,
+        Option<CachedH264Config>,
+    ) {
+        self.subscribe_impl(engine, is_wifi, is_web, client_hz, start_paused, true)
+    }
+
+    /// Subscribe without launching the FFmpeg worker thread (deterministic `--self-test` verification).
+    pub fn subscribe_test_only(
+        self: &Arc<Self>,
+        engine: &Arc<SharedEngine>,
+        is_wifi: bool,
+        is_web: bool,
+        client_hz: u32,
+        start_paused: bool,
+    ) -> (
+        H264SubHandle,
+        broadcast::Receiver<Arc<H264Event>>,
+        Option<CachedH264Config>,
+    ) {
+        self.subscribe_impl(engine, is_wifi, is_web, client_hz, start_paused, false)
+    }
+
+    fn spawn_worker(broadcaster: Arc<Self>, engine: Arc<SharedEngine>) {
+        let _ = std::thread::Builder::new()
+            .name("sd-h264-bcast".to_string())
+            .spawn(move || {
+                broadcaster.run_worker(engine);
+            });
+    }
+
+    fn run_worker(self: Arc<Self>, engine: Arc<SharedEngine>) {
+        let mut plan = CapturePlan::WgcD3d12Gpu;
+        let mut last_mon_idx: Option<usize> = None;
+
+        loop {
+            // Race-free shutdown check under inner lock: guarantees 0% idle CPU/GPU when active == 0!
+            let (is_wifi, client_hz, any_web, any_native, active_n) = {
+                let mut inner = self.inner.lock().unwrap();
+                let params = inner.effective_params();
+                if engine.stop_flag.load(Ordering::Relaxed) || params.4 == 0 {
+                    inner.cached_config = None;
+                    inner.worker_alive = false;
+                    drop(inner);
+                    engine.set_external_fps(0.0);
+                    return;
+                }
+                inner.last_eff_wifi = params.0;
+                inner.last_eff_high_hz = params.1 >= 100;
+                params
+            };
+
+            let Some(ffmpeg_exe) = self.resolve_ffmpeg() else {
+                engine.set_last_video_error("Không tìm thấy ffmpeg.exe cho luồng H.264");
+                let mut inner = self.inner.lock().unwrap();
+                inner.cached_config = None;
+                inner.worker_alive = false;
+                return;
+            };
+
+            let Some((mon, mon_idx, _)) = engine.active_monitor() else {
+                engine.refresh_monitors();
+                std::thread::sleep(Duration::from_millis(150));
+                continue;
+            };
+            if last_mon_idx != Some(mon_idx) {
+                plan = CapturePlan::WgcD3d12Gpu;
+                last_mon_idx = Some(mon_idx);
+            }
+
+            let start_gen = self.config_gen.load(Ordering::Relaxed);
+            let start_prof_gen = engine.video_profile_gen.load(Ordering::Relaxed);
+            // Fresh pipeline emits SPS/PPS + IDR on frame 0; clear any pre-spawn IDR request
+            self.idr_requested.store(false, Ordering::Relaxed);
+
+            let cur_profile = engine.get_usb_video_profile();
+            let (out_w, out_h, _, _, _) =
+                resolve_video_profile_ex(&cur_profile, &mon, is_wifi, client_hz);
+
+            let mon_info_json = serde_json::json!({
+                "count": engine.get_status().count,
+                "monitor": mon_idx,
+                "w": out_w,
+                "h": out_h
+            })
+            .to_string();
+            self.publish_mon_info(Bytes::from(encode_vid_packet(
+                PKT_MON_INFO,
+                mon_info_json.as_bytes(),
+            )));
+
+            let mut spawned: Option<(SpawnedPipeline, CapturePlan)> = None;
+            loop {
+                if let Some(p) = spawn_h264_pipeline(
+                    &ffmpeg_exe,
+                    &mon,
+                    plan,
+                    &cur_profile,
+                    is_wifi,
+                    client_hz,
+                ) {
+                    spawned = Some((p, plan));
+                    break;
+                }
+                if let Some(next) = plan.next_fallback() {
+                    plan = next;
+                } else {
+                    break;
+                }
+            }
+            let Some((mut pipe, active_plan)) = spawned else {
+                std::thread::sleep(Duration::from_millis(400));
+                continue;
+            };
+
+            let Some(mut stdout) = pipe.encode_child.stdout.take() else {
+                let _ = pipe.cleanup();
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            };
+
+            let label = if any_web && !any_native {
+                format!("{} · WebCodecs", active_plan.label())
+            } else if active_n > 1 {
+                format!("{} · {} thiết bị", active_plan.label(), active_n)
+            } else if is_wifi {
+                format!("{} · Wi-Fi", active_plan.label())
+            } else {
+                active_plan.label().to_string()
+            };
+            engine.set_video_engine(&label);
+
+            // Watchdog stops WGC feeder & kills FFmpeg immediately on 0 subscribers / monitor change /
+            // profile change / rate-limited IDR request / shutdown without demoting the CapturePlan.
+            let child_kill_flag = Arc::new(AtomicBool::new(false));
+            let kill_done = Arc::clone(&child_kill_flag);
+            let killed_by_ctrl = Arc::new(AtomicBool::new(false));
+            let killed_ctrl_wd = Arc::clone(&killed_by_ctrl);
+            let bcast_wd = Arc::clone(&self);
+            let eng_wd = Arc::clone(&engine);
+            let child_pid = pipe.pid();
+            let wgc_stop_wd = pipe.wgc_stop.clone();
+            let mon_rect = (mon.x, mon.y, mon.width, mon.height);
+
+            let wd = std::thread::spawn(move || {
+                while !kill_done.load(Ordering::Relaxed) {
+                    let cur_mon = eng_wd.active_monitor();
+                    let mon_changed = cur_mon
+                        .map(|(m, idx, _)| {
+                            idx != mon_idx || (m.x, m.y, m.width, m.height) != mon_rect
+                        })
+                        .unwrap_or(true);
+                    let idr_req = bcast_wd.take_idr_if_ready(Duration::from_millis(1500));
+                    if eng_wd.stop_flag.load(Ordering::Relaxed)
+                        || bcast_wd.active_subscribers() == 0
+                        || bcast_wd.config_gen.load(Ordering::Relaxed) != start_gen
+                        || eng_wd.video_profile_gen.load(Ordering::Relaxed) != start_prof_gen
+                        || mon_changed
+                        || idr_req
+                    {
+                        killed_ctrl_wd.store(true, Ordering::Relaxed);
+                        if let Some(ws) = &wgc_stop_wd {
+                            ws.store(true, Ordering::Relaxed);
+                        }
+                        let _ = Command::new("taskkill")
+                            .args(["/PID", &child_pid.to_string(), "/F"])
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .creation_flags(CREATE_NO_WINDOW)
+                            .status();
+                        break;
+                    }
+                    let (lock, cv) = &bcast_wd.wd_wake;
+                    if let Ok(g) = lock.lock() {
+                        let _ = cv.wait_timeout(g, Duration::from_millis(60));
+                    }
+                }
+            });
+
+            let mut sps: Option<Vec<u8>> = None;
+            let mut pps: Option<Vec<u8>> = None;
+            let mut config_dirty = true;
+            let mut got_any_frame = false;
+            let mut fps_frames = 0u32;
+            let mut fps_win = Instant::now();
+            let mut tag_body = Vec::with_capacity(128 * 1024);
+
+            if read_flv_header(&mut stdout).is_ok() {
+                while let Ok(tag_type) = read_flv_tag(&mut stdout, &mut tag_body) {
+                    if tag_type != 9 || tag_body.len() < 5 {
+                        continue;
+                    }
+                    let codec_id = tag_body[0] & 0x0F;
+                    if codec_id != 7 {
+                        continue;
+                    }
+                    let avc_type = tag_body[1];
+                    match avc_type {
+                        0 => {
+                            if let Some((s, p)) = parse_avcc_decoder_config(&tag_body[5..]) {
+                                if sps.as_deref() != Some(s.as_slice())
+                                    || pps.as_deref() != Some(p.as_slice())
+                                {
+                                    sps = Some(s);
+                                    pps = Some(p);
+                                    config_dirty = true;
+                                }
+                            }
+                        }
+                        1 => {
+                            let slices = filter_avcc_slices(
+                                &tag_body[5..],
+                                &mut sps,
+                                &mut pps,
+                                &mut config_dirty,
+                            );
+                            if slices.is_empty() {
+                                continue;
+                            }
+                            if config_dirty {
+                                if let (Some(s), Some(p)) = (&sps, &pps) {
+                                    self.publish_config(
+                                        out_w as u16,
+                                        out_h as u16,
+                                        s.clone(),
+                                        p.clone(),
+                                    );
+                                    config_dirty = false;
+                                } else {
+                                    continue;
+                                }
+                            }
+
+                            let is_keyframe = avcc_slices_has_idr(&slices);
+                            got_any_frame = true;
+                            fps_frames += 1;
+                            let dt = fps_win.elapsed().as_secs_f32();
+                            if dt >= 1.0 {
+                                engine.set_external_fps((fps_frames as f32 / dt).round());
+                                fps_frames = 0;
+                                fps_win = Instant::now();
+                            }
+
+                            self.publish_au(is_keyframe, Bytes::from(slices));
+                        }
+                        _ => {}
+                    }
+                    if self.active_subscribers() == 0
+                        || engine.stop_flag.load(Ordering::Relaxed)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            child_kill_flag.store(true, Ordering::Relaxed);
+            self.wake_worker();
+            let last_err = pipe.cleanup();
+            let _ = wd.join();
+            engine.set_external_fps(0.0);
+
+            if !got_any_frame
+                && !killed_by_ctrl.load(Ordering::Relaxed)
+                && !engine.stop_flag.load(Ordering::Relaxed)
+                && self.active_subscribers() > 0
+            {
+                if !last_err.is_empty() {
+                    engine.set_last_video_error(&format!("{}: {}", active_plan.label(), last_err));
+                }
+                if let Some(next) = active_plan.next_fallback() {
+                    plan = next;
+                } else {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+            } else if got_any_frame {
+                engine.set_last_video_error("");
+            }
+        }
+    }
+}
+
 /// Dedicated raw USB H.264 60 FPS video loop for a single attached iOS device (port 8587).
 pub async fn run_device_video_loop(
     device_id: u32,
@@ -825,13 +1569,13 @@ pub async fn run_device_video_loop(
     let Some(ffmpeg_exe) = find_ffmpeg_exe(&root_dir) else {
         return;
     };
+    engine.h264_broadcaster.set_ffmpeg_exe(ffmpeg_exe);
 
     while !stop_flag.load(Ordering::Relaxed) && is_attached(device_id) {
         match connect_usbmux_raw(device_id, IPAD_VIDEO_PORT, VID_MAGIC_HOST, VID_MAGIC_IPAD).await {
             Ok(usb_stream) => {
                 let _ = run_video_session(
                     usb_stream,
-                    ffmpeg_exe.clone(),
                     Arc::clone(&engine),
                     Arc::clone(&stop_flag),
                     false,
@@ -924,6 +1668,9 @@ pub fn spawn_tcp_video_listener(
     engine: Arc<SharedEngine>,
     stop_flag: Arc<AtomicBool>,
 ) {
+    if let Some(ff) = find_ffmpeg_exe(&root_dir) {
+        engine.h264_broadcaster.set_ffmpeg_exe(ff);
+    }
     rt.spawn(async move {
         let addr = SocketAddr::from(([0, 0, 0, 0], IPAD_VIDEO_PORT));
         let Ok(listener) = tokio::net::TcpListener::bind(addr).await else {
@@ -941,10 +1688,12 @@ pub fn spawn_tcp_video_listener(
                             Ok(w) => w,
                             Err(_) => return,
                         };
-                        let Some(ffmpeg_exe) = find_ffmpeg_exe(&root) else {
+                        if let Some(ffmpeg_exe) = find_ffmpeg_exe(&root) {
+                            eng.h264_broadcaster.set_ffmpeg_exe(ffmpeg_exe);
+                        } else if eng.h264_broadcaster.resolve_ffmpeg().is_none() {
                             return;
-                        };
-                        let _ = run_video_session(stream, ffmpeg_exe, eng, stop, is_wifi).await;
+                        }
+                        let _ = run_video_session(stream, eng, stop, is_wifi).await;
                     });
                 }
                 Ok(Err(_)) => {
@@ -997,7 +1746,6 @@ pub fn spawn_udp_discovery_responder(
 
 async fn run_video_session(
     usb_stream: tokio::net::TcpStream,
-    ffmpeg_exe: PathBuf,
     engine: Arc<SharedEngine>,
     stop_flag: Arc<AtomicBool>,
     is_wifi: bool,
@@ -1007,25 +1755,54 @@ async fn run_video_session(
 
     let session_stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
-    let mon_generation = Arc::new(AtomicU64::new(0));
-    let idr_requested = Arc::new(AtomicBool::new(false));
-    let client_caps = Arc::new(Mutex::new(ClientCaps::default()));
-    // Ultra-tight 4-frame channel: zero H.264 queue delay over USB/Wi-Fi TCP!
-    let (tx_pkt, mut rx_pkt) = mpsc::channel::<Vec<u8>>(4);
-    let _video_guard = engine.acquire_native_video();
+    let awaiting_idr = Arc::new(AtomicBool::new(true));
+    let resume_notify = Arc::new(Notify::new());
+    let (tx_ctrl, mut rx_ctrl) = mpsc::channel::<Vec<u8>>(16);
+
+    // Subscribe to the shared GPU H.264 broadcaster (starts encoder on first subscriber,
+    // caches PKT_CONFIG, triggers rate-limited IDR for late joiners, holds NativeVideoGuard!)
+    let (sub_handle, mut bcast_rx, initial_cfg) =
+        engine
+            .h264_broadcaster
+            .subscribe(&engine, is_wifi, false, 60, false);
+    let sub_handle = Arc::new(sub_handle);
 
     // Send initial monitor info
-    send_mon_info(&engine, &tx_pkt).await;
+    send_mon_info(&engine, &tx_ctrl).await;
 
-    // Writer task: pumps framed H.264 packets + 2s PING heartbeat directly to USB socket
+    // Writer task: forwards shared broadcaster events + control packets + 2s PING heartbeat
     let stop_w = Arc::clone(&stop_flag);
     let sess_w = Arc::clone(&session_stop);
+    let paused_w = Arc::clone(&paused);
+    let await_idr_w = Arc::clone(&awaiting_idr);
+    let resume_w = Arc::clone(&resume_notify);
+    let eng_w = Arc::clone(&engine);
+
     let writer_task = tokio::spawn(async move {
         let mut ping_iv = tokio::time::interval(Duration::from_secs(2));
+        let mut need_idr = true;
+
+        // Immediately bootstrap late-joining TCP subscriber with cached SPS/PPS config!
+        if let Some(cfg) = initial_cfg {
+            if usb_wr.write_all(&cfg.config_pkt).await.is_err() {
+                sess_w.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
+
         loop {
+            if stop_w.load(Ordering::Relaxed) || sess_w.load(Ordering::Relaxed) {
+                break;
+            }
+            if await_idr_w.swap(false, Ordering::Relaxed) {
+                need_idr = true;
+            }
+
             tokio::select! {
-                maybe_pkt = rx_pkt.recv() => {
-                    match maybe_pkt {
+                biased;
+
+                maybe_ctrl = rx_ctrl.recv() => {
+                    match maybe_ctrl {
                         Some(pkt) => {
                             if usb_wr.write_all(&pkt).await.is_err() {
                                 break;
@@ -1034,6 +1811,7 @@ async fn run_video_session(
                         None => break,
                     }
                 }
+
                 _ = ping_iv.tick() => {
                     if stop_w.load(Ordering::Relaxed) || sess_w.load(Ordering::Relaxed) {
                         break;
@@ -1042,259 +1820,119 @@ async fn run_video_session(
                         break;
                     }
                 }
+
+                _ = resume_w.notified() => {
+                    // Drain any stale pre-resume frames, re-send cached config, and gate on next IDR
+                    loop {
+                        match bcast_rx.try_recv() {
+                            Ok(_) => {}
+                            Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                            Err(_) => break,
+                        }
+                    }
+                    need_idr = true;
+                    await_idr_w.store(false, Ordering::Relaxed);
+                    if !paused_w.load(Ordering::Relaxed) {
+                        if let Some(cfg) = eng_w.h264_broadcaster.latest_config() {
+                            if usb_wr.write_all(&cfg.config_pkt).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                ev_res = bcast_rx.recv() => {
+                    match ev_res {
+                        Ok(ev) => {
+                            if paused_w.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            // If this slow TCP socket fell >10 frames behind, drop stale backlog
+                            // without ever stalling the broadcaster or fast USB clients!
+                            if bcast_rx.len() >= 10 {
+                                let mut latest_cfg: Option<CachedH264Config> = None;
+                                let mut latest_idr: Option<Bytes> = None;
+                                if let H264Event::Config(c) = &*ev {
+                                    latest_cfg = Some(c.clone());
+                                } else if let H264Event::Au { is_keyframe: true, avcc } = &*ev {
+                                    latest_idr = Some(avcc.clone());
+                                }
+                                loop {
+                                    match bcast_rx.try_recv() {
+                                        Ok(newer) => match &*newer {
+                                            H264Event::Config(c) => latest_cfg = Some(c.clone()),
+                                            H264Event::Au { is_keyframe: true, avcc } => {
+                                                latest_idr = Some(avcc.clone());
+                                            }
+                                            _ => {}
+                                        },
+                                        Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                                        Err(_) => break,
+                                    }
+                                }
+                                if let Some(c) = latest_cfg {
+                                    if usb_wr.write_all(&c.config_pkt).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                if let Some(idr_avcc) = latest_idr {
+                                    need_idr = false;
+                                    let pkt = encode_vid_packet(PKT_H264_AU, &idr_avcc);
+                                    if usb_wr.write_all(&pkt).await.is_err() {
+                                        break;
+                                    }
+                                } else {
+                                    need_idr = true;
+                                    eng_w.h264_broadcaster.request_idr();
+                                }
+                                continue;
+                            }
+
+                            if await_idr_w.swap(false, Ordering::Relaxed) {
+                                need_idr = true;
+                            }
+                            match &*ev {
+                                H264Event::Config(cfg) => {
+                                    if usb_wr.write_all(&cfg.config_pkt).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                H264Event::Au { is_keyframe, avcc } => {
+                                    if need_idr {
+                                        if !*is_keyframe {
+                                            continue;
+                                        }
+                                        need_idr = false;
+                                    }
+                                    // Native TCP :8587 wire format: pure AVCC slice NALUs (NO flags byte!)
+                                    let pkt = encode_vid_packet(PKT_H264_AU, avcc);
+                                    if usb_wr.write_all(&pkt).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                H264Event::MonInfo(pkt) => {
+                                    if usb_wr.write_all(pkt).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            if !paused_w.load(Ordering::Relaxed) {
+                                need_idr = true;
+                                eng_w.h264_broadcaster.request_idr();
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
             }
         }
         sess_w.store(true, Ordering::Relaxed);
     });
 
-    // Producer blocking thread: OBS-grade async WGC + NVIDIA D3D12VA GPU H.264 over zero-lag FLV
-    let eng_prod = Arc::clone(&engine);
-    let stop_p = Arc::clone(&stop_flag);
-    let sess_p = Arc::clone(&session_stop);
-    let paused_p = Arc::clone(&paused);
-    let gen_p = Arc::clone(&mon_generation);
-    let idr_p = Arc::clone(&idr_requested);
-    let caps_p = Arc::clone(&client_caps);
-    let tx_prod = tx_pkt.clone();
-
-    let producer_handle = std::thread::spawn(move || {
-        let mut plan = CapturePlan::WgcD3d12Gpu;
-        let mut last_mon_idx: Option<usize> = None;
-
-        while !stop_p.load(Ordering::Relaxed) && !sess_p.load(Ordering::Relaxed) {
-            if paused_p.load(Ordering::Relaxed) {
-                eng_prod.set_video_engine("Tạm dừng (Stream Deck)");
-                std::thread::sleep(Duration::from_millis(80));
-                continue;
-            }
-
-            let Some((mon, mon_idx, _)) = eng_prod.active_monitor() else {
-                eng_prod.refresh_monitors();
-                std::thread::sleep(Duration::from_millis(150));
-                continue;
-            };
-            if last_mon_idx != Some(mon_idx) {
-                plan = CapturePlan::WgcD3d12Gpu;
-                last_mon_idx = Some(mon_idx);
-            }
-            let start_gen = gen_p.load(Ordering::Relaxed);
-            let start_prof_gen = eng_prod.video_profile_gen.load(Ordering::Relaxed);
-            idr_p.store(false, Ordering::Relaxed);
-            let cur_profile = eng_prod.get_usb_video_profile();
-            let client_hz = caps_p.lock().map(|g| g.hz).unwrap_or(60);
-            let (out_w, out_h, _, _, _) =
-                resolve_video_profile_ex(&cur_profile, &mon, is_wifi, client_hz);
-            let _ = tx_prod.blocking_send(encode_vid_packet(
-                PKT_MON_INFO,
-                serde_json::json!({
-                    "count": eng_prod.get_status().count,
-                    "monitor": mon_idx,
-                    "w": out_w,
-                    "h": out_h
-                })
-                .to_string()
-                .as_bytes(),
-            ));
-
-            let mut spawned: Option<(SpawnedPipeline, CapturePlan)> = None;
-            loop {
-                if let Some(p) = spawn_h264_pipeline(
-                    &ffmpeg_exe,
-                    &mon,
-                    plan,
-                    &cur_profile,
-                    is_wifi,
-                    client_hz,
-                ) {
-                    spawned = Some((p, plan));
-                    break;
-                }
-                if let Some(next) = plan.next_fallback() {
-                    plan = next;
-                } else {
-                    break;
-                }
-            }
-            let Some((mut pipe, active_plan)) = spawned else {
-                std::thread::sleep(Duration::from_millis(400));
-                continue;
-            };
-
-            let Some(mut stdout) = pipe.encode_child.stdout.take() else {
-                let _ = pipe.cleanup();
-                std::thread::sleep(Duration::from_millis(200));
-                continue;
-            };
-
-            if is_wifi {
-                eng_prod.set_video_engine(&format!("{} · Wi-Fi", active_plan.label()));
-            } else {
-                eng_prod.set_video_engine(active_plan.label());
-            }
-
-            // Watchdog stops WGC feeder & kills FFmpeg immediately on monitor change / pause / IDR request / exit
-            let child_kill_flag = Arc::new(AtomicBool::new(false));
-            let kill_done = Arc::clone(&child_kill_flag);
-            let killed_by_ctrl = Arc::new(AtomicBool::new(false));
-            let killed_ctrl_wd = Arc::clone(&killed_by_ctrl);
-            let stop_wd = Arc::clone(&stop_p);
-            let sess_wd = Arc::clone(&sess_p);
-            let paused_wd = Arc::clone(&paused_p);
-            let eng_wd = Arc::clone(&eng_prod);
-            let gen_wd = Arc::clone(&gen_p);
-            let idr_wd = Arc::clone(&idr_p);
-            let child_pid = pipe.pid();
-            let wgc_stop_wd = pipe.wgc_stop.clone();
-            let mon_rect = (mon.x, mon.y, mon.width, mon.height);
-
-            let wd = std::thread::spawn(move || {
-                while !kill_done.load(Ordering::Relaxed) {
-                    let cur_mon = eng_wd.active_monitor();
-                    let mon_changed = cur_mon
-                        .map(|(m, idx, _)| {
-                            idx != mon_idx || (m.x, m.y, m.width, m.height) != mon_rect
-                        })
-                        .unwrap_or(true);
-                    let idr_req = idr_wd.swap(false, Ordering::Relaxed);
-                    if stop_wd.load(Ordering::Relaxed)
-                        || sess_wd.load(Ordering::Relaxed)
-                        || paused_wd.load(Ordering::Relaxed)
-                        || gen_wd.load(Ordering::Relaxed) != start_gen
-                        || eng_wd.video_profile_gen.load(Ordering::Relaxed) != start_prof_gen
-                        || mon_changed
-                        || idr_req
-                    {
-                        killed_ctrl_wd.store(true, Ordering::Relaxed);
-                        if let Some(ws) = &wgc_stop_wd {
-                            ws.store(true, Ordering::Relaxed);
-                        }
-                        let _ = Command::new("taskkill")
-                            .args(["/PID", &child_pid.to_string(), "/F"])
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .creation_flags(CREATE_NO_WINDOW)
-                            .status();
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(80));
-                }
-            });
-
-            let mut sps: Option<Vec<u8>> = None;
-            let mut pps: Option<Vec<u8>> = None;
-            let mut config_dirty = true;
-            let mut got_any_frame = false;
-            let mut fps_frames = 0u32;
-            let mut fps_win = Instant::now();
-            let mut tag_body = Vec::with_capacity(128 * 1024);
-
-            if read_flv_header(&mut stdout).is_ok() {
-                while let Ok(tag_type) = read_flv_tag(&mut stdout, &mut tag_body) {
-                    if tag_type != 9 || tag_body.len() < 5 {
-                        continue;
-                    }
-                    let codec_id = tag_body[0] & 0x0F;
-                    if codec_id != 7 {
-                        continue;
-                    }
-                    let avc_type = tag_body[1];
-                    match avc_type {
-                        0 => {
-                            if let Some((s, p)) = parse_avcc_decoder_config(&tag_body[5..]) {
-                                if sps.as_deref() != Some(s.as_slice())
-                                    || pps.as_deref() != Some(p.as_slice())
-                                {
-                                    sps = Some(s);
-                                    pps = Some(p);
-                                    config_dirty = true;
-                                }
-                            }
-                        }
-                        1 => {
-                            let slices = filter_avcc_slices(
-                                &tag_body[5..],
-                                &mut sps,
-                                &mut pps,
-                                &mut config_dirty,
-                            );
-                            if slices.is_empty() {
-                                continue;
-                            }
-                            if config_dirty {
-                                if let (Some(s), Some(p)) = (&sps, &pps) {
-                                    let cfg = encode_config_payload(
-                                        out_w as u16,
-                                        out_h as u16,
-                                        s,
-                                        p,
-                                    );
-                                    if tx_prod
-                                        .blocking_send(encode_vid_packet(PKT_CONFIG, &cfg))
-                                        .is_err()
-                                    {
-                                        sess_p.store(true, Ordering::Relaxed);
-                                        break;
-                                    }
-                                    config_dirty = false;
-                                } else {
-                                    continue;
-                                }
-                            }
-
-                            got_any_frame = true;
-                            fps_frames += 1;
-                            let dt = fps_win.elapsed().as_secs_f32();
-                            if dt >= 1.0 {
-                                eng_prod.set_external_fps((fps_frames as f32 / dt).round());
-                                fps_frames = 0;
-                                fps_win = Instant::now();
-                            }
-
-                            if tx_prod
-                                .blocking_send(encode_vid_packet(PKT_H264_AU, &slices))
-                                .is_err()
-                            {
-                                sess_p.store(true, Ordering::Relaxed);
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                    if sess_p.load(Ordering::Relaxed) {
-                        break;
-                    }
-                }
-            }
-
-            child_kill_flag.store(true, Ordering::Relaxed);
-            let last_err = pipe.cleanup();
-            let _ = wd.join();
-            eng_prod.set_external_fps(0.0);
-
-            if !got_any_frame
-                && !killed_by_ctrl.load(Ordering::Relaxed)
-                && !sess_p.load(Ordering::Relaxed)
-                && !stop_p.load(Ordering::Relaxed)
-                && !paused_p.load(Ordering::Relaxed)
-            {
-                if !last_err.is_empty() {
-                    eng_prod
-                        .set_last_video_error(&format!("{}: {}", active_plan.label(), last_err));
-                }
-                if let Some(next) = active_plan.next_fallback() {
-                    plan = next;
-                } else {
-                    std::thread::sleep(Duration::from_millis(300));
-                }
-            } else if got_any_frame {
-                eng_prod.set_last_video_error("");
-            }
-        }
-    });
-
     // Reader loop: handles Touch input, Pause/Resume, Monitor Switch, IDR Recovery, Client Caps, and Ping/Pong
     let mut hdr = [0u8; 5];
-    let mut last_idr_req = Instant::now() - Duration::from_secs(10);
     let res: std::io::Result<()> = loop {
         if stop_flag.load(Ordering::Relaxed) || session_stop.load(Ordering::Relaxed) {
             break Ok(());
@@ -1334,45 +1972,40 @@ async fn run_video_session(
             }
             PKT_PAUSE => {
                 paused.store(true, Ordering::Relaxed);
+                sub_handle.set_paused(true);
             }
             PKT_RESUME => {
                 paused.store(false, Ordering::Relaxed);
-                mon_generation.fetch_add(1, Ordering::Relaxed);
+                awaiting_idr.store(true, Ordering::Relaxed);
+                sub_handle.set_paused(false);
+                resume_notify.notify_one();
             }
             PKT_SET_MON => {
                 if let Some(&m) = payload.first() {
                     engine.set_monitor(m as usize);
-                    mon_generation.fetch_add(1, Ordering::Relaxed);
-                    send_mon_info(&engine, &tx_pkt).await;
+                    engine.h264_broadcaster.notify_config_changed();
+                    send_mon_info(&engine, &tx_ctrl).await;
                 }
             }
             PKT_PING => {
-                let _ = tx_pkt.send(encode_vid_packet(PKT_PONG, &[])).await;
+                let _ = tx_ctrl.send(encode_vid_packet(PKT_PONG, &[])).await;
             }
             PKT_PONG => {}
             PKT_REQ_IDR => {
-                if last_idr_req.elapsed() >= Duration::from_millis(1500) {
-                    last_idr_req = Instant::now();
-                    idr_requested.store(true, Ordering::Relaxed);
-                }
+                awaiting_idr.store(true, Ordering::Relaxed);
+                engine.h264_broadcaster.request_idr();
+                resume_notify.notify_one();
             }
             PKT_CLIENT_CAPS => {
                 if let Some(caps) = parse_client_caps(&payload) {
                     let req_prof = caps.profile.trim().to_string();
-                    let prev_hz = client_caps.lock().map(|g| g.hz).unwrap_or(0);
-                    let new_hz = caps.hz;
-                    if let Ok(mut g) = client_caps.lock() {
-                        *g = caps;
-                    }
+                    sub_handle.update_client_hz(caps.hz);
                     if matches!(
                         req_prof.as_str(),
                         "ultra_60" | "balanced_60" | "eco_30" | "pro_120"
                     ) && engine.get_usb_video_profile() != req_prof
                     {
                         engine.set_usb_video_profile(req_prof);
-                    }
-                    if (prev_hz >= 100) != (new_hz >= 100) {
-                        mon_generation.fetch_add(1, Ordering::Relaxed);
                     }
                 }
             }
@@ -1381,10 +2014,9 @@ async fn run_video_session(
     };
 
     session_stop.store(true, Ordering::Relaxed);
-    drop(tx_pkt);
+    drop(tx_ctrl);
     let _ = writer_task.await;
-    let _ = producer_handle.join();
-    drop(_video_guard);
+    drop(sub_handle);
     res
 }
 

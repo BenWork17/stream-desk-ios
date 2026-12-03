@@ -3317,6 +3317,64 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .hud-eng-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: 6px;
+    }
+    .hud-eng-pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-2);
+    }
+    .hud-eng-pill.h264 {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #34d399;
+    }
+    .hud-eng-pill.jpeg {
+      background: rgba(249, 115, 22, 0.14);
+      border-color: rgba(249, 115, 22, 0.42);
+      color: #fb923c;
+    }
+    .hud-eng-seg {
+      display: -webkit-flex;
+      display: flex;
+      margin-top: 8px;
+    }
+    .hud-eng-btn {
+      -webkit-flex: 1;
+      flex: 1;
+      margin-right: 8px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .hud-eng-btn:last-child { margin-right: 0; }
+    .hud-eng-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .hud-eng-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
@@ -3689,6 +3747,19 @@
             <div class="hud-lbl">Hiệu năng PC</div>
             <div class="hud-val" id="hud-sys-load">CPU --% · GPU --%</div>
             <div class="hud-sub" id="hud-sys-flags">Màn 3: -- · Chống ngủ: --</div>
+          </div>
+        </div>
+        <div class="hud-grid-row">
+          <div class="hud-card">
+            <div class="hud-eng-row">
+              <div class="hud-lbl">Động cơ Video Trình duyệt</div>
+              <span class="hud-eng-pill" id="hud-video-badge">--</span>
+            </div>
+            <div class="hud-sub" id="hud-video-sub">--</div>
+            <div class="hud-eng-seg">
+              <button class="hud-eng-btn" id="hud-eng-auto" onclick="setVideoEnginePref('auto')">Auto (H.264 WebCodecs)</button>
+              <button class="hud-eng-btn" id="hud-eng-jpeg" onclick="setVideoEnginePref('jpeg')">Smart Delta JPEG</button>
+            </div>
           </div>
         </div>
 
@@ -5701,8 +5772,49 @@
       var showFps = isDeckTab ? srvFps : (lastMeasuredFps || srvFps);
       setText(fpsEl, isDeckTab ? 'Deck Mode (0% video)' : (showFps > 0 ? (showFps + ' FPS') : 'Tĩnh (Tiết kiệm CPU)'));
       var qLabel = st && st.quality ? st.quality.toUpperCase() : 'HD';
-      var engineName = (st && st.video_engine) ? st.video_engine : ('WS Delta JPEG · ' + qLabel);
+      var webCodecsOn = isWebCodecsActive();
+      var engineName = webCodecsOn
+        ? ('H.264 WebCodecs' + ((st && st.video_engine) ? (' · ' + st.video_engine) : ''))
+        : ((st && st.video_engine) ? st.video_engine : ('Smart Delta JPEG · ' + qLabel));
       setText(engEl, engineName);
+
+      var vBadge = document.getElementById('hud-video-badge');
+      var vSub = document.getElementById('hud-video-sub');
+      var bAuto = document.getElementById('hud-eng-auto');
+      var bJpeg = document.getElementById('hud-eng-jpeg');
+      if (vBadge) {
+        if (isNativeApp) {
+          setText(vBadge, 'Native GPU H.264');
+          vBadge.className = 'hud-eng-pill h264';
+        } else if (webCodecsOn) {
+          setText(vBadge, 'H.264 WebCodecs');
+          vBadge.className = 'hud-eng-pill h264';
+        } else {
+          setText(vBadge, 'Smart Delta JPEG');
+          vBadge.className = 'hud-eng-pill jpeg';
+        }
+      }
+      if (vSub) {
+        if (isNativeApp) {
+          setText(vSub, 'App Native đang giải mã H.264 phần cứng trực tiếp.');
+        } else if (!hasWebCodecs) {
+          setText(vSub, 'Trình duyệt/HTTP hiện tại dùng Smart Delta JPEG (WebCodecs cần Chrome/Edge/Safari 16.4+ qua 127.0.0.1 hoặc HTTPS).');
+        } else if (videoEnginePref === 'jpeg') {
+          setText(vSub, 'Đang chọn thủ công Smart Delta JPEG 4:4:4 qua /ws.');
+        } else if (h264SessionFailed) {
+          setText(vSub, 'Đã tự động hạ về Smart Delta JPEG do WebCodecs/FFmpeg không khả dụng.');
+        } else {
+          setText(vSub, 'Giải mã phần cứng 60 FPS qua /ws-h264' + (h264LastCodec ? (' · ' + h264LastCodec) : '') + '.');
+        }
+      }
+      if (bAuto) {
+        bAuto.disabled = (!hasWebCodecs || isNativeApp);
+        bAuto.className = 'hud-eng-btn' + ((hasWebCodecs && !isNativeApp && videoEnginePref !== 'jpeg') ? ' active' : '');
+      }
+      if (bJpeg) {
+        bJpeg.disabled = isNativeApp;
+        bJpeg.className = 'hud-eng-btn' + ((!isNativeApp && (!hasWebCodecs || videoEnginePref === 'jpeg')) ? ' active' : '');
+      }
 
       if (st) {
         var mi = st.monitor || 0;
@@ -5757,6 +5869,11 @@
     }
 
     function hudRefreshKeyframe() {
+      if (isWebCodecsActive()) {
+        requestH264Idr(true);
+        showToast('Đã yêu cầu làm mới khung hình H.264 IDR!', 'ok');
+        return;
+      }
       if (sendWsJson({ cmd: 'keyframe' })) {
         showToast('Đã yêu cầu làm mới khung hình 100%!', 'ok');
       } else {
@@ -5776,6 +5893,11 @@
       showToast('Đang kết nối lại WebSocket...', 'ok');
       wsReconnectDelay = 300;
       connectWebSocket();
+      if (shouldUseWebCodecs() && !isDeckTab) {
+        wsH264FailStreak = 0;
+        wsH264ReconnectDelay = 350;
+        connectH264Socket();
+      }
       setTimeout(renderHudStats, 350);
     }
 
@@ -6188,7 +6310,7 @@
       var monInfo = document.getElementById('dash-mon-info');
       if (monInfo) {
         var prof = data.usb_video_profile || 'ultra_60';
-        var pLabel = prof === 'eco_30' ? '30 FPS nhẹ' : (prof === 'balanced_60' ? '1600p · 60 FPS' : 'Retina 60 FPS');
+        var pLabel = prof === 'eco_30' ? '30 FPS nhẹ' : (prof === 'balanced_60' ? '1600p · 60 FPS' : (prof === 'pro_120' ? 'ProMotion 120 FPS' : 'Retina 60 FPS'));
         monInfo.innerHTML = 'Màn ' + ((data.monitor || 0) + 1) + ' • ' + pLabel;
       }
       if (!isDeckTab) positionToolbarNearGear();
@@ -6483,11 +6605,488 @@
         lastFpsCheck = now;
         if (wsConnected) {
           var rttTxt = wsRttMs >= 0 ? (' · ' + wsRttMs + 'ms') : '';
-          updateBadge(isDeckTab ? ('Stream Deck' + rttTxt) : (fps > 0 ? (fps + ' FPS' + rttTxt) : ('Nét (Tĩnh)' + rttTxt)), false);
+          var engTag = isWebCodecsActive() ? ' · H.264' : '';
+          updateBadge(isDeckTab ? ('Stream Deck' + rttTxt) : (fps > 0 ? (fps + ' FPS' + engTag + rttTxt) : ('Nét (Tĩnh)' + engTag + rttTxt)), false);
         }
         if (hudOpen) renderHudStats();
       }
     }, 1000);
+
+    // ================= WebCodecs Hardware H.264 Client (/ws-h264, 100% ES5 / iOS 12 Safe) =================
+    var hasWebCodecs = (typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function');
+    var videoEnginePref = 'auto';
+    try {
+      var savedEng = localStorage.getItem('streamdesk_video_engine');
+      if (savedEng === 'jpeg' || savedEng === 'auto') {
+        videoEnginePref = savedEng;
+      }
+    } catch (e) {}
+
+    var h264SessionFailed = false;
+    var wsH264 = null;
+    var wsH264Connected = false;
+    var wsH264Paused = false;
+    var wsH264ReconnectTimer = null;
+    var wsH264ReconnectDelay = 350;
+    var wsH264PingTimer = null;
+    var wsH264FailStreak = 0;
+
+    var h264Decoder = null;
+    var h264Configured = false;
+    var h264Configuring = false;
+    var h264ConfigGen = 0;
+    var h264NeedKey = true;
+    var h264LastCodec = '';
+    var h264LastAvcC = null;
+    var h264Width = 0;
+    var h264Height = 0;
+    var h264LastTsUs = 0;
+    var h264ErrCount = 0;
+    var h264LastIdrReqMs = 0;
+    var h264PendingChunks = [];
+
+    function shouldUseWebCodecs() {
+      return hasWebCodecs && !isNativeApp && videoEnginePref !== 'jpeg' && !h264SessionFailed;
+    }
+
+    function isWebCodecsActive() {
+      return shouldUseWebCodecs() && (wsH264Connected || (wsH264 && wsH264.readyState === 0));
+    }
+
+    function hex2Lower(b) {
+      var s = (b & 255).toString(16);
+      return s.length < 2 ? ('0' + s) : s;
+    }
+
+    function bytesEqual(a, b) {
+      if (!a || !b || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+      }
+      return true;
+    }
+
+    function buildAvcC(sps, pps) {
+      if (!sps || sps.length < 4 || !pps || pps.length < 1) return null;
+      var out = new Uint8Array(11 + sps.length + pps.length);
+      out[0] = 1;
+      out[1] = sps[1];
+      out[2] = sps[2];
+      out[3] = sps[3];
+      out[4] = 0xFF; // lengthSizeMinusOne = 3 (4-byte BE AVCC NALU lengths)
+      out[5] = 0xE1; // 1 SPS
+      out[6] = (sps.length >> 8) & 0xFF;
+      out[7] = sps.length & 0xFF;
+      out.set(sps, 8);
+      var off = 8 + sps.length;
+      out[off] = 1; // 1 PPS
+      out[off + 1] = (pps.length >> 8) & 0xFF;
+      out[off + 2] = pps.length & 0xFF;
+      out.set(pps, off + 3);
+      return out;
+    }
+
+    function closeH264Decoder() {
+      h264ConfigGen++;
+      h264Configured = false;
+      h264Configuring = false;
+      h264NeedKey = true;
+      h264PendingChunks = [];
+      h264LastAvcC = null;
+      if (h264Decoder) {
+        try {
+          if (h264Decoder.state !== 'closed') h264Decoder.close();
+        } catch (e) {}
+        h264Decoder = null;
+      }
+    }
+
+    function disconnectH264Socket() {
+      if (wsH264ReconnectTimer) {
+        clearTimeout(wsH264ReconnectTimer);
+        wsH264ReconnectTimer = null;
+      }
+      if (wsH264PingTimer) {
+        clearInterval(wsH264PingTimer);
+        wsH264PingTimer = null;
+      }
+      if (wsH264) {
+        try {
+          wsH264.onopen = null;
+          wsH264.onmessage = null;
+          wsH264.onclose = null;
+          wsH264.onerror = null;
+          if (wsH264.readyState === 0 || wsH264.readyState === 1) wsH264.close();
+        } catch (e) {}
+        wsH264 = null;
+      }
+      wsH264Connected = false;
+      wsH264Paused = false;
+      closeH264Decoder();
+    }
+
+    function fallbackToJpeg(reason, silent) {
+      h264SessionFailed = true;
+      disconnectH264Socket();
+      if (!isDeckTab && !isNativeApp) {
+        if (ws && ws.readyState === 1) {
+          ws.send('r');
+        } else if (!wsAuthBlocked) {
+          connectWebSocket();
+        }
+      }
+      if (!silent) {
+        showToast('Chuyển sang Smart Delta JPEG' + (reason ? (' (' + reason + ')') : ''), 'ok');
+      }
+      if (hudOpen) renderHudStats();
+    }
+
+    function requestH264Idr(force) {
+      var now = new Date().getTime();
+      if (!force && (now - h264LastIdrReqMs) < 1200) return;
+      h264LastIdrReqMs = now;
+      h264NeedKey = true;
+      if (wsH264 && wsH264.readyState === 1) {
+        try { wsH264.send('req_idr'); } catch (e) {}
+      }
+    }
+
+    function renderH264Frame(frame) {
+      try {
+        if (!isDeckTab && ctx) {
+          var fw = frame.displayWidth || frame.codedWidth || h264Width || canvas.width;
+          var fh = frame.displayHeight || frame.codedHeight || h264Height || canvas.height;
+          if (fw > 0 && fh > 0 && (canvas.width !== fw || canvas.height !== fh)) {
+            canvas.width = fw;
+            canvas.height = fh;
+            ctx.imageSmoothingEnabled = false;
+            fitCanvasToViewport();
+          }
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          renderedFrames++;
+        }
+      } catch (e) {
+      } finally {
+        try { frame.close(); } catch (ex) {}
+      }
+    }
+
+    function feedH264Chunk(isKey, avccBytes) {
+      if (!h264Decoder || !h264Configured || h264Decoder.state !== 'configured') return;
+      if (h264NeedKey) {
+        if (!isKey) return;
+        h264NeedKey = false;
+      }
+      if (typeof h264Decoder.decodeQueueSize === 'number' && h264Decoder.decodeQueueSize > 8 && !isKey) {
+        requestH264Idr(false);
+        return;
+      }
+      var tsUs = new Date().getTime() * 1000;
+      if (tsUs <= h264LastTsUs) tsUs = h264LastTsUs + 1000;
+      h264LastTsUs = tsUs;
+      try {
+        var chunk = new window.EncodedVideoChunk({
+          type: isKey ? 'key' : 'delta',
+          timestamp: tsUs,
+          data: avccBytes
+        });
+        h264Decoder.decode(chunk);
+      } catch (e) {
+        h264ErrCount++;
+        if (h264ErrCount > 2) {
+          fallbackToJpeg('WebCodecs decode lỗi', false);
+        } else {
+          closeH264Decoder();
+          requestH264Idr(true);
+        }
+      }
+    }
+
+    function applyH264Config(cfg, avcC, codecStr, w, h, gen) {
+      if (gen !== h264ConfigGen || !shouldUseWebCodecs()) return;
+      try {
+        if (!h264Decoder || h264Decoder.state === 'closed') {
+          h264Decoder = new window.VideoDecoder({
+            output: renderH264Frame,
+            error: function () {
+              h264ErrCount++;
+              if (h264ErrCount > 2) {
+                fallbackToJpeg('VideoDecoder lỗi', false);
+              } else {
+                closeH264Decoder();
+                requestH264Idr(true);
+              }
+            }
+          });
+        }
+        h264Decoder.configure(cfg);
+        h264Configured = true;
+        h264Configuring = false;
+        h264LastCodec = codecStr;
+        h264LastAvcC = avcC;
+        h264Width = w;
+        h264Height = h;
+        h264ErrCount = 0;
+
+        var pending = h264PendingChunks;
+        h264PendingChunks = [];
+        for (var i = 0; i < pending.length; i++) {
+          feedH264Chunk(pending[i].key, pending[i].data);
+        }
+        if (hudOpen) renderHudStats();
+      } catch (e) {
+        fallbackToJpeg('Cấu hình WebCodecs lỗi', false);
+      }
+    }
+
+    function configureH264Decoder(w, h, sps, pps) {
+      var avcC = buildAvcC(sps, pps);
+      if (!avcC) return;
+      var codecStr = 'avc1.' + hex2Lower(sps[1]) + hex2Lower(sps[2]) + hex2Lower(sps[3]);
+
+      // Skip redundant reconfigure when SPS/PPS & dimensions are unchanged
+      if (
+        h264Decoder &&
+        h264Configured &&
+        h264Decoder.state === 'configured' &&
+        h264Width === w &&
+        h264Height === h &&
+        bytesEqual(h264LastAvcC, avcC)
+      ) {
+        return;
+      }
+
+      var gen = ++h264ConfigGen;
+      h264Configuring = true;
+      h264Configured = false;
+      h264NeedKey = true;
+      h264PendingChunks = [];
+      h264Width = w;
+      h264Height = h;
+
+      var cfgHw = {
+        codec: codecStr,
+        codedWidth: w,
+        codedHeight: h,
+        description: avcC,
+        optimizeForLatency: true,
+        hardwareAcceleration: 'prefer-hardware'
+      };
+      var cfgAny = {
+        codec: codecStr,
+        codedWidth: w,
+        codedHeight: h,
+        description: avcC,
+        optimizeForLatency: true,
+        hardwareAcceleration: 'no-preference'
+      };
+
+      if (typeof window.VideoDecoder.isConfigSupported === 'function') {
+        window.VideoDecoder.isConfigSupported(cfgHw).then(function (res) {
+          if (gen !== h264ConfigGen) return;
+          if (res && res.supported) {
+            applyH264Config(cfgHw, avcC, codecStr, w, h, gen);
+            return;
+          }
+          window.VideoDecoder.isConfigSupported(cfgAny).then(function (res2) {
+            if (gen !== h264ConfigGen) return;
+            if (res2 && res2.supported) {
+              applyH264Config(cfgAny, avcC, codecStr, w, h, gen);
+            } else {
+              fallbackToJpeg('Codec ' + codecStr + ' không hỗ trợ', false);
+            }
+          }, function () {
+            if (gen !== h264ConfigGen) return;
+            fallbackToJpeg('WebCodecs không khả dụng', false);
+          });
+        }, function () {
+          if (gen !== h264ConfigGen) return;
+          fallbackToJpeg('WebCodecs từ chối cấu hình', false);
+        });
+      } else {
+        applyH264Config(cfgHw, avcC, codecStr, w, h, gen);
+      }
+    }
+
+    function handleH264Packet(buffer) {
+      if (!buffer || buffer.byteLength < 5) return;
+      var dv = new DataView(buffer);
+      var kind = dv.getUint8(0);
+      var len = dv.getUint32(1, true);
+      if (5 + len > buffer.byteLength) return;
+
+      if (kind === 1) {
+        if (len < 8) return;
+        var w = dv.getUint16(5, true);
+        var h = dv.getUint16(7, true);
+        var spsLen = dv.getUint16(9, true);
+        if (11 + spsLen + 2 > 5 + len) return;
+        var sps = new Uint8Array(buffer, 11, spsLen);
+        var ppsOff = 11 + spsLen;
+        var ppsLen = dv.getUint16(ppsOff, true);
+        if (ppsOff + 2 + ppsLen > 5 + len) return;
+        var pps = new Uint8Array(buffer, ppsOff + 2, ppsLen);
+        configureH264Decoder(w, h, sps, pps);
+      } else if (kind === 2) {
+        if (len < 2) return;
+        var flags = dv.getUint8(5);
+        var isKey = (flags & 1) !== 0;
+        var avcc = new Uint8Array(buffer, 6, len - 1);
+        if (h264Configuring) {
+          var copy = new Uint8Array(avcc.length);
+          copy.set(avcc);
+          if (isKey) {
+            h264PendingChunks = [{ key: true, data: copy }];
+          } else if (h264PendingChunks.length > 0 && h264PendingChunks.length < 8) {
+            h264PendingChunks.push({ key: false, data: copy });
+          }
+          return;
+        }
+        feedH264Chunk(isKey, avcc);
+      }
+    }
+
+    function scheduleH264Reconnect() {
+      if (wsAuthBlocked || !shouldUseWebCodecs() || isDeckTab || document.hidden) return;
+      if (wsH264ReconnectTimer) {
+        clearTimeout(wsH264ReconnectTimer);
+        wsH264ReconnectTimer = null;
+      }
+      var delay = wsH264ReconnectDelay;
+      wsH264ReconnectDelay = Math.min(2000, Math.round(wsH264ReconnectDelay * 1.8));
+      wsH264ReconnectTimer = setTimeout(function () {
+        wsH264ReconnectTimer = null;
+        if (!wsAuthBlocked && shouldUseWebCodecs() && !isDeckTab && !document.hidden) {
+          connectH264Socket();
+        }
+      }, delay);
+    }
+
+    function connectH264Socket() {
+      if (wsAuthBlocked || !shouldUseWebCodecs() || isDeckTab || document.hidden) return;
+      disconnectH264Socket();
+
+      var proto = (window.location.protocol === 'https:') ? 'wss://' : 'ws://';
+      var url = proto + window.location.host + withPin('/ws-h264');
+      var sock = null;
+      try {
+        sock = new WebSocket(url);
+        sock.binaryType = 'arraybuffer';
+        wsH264 = sock;
+      } catch (e) {
+        fallbackToJpeg('Không mở được /ws-h264', false);
+        return;
+      }
+
+      sock.onopen = function () {
+        if (wsH264 !== sock) return;
+        wsH264Connected = true;
+        wsH264Paused = false;
+        wsH264ReconnectDelay = 350;
+        wsH264FailStreak = 0;
+        h264NeedKey = true;
+        if (ws && ws.readyState === 1) {
+          try { ws.send('p'); } catch (e) {}
+        }
+        wsH264PingTimer = setInterval(function () {
+          if (wsH264 && wsH264.readyState === 1) {
+            try { wsH264.send('ping:' + new Date().getTime()); } catch (e) {}
+          }
+        }, 12000);
+        updateBadge('H.264 60 FPS', false);
+        if (hudOpen) renderHudStats();
+      };
+
+      sock.onmessage = function (ev) {
+        if (wsH264 !== sock) return;
+        if (typeof ev.data === 'string') return;
+        handleH264Packet(ev.data);
+      };
+
+      sock.onclose = function () {
+        if (wsH264 !== sock) return;
+        wsH264 = null;
+        var wasConnected = wsH264Connected;
+        wsH264Connected = false;
+        wsH264Paused = false;
+        if (wsH264PingTimer) {
+          clearInterval(wsH264PingTimer);
+          wsH264PingTimer = null;
+        }
+        closeH264Decoder();
+        if (wsAuthBlocked || !shouldUseWebCodecs() || isDeckTab || document.hidden) {
+          if (hudOpen) renderHudStats();
+          return;
+        }
+        if (!wasConnected) {
+          wsH264FailStreak++;
+          if (wsH264FailStreak >= 2) {
+            fallbackToJpeg('Server H.264 không khả dụng', false);
+            return;
+          }
+        }
+        scheduleH264Reconnect();
+        if (hudOpen) renderHudStats();
+      };
+
+      sock.onerror = function () {
+        try { sock.close(); } catch (e) {}
+      };
+    }
+
+    function pauseH264Stream() {
+      if (wsH264ReconnectTimer) {
+        clearTimeout(wsH264ReconnectTimer);
+        wsH264ReconnectTimer = null;
+      }
+      if (wsH264 && wsH264.readyState === 1 && !wsH264Paused) {
+        wsH264Paused = true;
+        try { wsH264.send('pause'); } catch (e) {}
+      }
+    }
+
+    function resumeH264Stream() {
+      if (!shouldUseWebCodecs() || isDeckTab || document.hidden || wsAuthBlocked) return;
+      if (wsH264 && wsH264.readyState === 1) {
+        wsH264Paused = false;
+        h264NeedKey = true;
+        try {
+          wsH264.send('resume');
+          wsH264.send('req_idr');
+        } catch (e) {}
+      } else if (!wsH264 || wsH264.readyState >= 2) {
+        connectH264Socket();
+      }
+    }
+
+    function setVideoEnginePref(pref) {
+      if (isNativeApp) return;
+      if (pref === 'auto' && !hasWebCodecs) {
+        showToast('Trình duyệt hiện tại không hỗ trợ WebCodecs (chỉ dùng Smart Delta JPEG).', 'err');
+        return;
+      }
+      videoEnginePref = (pref === 'jpeg') ? 'jpeg' : 'auto';
+      try { localStorage.setItem('streamdesk_video_engine', videoEnginePref); } catch (e) {}
+      if (videoEnginePref === 'jpeg') {
+        disconnectH264Socket();
+        if (!isDeckTab && ws && ws.readyState === 1) {
+          ws.send('r');
+        }
+        showToast('Đã chuyển sang Smart Delta JPEG', 'ok');
+      } else {
+        h264SessionFailed = false;
+        wsH264FailStreak = 0;
+        if (!isDeckTab) {
+          if (ws && ws.readyState === 1) {
+            ws.send('p');
+          }
+          connectH264Socket();
+        }
+        showToast('Đã bật H.264 WebCodecs 60 FPS', 'ok');
+      }
+      if (hudOpen) renderHudStats();
+    }
 
     function connectWebSocket() {
       if (wsAuthBlocked) return;
@@ -6508,7 +7107,7 @@
       }
 
       var proto = (window.location.protocol === 'https:') ? 'wss://' : 'ws://';
-      var wsPath = (isDeckTab || isNativeApp) ? '/ws?video=0' : '/ws';
+      var wsPath = (isDeckTab || isNativeApp || shouldUseWebCodecs()) ? '/ws?video=0' : '/ws';
       var wsUrl = proto + window.location.host + withPin(wsPath);
       var sock = null;
       try {
@@ -6525,12 +7124,17 @@
         if (ws !== sock) return;
         wsConnected = true;
         wsReconnectDelay = 300;
-        updateBadge(isDeckTab ? 'Stream Deck' : 'Rust 60 FPS', false);
+        updateBadge(isDeckTab ? 'Stream Deck' : (shouldUseWebCodecs() ? 'H.264 60 FPS' : 'Rust 60 FPS'), false);
         updateConnPill();
         sendWsPing(3500);
         wsPingTimer = setInterval(function () {
           sendWsPing(3500);
         }, 5000);
+        if (shouldUseWebCodecs() && !isDeckTab && !document.hidden) {
+          if (!wsH264 || wsH264.readyState >= 2) {
+            connectH264Socket();
+          }
+        }
       };
 
       sock.onmessage = function (ev) {
@@ -6557,13 +7161,16 @@
             } else if (msg.type === 'telemetry') {
               renderTelemetry(msg.data);
             } else if (msg.type === 'auth_revoked') {
+              disconnectH264Socket();
               openPinModal('Mã PIN vừa được đổi trên Windows. Nhập mã PIN mới:');
               try { sock.close(); } catch (ex) {}
             }
           } catch (e) {}
           return;
         }
-        decodeTilePacket(ev.data);
+        if (!isWebCodecsActive()) {
+          decodeTilePacket(ev.data);
+        }
       };
 
       sock.onclose = function () {
@@ -6595,10 +7202,17 @@
         // Probe immediately on foreground return so zombie iOS 12 sockets reconnect in <=2.5s!
         sendWsPing(2500);
       }
+      if (shouldUseWebCodecs() && !isDeckTab && !document.hidden) {
+        resumeH264Stream();
+      }
     }
 
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) handleResumeSignal();
+      if (document.hidden) {
+        pauseH264Stream();
+      } else {
+        handleResumeSignal();
+      }
     }, false);
     window.addEventListener('pageshow', function () {
       handleResumeSignal();
@@ -7052,6 +7666,10 @@
 
     function setMonitor(idx) {
       sendWsJson({ cmd: 'config', monitor: idx });
+      if (wsH264 && wsH264.readyState === 1) {
+        h264NeedKey = true;
+        try { wsH264.send('mon:' + idx); } catch (e) {}
+      }
       showToast('Chuyển sang Màn ' + (idx + 1), 'ok');
     }
 
@@ -7390,8 +8008,20 @@
         positionToolbarNearGear();
         if (!toolbarExpanded) scheduleGearIdleDim();
       }
-      if (ws && ws.readyState === 1) {
-        ws.send(isDeckTab ? 'p' : 'r');
+      if (isDeckTab) {
+        pauseH264Stream();
+        if (ws && ws.readyState === 1) {
+          ws.send('p');
+        }
+      } else if (shouldUseWebCodecs()) {
+        if (ws && ws.readyState === 1) {
+          ws.send('p');
+        }
+        resumeH264Stream();
+      } else {
+        if (ws && ws.readyState === 1) {
+          ws.send('r');
+        }
       }
     }
 
