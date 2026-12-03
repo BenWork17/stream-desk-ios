@@ -192,6 +192,7 @@
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
       background: #000;
+      overflow: hidden;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -211,6 +212,31 @@
       -webkit-transform: translateZ(0);
       transform: translateZ(0);
     }
+    #screen.fill-mode {
+      max-width: none;
+      max-height: none;
+    }
+    #viewer-status {
+      display: none;
+      position: fixed;
+      top: 14px;
+      top: calc(14px + var(--sat));
+      left: 50%;
+      -webkit-transform: translateX(-50%);
+      transform: translateX(-50%);
+      z-index: 60;
+      background: rgba(16, 18, 22, 0.92);
+      border: 1px solid var(--danger);
+      color: #fca5a5;
+      border-radius: 99px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+    }
+    #viewer-status.show { display: block; }
     #touch-layer {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
@@ -218,19 +244,31 @@
       touch-action: none;
     }
 
-    /* ================= Draggable Gear & Smart Wrapping Popover ================= */
+    /* ================= Draggable Gear & Grouped Popover Toolbar ================= */
+    #toolbar-backdrop {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 115;
+      background: transparent;
+      touch-action: none;
+    }
+    #toolbar-backdrop.open { display: block; }
     #toolbar {
       position: fixed;
       top: 64px;
       left: 12px;
       background: var(--toolbar-bg);
       border: 1px solid var(--border-strong);
-      border-radius: 18px;
-      padding: 10px 11px;
+      border-radius: 20px;
+      padding: 12px 13px;
       z-index: 120;
       width: auto;
-      max-width: 440px;
-      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
+      max-width: 460px;
+      max-height: 82%;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.56);
     }
     .tb-head {
       display: -webkit-flex;
@@ -239,24 +277,50 @@
       align-items: center;
       -webkit-justify-content: space-between;
       justify-content: space-between;
-      padding-bottom: 8px;
-      margin-bottom: 8px;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
       border-bottom: 1px solid var(--border);
     }
     .tb-close-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 14px;
-      border: 1px solid var(--border);
+      width: 36px;
+      height: 36px;
+      border-radius: 18px;
+      border: 1px solid var(--border-strong);
       background: var(--surface-2);
       color: var(--ink);
-      font-size: 13px;
+      font-size: 15px;
       font-weight: 700;
-      line-height: 26px;
+      line-height: 34px;
       text-align: center;
       cursor: pointer;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
     }
     .tb-body {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+    }
+    .tb-group {
+      margin-bottom: 9px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tb-group:last-child {
+      margin-bottom: 0;
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+    .tb-group-lbl {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      margin: 0 0 5px 3px;
+    }
+    .tb-row {
       display: -webkit-flex;
       display: flex;
       -webkit-flex-wrap: wrap;
@@ -265,8 +329,8 @@
       align-items: center;
     }
     #monitors {
-      display: -webkit-inline-flex;
-      display: inline-flex;
+      display: -webkit-flex;
+      display: flex;
       -webkit-flex-wrap: wrap;
       flex-wrap: wrap;
       -webkit-align-items: center;
@@ -282,20 +346,21 @@
       background: var(--surface-2);
       color: var(--ink);
       border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 7px 11px;
+      border-radius: 12px;
+      padding: 9px 13px;
       margin: 3px;
-      min-height: 32px;
-      font-size: 12px;
+      min-height: 41px;
+      font-size: 12.5px;
       font-weight: 600;
       line-height: 16px;
       white-space: nowrap;
       cursor: pointer;
     }
+    .btn.hidden-el { display: none; }
     .btn svg {
-      width: 14px;
-      height: 14px;
-      margin-right: 5px;
+      width: 15px;
+      height: 15px;
+      margin-right: 6px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
@@ -323,8 +388,8 @@
       border: 1px solid var(--ok);
       color: var(--ok);
       border-radius: 10px;
-      padding: 4px 9px;
-      font-size: 11px;
+      padding: 5px 10px;
+      font-size: 11.5px;
       font-weight: 700;
       letter-spacing: 0.2px;
     }
@@ -337,9 +402,9 @@
       position: fixed;
       top: 12px;
       left: 12px;
-      width: 44px;
-      height: 44px;
-      border-radius: 22px;
+      width: 46px;
+      height: 46px;
+      border-radius: 23px;
       background: var(--toolbar-bg);
       border: 1.5px solid var(--border-strong);
       color: var(--ink);
@@ -353,20 +418,30 @@
       touch-action: none;
       cursor: pointer;
       box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+      -webkit-transition: opacity 0.28s ease, -webkit-transform 0.14s ease;
+      transition: opacity 0.28s ease, transform 0.14s ease;
     }
+    #show-btn.idle { opacity: 0.58; }
     #show-btn.open {
+      opacity: 1;
       background: var(--accent);
       border-color: rgba(255, 255, 255, 0.4);
       color: var(--accent-ink);
     }
     #show-btn.dragging {
+      opacity: 0.96;
       -webkit-transform: scale(1.08);
       transform: scale(1.08);
-      opacity: 0.96;
+      -webkit-transition: none;
+      transition: none;
+    }
+    #show-btn.snapping {
+      -webkit-transition: left 0.2s cubic-bezier(0.22, 1, 0.36, 1), top 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+      transition: left 0.2s cubic-bezier(0.22, 1, 0.36, 1), top 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
     }
     #show-btn svg {
-      width: 20px;
-      height: 20px;
+      width: 21px;
+      height: 21px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
@@ -387,33 +462,155 @@
       z-index: 50;
       display: none;
     }
+    /* Top-Docked PC Keyboard Sheet (never obscured by iOS / Android soft keyboards!) */
     #kbd-box {
       display: none;
       position: fixed;
-      bottom: 18px;
+      top: 10px;
+      top: calc(10px + var(--sat));
       left: 50%;
       -webkit-transform: translateX(-50%);
       transform: translateX(-50%);
-      width: 90%;
-      max-width: 540px;
-      background: var(--surface);
+      width: 94%;
+      width: calc(100% - 20px - var(--sal) - var(--sar));
+      max-width: 640px;
+      background: var(--toolbar-bg);
       border: 1px solid var(--border-strong);
-      border-radius: 16px;
-      padding: 10px;
-      z-index: 130;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      border-radius: 18px;
+      padding: 10px 11px;
+      z-index: 140;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.58);
+    }
+    .kbd-top-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
     }
     #kbd-input {
-      width: 58%;
-      padding: 9px 12px;
+      -webkit-flex: 1;
+      flex: 1;
+      min-width: 0;
+      height: 42px;
+      padding: 0 12px;
       font-size: 15px;
-      border-radius: 10px;
+      border-radius: 11px;
       border: 1px solid var(--border-strong);
       background: var(--well);
       color: var(--ink);
+      margin-right: 6px;
       -webkit-user-select: text;
       user-select: text;
+      outline: none;
     }
+    #kbd-input:focus {
+      border-color: var(--accent);
+    }
+    .kbd-act-btn {
+      height: 42px;
+      padding: 0 12px;
+      margin-right: 5px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .kbd-act-btn:last-child { margin-right: 0; }
+    .kbd-act-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .kbd-keys-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .kbd-chip {
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      height: 36px;
+      min-width: 42px;
+      padding: 0 10px;
+      margin-right: 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--well);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+    }
+    .kbd-chip:last-child { margin-right: 0; }
+    .kbd-chip:active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    /* Crisp Non-Blocking Action Toast Pill */
+    #sd-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      bottom: calc(16px + var(--sab));
+      -webkit-transform: translate(-50%, 14px);
+      transform: translate(-50%, 14px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 220;
+      background: var(--toolbar-bg);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      border-radius: 99px;
+      padding: 9px 16px;
+      font-size: 12.5px;
+      font-weight: 600;
+      max-width: 88%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-transition: opacity 0.18s ease, -webkit-transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #sd-toast.show {
+      opacity: 1;
+      -webkit-transform: translate(-50%, 0);
+      transform: translate(-50%, 0);
+    }
+    .toast-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 4px;
+      background: var(--accent);
+      margin-right: 8px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    #sd-toast.ok .toast-dot { background: var(--ok); }
+    #sd-toast.warn .toast-dot { background: var(--warn); }
 
     /* ================= 2-Page Swipeable Stream Desk Console ================= */
     #deck-view {
@@ -1132,11 +1329,14 @@
       font-size: 24px;
       font-weight: 700;
       letter-spacing: -0.45px;
-      line-height: 1.24;
+      line-height: 1.28;
       color: var(--ink);
-      max-height: 62px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
       overflow: hidden;
       word-break: break-word;
+      padding-bottom: 2px;
     }
     .media-artist {
       font-size: 14.5px;
@@ -1193,32 +1393,64 @@
     }
     .timeline-track {
       width: 100%;
-      height: 7px;
-      border-radius: 4px;
+      height: 8px;
+      border-radius: 5px;
       background: var(--well);
       position: relative;
       overflow: visible;
+      -webkit-transition: height 0.14s ease;
+      transition: height 0.14s ease;
+    }
+    .media-timeline-wrap.scrubbing .timeline-track {
+      height: 10px;
     }
     .timeline-fill {
       height: 100%;
       width: 0%;
-      border-radius: 4px;
+      border-radius: 5px;
       background: var(--accent);
       position: relative;
     }
     .timeline-thumb {
       position: absolute;
-      right: -7px;
+      right: -8px;
       top: -4px;
-      width: 15px;
-      height: 15px;
-      border-radius: 8px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9px;
       background: #ffffff;
       border: 2.5px solid var(--accent);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
       display: none;
+      -webkit-transition: -webkit-transform 0.12s ease, box-shadow 0.12s ease;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
     }
     .media-timeline-wrap.has-dur .timeline-thumb {
+      display: block;
+    }
+    .media-timeline-wrap.scrubbing .timeline-thumb {
+      -webkit-transform: scale(1.38);
+      transform: scale(1.38);
+      box-shadow: 0 0 0 5px var(--accent-soft), 0 3px 12px rgba(0, 0, 0, 0.55);
+    }
+    .timeline-scrub-tip {
+      display: none;
+      position: absolute;
+      right: -20px;
+      top: -32px;
+      background: var(--toolbar-bg);
+      border: 1px solid var(--border-strong);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      padding: 3px 7px;
+      border-radius: 7px;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+    .media-timeline-wrap.scrubbing.has-dur .timeline-scrub-tip {
       display: block;
     }
     .timeline-times {
@@ -1542,7 +1774,6 @@
     }
     body[data-layout="media_focus"] .media-title {
       font-size: 30px;
-      max-height: 76px;
     }
     body[data-layout="media_focus"] .media-artist {
       font-size: 16px;
@@ -1607,7 +1838,6 @@
     }
     body[data-layout="command"] .media-title {
       font-size: 19px;
-      max-height: 48px;
     }
     body[data-layout="command"] .media-artist {
       font-size: 13px;
@@ -1768,8 +1998,8 @@
       .media-card { padding: 22px 26px; }
       .media-art-frame { width: 224px; height: 156px; border-radius: 18px; margin-right: 22px; }
       body[data-layout="media_focus"] .media-art-frame { width: 320px; height: 184px; margin-right: 26px; }
-      .media-title { font-size: 28px; max-height: 72px; }
-      body[data-layout="media_focus"] .media-title { font-size: 36px; max-height: 92px; }
+      .media-title { font-size: 28px; }
+      body[data-layout="media_focus"] .media-title { font-size: 36px; }
       .media-artist { font-size: 16px; }
       .media-album { font-size: 13px; }
       .m-btn { height: 70px; border-radius: 18px; margin-right: 11px; }
@@ -1831,7 +2061,7 @@
       .tele-tile { padding: 9px 10px; margin-right: 7px; border-radius: 12px; }
       .tile-val { font-size: 22px; margin: 2px 0 4px 0; }
       .media-art-frame { width: 204px; height: 138px; margin-right: 18px; }
-      .media-title { font-size: 25px; max-height: 64px; }
+      .media-title { font-size: 25px; }
       .m-btn { height: 64px; }
       .dash-dock { height: 68px; }
       body[data-layout="media_focus"] .dash-main {
@@ -1894,7 +2124,7 @@
       .media-card { padding: 10px 13px; }
       .media-stage { margin: 5px 0; }
       .media-art-frame { width: 92px; height: 64px; border-radius: 10px; margin-right: 11px; }
-      .media-title { font-size: 16px; max-height: 40px; }
+      .media-title { font-size: 16px; }
       .media-artist { font-size: 11.5px; margin-top: 3px; }
       .media-album { display: none; }
       .media-timeline-wrap { margin: 2px 0 6px 0; }
@@ -1909,7 +2139,7 @@
       .dock-btn-txt { font-size: 11px; }
       body[data-layout="media_focus"] .dash-col-left { -webkit-flex: 0 0 74px; flex: 0 0 74px; margin-top: 7px; }
       body[data-layout="media_focus"] .media-art-frame { width: 126px; height: 74px; margin-right: 14px; }
-      body[data-layout="media_focus"] .media-title { font-size: 19px; max-height: 48px; }
+      body[data-layout="media_focus"] .media-title { font-size: 19px; }
       body[data-layout="media_focus"] .m-btn { height: 44px; }
       body[data-layout="command"] .dash-cmd-area { margin-top: 7px; padding: 6px; border-radius: 14px; }
       body[data-layout="command"] .cmd-row { margin-bottom: 6px; }
@@ -1962,7 +2192,7 @@
       .tele-tile { padding: 10px 11px; }
       .tile-val { font-size: 22px; }
       .media-art-frame { width: 96px; height: 72px; margin-right: 12px; border-radius: 12px; }
-      .media-title { font-size: 18px; max-height: 46px; }
+      .media-title { font-size: 18px; }
       .media-artist { font-size: 13px; }
       .m-btn { height: 50px; border-radius: 13px; margin-right: 6px; }
       .m-btn span { display: none; }
@@ -2041,7 +2271,7 @@
         margin-right: 0;
         margin-bottom: 12px;
       }
-      body[data-layout="media_focus"] .media-title { font-size: 21px; max-height: 54px; }
+      body[data-layout="media_focus"] .media-title { font-size: 21px; }
       body[data-layout="media_focus"] .m-btn { height: 52px; }
       /* Command Station 2x4 -> 4x2 (2 cols x 4 rows) on Portrait Phone */
       body[data-layout="command"] .dash-col-left { width: 100%; }
@@ -2160,28 +2390,55 @@
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
-  <!-- Smart Auto-Wrapping Popover Toolbar -->
+  <!-- Tap-Outside Backdrop + Grouped Popover Toolbar -->
+  <div id="toolbar-backdrop"></div>
   <div id="toolbar">
     <div class="tb-head">
       <span id="fps-badge">Kết nối...</span>
       <button class="tb-close-btn" onclick="hideBar()" title="Thu gọn">✕</button>
     </div>
     <div class="tb-body">
-      <button class="btn active" id="tab-mon" onclick="switchTab('mon')">
-        <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Màn phụ
-      </button>
-      <button class="btn" id="tab-deck" onclick="switchTab('deck')">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Stream Deck
-      </button>
-      <span id="monitors"></span>
-      <button class="btn" id="q-smart" onclick="setQuality('smart')">Cân bằng</button>
-      <button class="btn" id="q-fast" onclick="setQuality('fast')">Siêu nhẹ</button>
-      <button class="btn active" id="q-hd" onclick="setQuality('hd')">Siêu nét 4:4:4</button>
-      <button class="btn" id="btn-rclick" onclick="toggleRightClick()">Chuột phải</button>
-      <button class="btn" id="btn-drag" onclick="toggleDragMode()">Kéo thả</button>
-      <button class="btn" onclick="toggleKbd()" title="Bàn phím">
-        <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="7" y1="16" x2="17" y2="16"/></svg>Bàn phím
-      </button>
+      <div class="tb-group">
+        <div class="tb-group-lbl">Chế độ</div>
+        <div class="tb-row">
+          <button class="btn active" id="tab-mon" onclick="switchTab('mon')">
+            <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Màn phụ
+          </button>
+          <button class="btn" id="tab-deck" onclick="switchTab('deck')">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Stream Deck
+          </button>
+        </div>
+      </div>
+      <div class="tb-group">
+        <div class="tb-group-lbl">Màn hình</div>
+        <div class="tb-row">
+          <span id="monitors"></span>
+        </div>
+      </div>
+      <div class="tb-group">
+        <div class="tb-group-lbl">Chất lượng</div>
+        <div class="tb-row">
+          <button class="btn" id="q-smart" onclick="setQuality('smart')">Cân bằng</button>
+          <button class="btn" id="q-fast" onclick="setQuality('fast')">Siêu nhẹ</button>
+          <button class="btn active" id="q-hd" onclick="setQuality('hd')">Siêu nét 4:4:4</button>
+        </div>
+      </div>
+      <div class="tb-group">
+        <div class="tb-group-lbl">Công cụ</div>
+        <div class="tb-row">
+          <button class="btn" id="btn-rclick" onclick="toggleRightClick()">Chuột phải</button>
+          <button class="btn" id="btn-drag" onclick="toggleDragMode()">Kéo thả</button>
+          <button class="btn" onclick="toggleKbd()" title="Bàn phím">
+            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="7" y1="16" x2="17" y2="16"/></svg>Bàn phím
+          </button>
+          <button class="btn" id="btn-fitmode" onclick="toggleFitMode()" title="Vừa khung / Tràn màn hình">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 3 9 9 3 9"/><polyline points="15 21 15 15 21 15"/></svg><span id="btn-fitmode-lbl">Vừa khung</span>
+          </button>
+          <button class="btn hidden-el" id="tb-fs-btn" onclick="toggleFullscreen()" title="Toàn màn hình">
+            <svg id="tb-fs-svg" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span id="tb-fs-lbl">Toàn màn</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -2193,15 +2450,35 @@
   <div id="viewer">
     <canvas id="screen" width="1440" height="1080"></canvas>
   </div>
+  <div id="viewer-status">Đang kết nối lại tới PC...</div>
   <div id="touch-layer"></div>
 
+  <!-- Top-Docked PC Keyboard + Hotkey Strip -->
   <div id="kbd-box">
-    <input id="kbd-input" type="text" placeholder="Nhập chữ muốn gõ sang PC...">
-    <button class="btn active" onclick="sendTypedText()">Gửi</button>
-    <button class="btn" onclick="sendKey('enter')">Enter</button>
-    <button class="btn" onclick="sendKey('backspace')">Xóa</button>
-    <button class="btn" onclick="toggleKbd()">Đóng</button>
+    <div class="kbd-top-row">
+      <input id="kbd-input" type="text" placeholder="Nhập chữ gõ sang PC...">
+      <button class="kbd-act-btn primary" onclick="sendTypedText()">Gửi</button>
+      <button class="kbd-act-btn" onclick="sendKey('enter')">Enter</button>
+      <button class="kbd-act-btn" onclick="sendKey('backspace')">Xóa</button>
+      <button class="kbd-act-btn" onclick="closeKbd()">✕</button>
+    </div>
+    <div class="kbd-keys-row">
+      <button class="kbd-chip" onclick="sendKey('esc')">Esc</button>
+      <button class="kbd-chip" onclick="sendKey('tab')">Tab</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:WIN', 'Win')">Win</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('alt_tab', 'Alt+Tab')">Alt+Tab</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('copy', 'Ctrl+C')">Ctrl+C</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('paste', 'Ctrl+V')">Ctrl+V</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('undo', 'Ctrl+Z')">Ctrl+Z</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:UP', '↑')">↑</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:DOWN', '↓')">↓</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:LEFT', '←')">←</button>
+      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:RIGHT', '→')">→</button>
+    </div>
   </div>
+
+  <!-- Non-Blocking Action Toast -->
+  <div id="sd-toast"><span class="toast-dot"></span><span id="sd-toast-txt"></span></div>
 
   <!-- Clean PIN Re-Auth Prompt Modal (on 403 / PIN rotated on Windows) -->
   <div id="pin-modal">
@@ -2362,6 +2639,7 @@
                       <div class="timeline-hit" id="media-timeline-hit">
                         <div class="timeline-track">
                           <div class="timeline-fill" id="media-timeline-fill">
+                            <span class="timeline-scrub-tip" id="media-scrub-tip">0:00</span>
                             <span class="timeline-thumb"></span>
                           </div>
                         </div>
@@ -2601,8 +2879,23 @@
         var tlCls = 'media-timeline-wrap media-z';
         if (!dashConfig.show_media_timeline) tlCls += ' hidden-el';
         if (mediaState.dur > 0) tlCls += ' has-dur';
+        if (isScrubbingTimeline) tlCls += ' scrubbing';
         tlWrap.className = tlCls;
       }
+    }
+
+    var toastTimer = null;
+    function showToast(msg, tone) {
+      var el = document.getElementById('sd-toast');
+      var txt = document.getElementById('sd-toast-txt');
+      if (!el || !txt || !msg) return;
+      setText(txt, msg);
+      el.className = 'show' + (tone ? (' ' + tone) : '');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        el.className = tone ? tone : '';
+        toastTimer = null;
+      }, 1550);
     }
 
     function applyDashboardConfig(d) {
@@ -2756,6 +3049,7 @@
         return;
       }
       deckAction(btnEl, btn.action);
+      showToast(btn.label + (btn.sub ? (' · ' + btn.sub) : ''), 'ok');
     }
 
     function triggerPinnedIndex(btnEl, idx) {
@@ -2766,6 +3060,7 @@
         return;
       }
       mediaTransport(btnEl, btn.action);
+      showToast(btn.label, 'ok');
     }
 
     // ================= Clock & Vietnamese Date + Smooth Timeline Tick =================
@@ -2843,6 +3138,9 @@
       }
       setText(posLbl, dur > 0 ? fmtTimeSec(pos) : (mediaState.hasTitle ? 'Trực tiếp' : '0:00'));
       setText(durLbl, dur > 0 ? fmtTimeSec(dur) : '--:--');
+      if (dur > 0) {
+        setText(document.getElementById('media-scrub-tip'), fmtTimeSec(pos));
+      }
     }
 
     updateClock(true);
@@ -3030,6 +3328,8 @@
 
     function quickAudio(el, act) {
       mediaTransport(el, act);
+      var lbl = act === 'vol_mute' ? 'Tắt / Mở tiếng' : (act === 'vol_down' ? 'Giảm âm lượng' : 'Tăng âm lượng');
+      showToast(lbl, 'ok');
     }
 
     // Scrubbable Timeline Touch + Mouse Handler (live drag preview, isolated from 2-page swipe, zero double-seek!)
@@ -3071,6 +3371,7 @@
         e.stopPropagation();
         if (e.touches && e.touches.length) {
           isScrubbingTimeline = true;
+          updateMediaCardClasses();
           previewAt(e.touches[0].clientX);
         }
       }, false);
@@ -3091,10 +3392,12 @@
           if (t >= 0) target = t;
         }
         isScrubbingTimeline = false;
+        updateMediaCardClasses();
         if (mediaState.dur > 0) commitSeek(target);
       }, false);
       hit.addEventListener('touchcancel', function () {
         isScrubbingTimeline = false;
+        updateMediaCardClasses();
       }, false);
 
       hit.addEventListener('mousedown', function (e) {
@@ -3102,6 +3405,7 @@
         e.stopPropagation();
         mouseScrubbing = true;
         isScrubbingTimeline = true;
+        updateMediaCardClasses();
         previewAt(e.clientX);
       }, false);
       window.addEventListener('mousemove', function (e) {
@@ -3114,6 +3418,7 @@
         mouseScrubbing = false;
         var t = previewAt(e.clientX);
         isScrubbingTimeline = false;
+        updateMediaCardClasses();
         if (t >= 0) commitSeek(t);
       }, false);
     })();
@@ -3162,21 +3467,28 @@
     }
 
     function updateFullscreenUi() {
+      var supported = isFullscreenSupported();
+      var active = supported ? isInFullscreen() : false;
+      var iconInner = active
+        ? '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>'
+        : '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+
       var btn = document.getElementById('deck-fs-btn');
       var svg = document.getElementById('deck-fs-svg');
-      if (!btn) return;
-      if (!isFullscreenSupported()) {
-        btn.className = 'top-icon-btn hidden-el';
-        return;
+      if (btn) {
+        btn.className = !supported ? 'top-icon-btn hidden-el' : (active ? 'top-icon-btn active' : 'top-icon-btn');
+        btn.title = active ? 'Thoát toàn màn hình' : 'Toàn màn hình';
       }
-      var active = isInFullscreen();
-      btn.className = active ? 'top-icon-btn active' : 'top-icon-btn';
-      btn.title = active ? 'Thoát toàn màn hình' : 'Toàn màn hình';
-      if (svg) {
-        svg.innerHTML = active
-          ? '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>'
-          : '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+      if (svg) svg.innerHTML = iconInner;
+
+      var tbBtn = document.getElementById('tb-fs-btn');
+      var tbSvg = document.getElementById('tb-fs-svg');
+      var tbLbl = document.getElementById('tb-fs-lbl');
+      if (tbBtn) {
+        tbBtn.className = !supported ? 'btn hidden-el' : (active ? 'btn active' : 'btn');
       }
+      if (tbSvg) tbSvg.innerHTML = iconInner;
+      if (tbLbl) setText(tbLbl, active ? 'Thoát toàn màn' : 'Toàn màn');
     }
 
     function toggleFullscreen() {
@@ -3270,11 +3582,19 @@
       return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'pin=' + encodeURIComponent(urlPin);
     }
 
+    function updateViewerStatus() {
+      var vs = document.getElementById('viewer-status');
+      if (!vs) return;
+      var showOffline = (!wsConnected && !isDeckTab && !wsAuthBlocked);
+      vs.className = showOffline ? 'show' : '';
+    }
+
     function updateBadge(text, isOffline) {
       var b = document.getElementById('fps-badge');
       setText(b, text);
       var cls = isOffline ? 'offline' : '';
       if (b && b.className !== cls) b.className = cls;
+      updateViewerStatus();
     }
 
     function sendWsJson(obj) {
@@ -3292,11 +3612,39 @@
       xhr.send(JSON.stringify(payload));
     }
 
+    var screenScaleMode = 'fit';
+    (function () {
+      try {
+        var sm = localStorage.getItem('streamdesk_fit_mode');
+        if (sm === 'fill' || sm === 'fit') screenScaleMode = sm;
+      } catch (e) {}
+    })();
+
+    function applyFitModeUi() {
+      var isFill = (screenScaleMode === 'fill');
+      if (canvas) {
+        canvas.className = isFill ? 'fill-mode' : '';
+      }
+      var btn = document.getElementById('btn-fitmode');
+      var lbl = document.getElementById('btn-fitmode-lbl');
+      if (btn) btn.className = isFill ? 'btn active' : 'btn';
+      if (lbl) setText(lbl, isFill ? 'Tràn màn' : 'Vừa khung');
+    }
+
+    function toggleFitMode() {
+      screenScaleMode = (screenScaleMode === 'fill') ? 'fit' : 'fill';
+      try { localStorage.setItem('streamdesk_fit_mode', screenScaleMode); } catch (e) {}
+      applyFitModeUi();
+      fitCanvasToViewport();
+      showToast(screenScaleMode === 'fill' ? 'Chế độ: Tràn màn hình (Fill)' : 'Chế độ: Vừa khung (Fit)', 'ok');
+    }
+
     function fitCanvasToViewport() {
       var vw = window.innerWidth || document.documentElement.clientWidth;
       var vh = window.innerHeight || document.documentElement.clientHeight;
       var ratio = canvas.width / (canvas.height || 1);
-      if (vw / vh > ratio) {
+      var useFill = (screenScaleMode === 'fill');
+      if (useFill ? (vw / vh < ratio) : (vw / vh > ratio)) {
         canvas.style.height = vh + 'px';
         canvas.style.width = Math.round(vh * ratio) + 'px';
       } else {
@@ -3953,26 +4301,42 @@
     function toggleRightClick() {
       rightClickNext = !rightClickNext;
       document.getElementById('btn-rclick').className = rightClickNext ? 'btn warn' : 'btn';
+      showToast(rightClickNext ? 'Chạm kế tiếp: Chuột phải' : 'Đã tắt chuột phải', rightClickNext ? 'warn' : '');
     }
 
     function toggleDragMode() {
       dragMode = !dragMode;
       document.getElementById('btn-drag').className = dragMode ? 'btn warn' : 'btn';
+      showToast(dragMode ? 'Chế độ: Kéo thả chuột' : 'Chế độ: Chạm & Cuộn', dragMode ? 'warn' : '');
+    }
+
+    function closeKbd() {
+      var box = document.getElementById('kbd-box');
+      if (box) box.style.display = 'none';
+      var inp = document.getElementById('kbd-input');
+      if (inp) {
+        try { inp.blur(); } catch (e) {}
+      }
     }
 
     function toggleKbd() {
       var box = document.getElementById('kbd-box');
+      if (!box) return;
       if (box.style.display === 'block') {
-        box.style.display = 'none';
+        closeKbd();
       } else {
+        hideBar();
         box.style.display = 'block';
-        document.getElementById('kbd-input').focus();
+        var inp = document.getElementById('kbd-input');
+        if (inp) {
+          setTimeout(function () { try { inp.focus(); } catch (e) {} }, 30);
+        }
       }
     }
 
     function sendTypedText() {
       var inp = document.getElementById('kbd-input');
-      if (inp.value) {
+      if (inp && inp.value) {
         sendInput({ type: 'text', text: inp.value });
         inp.value = '';
       }
@@ -3980,6 +4344,13 @@
 
     function sendKey(k) {
       sendInput({ type: 'key', key: k });
+    }
+
+    function sendKbdDeck(act, label) {
+      if (!sendWsJson({ cmd: 'deck', action: act })) {
+        xhrPost('/api/deck', { action: act });
+      }
+      if (label) showToast('Phím: ' + label, '');
     }
 
     function deckAction(btnEl, act) {
@@ -3994,10 +4365,13 @@
 
     function setMonitor(idx) {
       sendWsJson({ cmd: 'config', monitor: idx });
+      showToast('Chuyển sang Màn ' + (idx + 1), 'ok');
     }
 
     function setQuality(q) {
       sendWsJson({ cmd: 'config', quality: q });
+      var ql = q === 'hd' ? 'Siêu nét 4:4:4' : (q === 'smart' ? 'Cân bằng' : 'Siêu nhẹ');
+      showToast('Chất lượng: ' + ql, 'ok');
     }
 
     var isNativeApp = (window.location.search.indexOf('native=1') >= 0);
@@ -4005,6 +4379,9 @@
     var gearRel = { rx: 0.98, ry: 0.03 };
     var gearDragging = false;
     var gearMoved = false;
+    var gearIdle = false;
+    var gearSnapping = false;
+    var gearIdleTimer = null;
     var gearStartX = 0;
     var gearStartY = 0;
     var gearOrigL = 12;
@@ -4035,7 +4412,7 @@
       if (!btn) return;
       var vp = getViewportSize();
       var pad = 10;
-      var sz = 44;
+      var sz = 46;
       var minL = pad;
       var maxL = Math.max(minL, vp.w - sz - pad);
       var minT = pad;
@@ -4049,7 +4426,7 @@
     function saveGearRel(l, t) {
       var vp = getViewportSize();
       var pad = 10;
-      var sz = 44;
+      var sz = 46;
       var maxL = Math.max(pad + 1, vp.w - sz - pad);
       var maxT = Math.max(pad + 1, vp.h - sz - pad);
       gearRel.rx = Math.max(0, Math.min(1, (l - pad) / (maxL - pad)));
@@ -4066,13 +4443,13 @@
       var vp = getViewportSize();
       var pad = 10;
       var gap = 10;
-      tb.style.maxWidth = Math.max(220, Math.min(440, vp.w - pad * 2)) + 'px';
+      tb.style.maxWidth = Math.max(240, Math.min(460, vp.w - pad * 2)) + 'px';
       var gl = parseFloat(btn.style.left) || pad;
       var gt = parseFloat(btn.style.top) || pad;
-      var gw = btn.offsetWidth || 44;
-      var gh = btn.offsetHeight || 44;
-      var tw = tb.offsetWidth || 320;
-      var th = tb.offsetHeight || 110;
+      var gw = btn.offsetWidth || 46;
+      var gh = btn.offsetHeight || 46;
+      var tw = tb.offsetWidth || 340;
+      var th = tb.offsetHeight || 220;
 
       var y;
       if ((vp.h - pad) - (gt + gh + gap) >= th) {
@@ -4099,19 +4476,53 @@
       if (!btn) return;
       var cls = toolbarExpanded ? 'open' : '';
       if (gearDragging) cls += (cls ? ' ' : '') + 'dragging';
+      if (gearSnapping) cls += (cls ? ' ' : '') + 'snapping';
+      if (!toolbarExpanded && !gearDragging && gearIdle) cls += (cls ? ' ' : '') + 'idle';
       btn.className = cls;
+    }
+
+    function scheduleGearIdleDim() {
+      if (gearIdleTimer) {
+        clearTimeout(gearIdleTimer);
+        gearIdleTimer = null;
+      }
+      gearIdle = false;
+      setGearClass();
+      if (!toolbarExpanded && !gearDragging && !isDeckTab) {
+        gearIdleTimer = setTimeout(function () {
+          gearIdleTimer = null;
+          if (!toolbarExpanded && !gearDragging) {
+            gearIdle = true;
+            setGearClass();
+          }
+        }, 3200);
+      }
+    }
+
+    function syncToolbarBackdrop() {
+      var bd = document.getElementById('toolbar-backdrop');
+      if (bd) {
+        bd.className = (!isDeckTab && toolbarExpanded) ? 'open' : '';
+      }
     }
 
     function hideBar() {
       toolbarExpanded = false;
       document.getElementById('toolbar').style.display = 'none';
-      setGearClass();
+      syncToolbarBackdrop();
+      scheduleGearIdleDim();
     }
 
     function showBar() {
       toolbarExpanded = true;
+      gearIdle = false;
+      if (gearIdleTimer) {
+        clearTimeout(gearIdleTimer);
+        gearIdleTimer = null;
+      }
       var tb = document.getElementById('toolbar');
       tb.style.display = 'block';
+      syncToolbarBackdrop();
       setGearClass();
       positionToolbarNearGear();
       sendWsJson({ cmd: 'status' });
@@ -4122,7 +4533,23 @@
       else showBar();
     }
 
-    // Draggable Gear Touch + Mouse Controller (iOS 12 ES5 Safe)
+    // Tap outside popover dismisses toolbar without clicking remote PC
+    (function () {
+      var bd = document.getElementById('toolbar-backdrop');
+      if (!bd) return;
+      bd.addEventListener('touchstart', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideBar();
+      }, false);
+      bd.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideBar();
+      }, false);
+    })();
+
+    // Draggable Gear Touch + Mouse Controller with Magnetic Edge-Snap & Auto-Dim (iOS 12 ES5 Safe)
     (function () {
       var btn = document.getElementById('show-btn');
       if (!btn) return;
@@ -4130,6 +4557,12 @@
       function startDrag(cx, cy) {
         gearDragging = true;
         gearMoved = false;
+        gearIdle = false;
+        gearSnapping = false;
+        if (gearIdleTimer) {
+          clearTimeout(gearIdleTimer);
+          gearIdleTimer = null;
+        }
         gearStartX = cx;
         gearStartY = cy;
         gearOrigL = parseFloat(btn.style.left) || 12;
@@ -4146,7 +4579,7 @@
         }
         var vp = getViewportSize();
         var pad = 10;
-        var sz = 44;
+        var sz = 46;
         var nl = Math.max(pad, Math.min(vp.w - sz - pad, gearOrigL + dx));
         var nt = Math.max(pad, Math.min(vp.h - sz - pad, gearOrigT + dy));
         btn.style.left = Math.round(nl) + 'px';
@@ -4160,8 +4593,31 @@
         var nl = parseFloat(btn.style.left) || 12;
         var nt = parseFloat(btn.style.top) || 12;
         if (gearMoved) {
+          var vp = getViewportSize();
+          var pad = 10;
+          var sz = 46;
+          var maxL = Math.max(pad, vp.w - sz - pad);
+          var maxT = Math.max(pad, vp.h - sz - pad);
+          // Gentle magnetic edge-snap (flush to nearest horizontal edge, plus vertical edge if close)
+          if ((nl + sz * 0.5) < vp.w * 0.5) {
+            if (nl - pad < 90) nl = pad;
+          } else {
+            if (maxL - nl < 90) nl = maxL;
+          }
+          if (nt - pad < 28) nt = pad;
+          else if (maxT - nt < 28) nt = maxT;
+
+          gearSnapping = true;
+          setGearClass();
+          btn.style.left = Math.round(nl) + 'px';
+          btn.style.top = Math.round(nt) + 'px';
           saveGearRel(nl, nt);
-          if (toolbarExpanded) positionToolbarNearGear();
+          setTimeout(function () {
+            gearSnapping = false;
+            setGearClass();
+            if (toolbarExpanded) positionToolbarNearGear();
+          }, 220);
+          if (!toolbarExpanded) scheduleGearIdleDim();
         } else {
           toggleBar();
         }
@@ -4188,6 +4644,10 @@
         endDrag();
       }, false);
 
+      btn.addEventListener('touchcancel', function () {
+        if (gearDragging) endDrag();
+      }, false);
+
       btn.addEventListener('mousedown', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -4212,12 +4672,15 @@
         } catch (e) {}
       }
       isDeckTab = (tab === 'deck');
+      if (isDeckTab) closeKbd();
       document.getElementById('tab-mon').className = isDeckTab ? 'btn' : 'btn active';
       document.getElementById('tab-deck').className = isDeckTab ? 'btn active' : 'btn';
       document.getElementById('deck-view').style.display = isDeckTab ? 'block' : 'none';
       document.getElementById('show-btn').style.display = isDeckTab ? 'none' : '';
       document.getElementById('toolbar').style.display = (!isDeckTab && toolbarExpanded) ? 'block' : 'none';
       document.getElementById('touch-layer').style.display = isDeckTab ? 'none' : 'block';
+      syncToolbarBackdrop();
+      updateViewerStatus();
       if (isDeckTab) {
         updateClock(true);
         goDeckPage(0);
@@ -4226,6 +4689,7 @@
         applyGearPosFromRel();
         setGearClass();
         positionToolbarNearGear();
+        if (!toolbarExpanded) scheduleGearIdleDim();
       }
       if (ws && ws.readyState === 1) {
         ws.send(isDeckTab ? 'p' : 'r');
@@ -4239,14 +4703,18 @@
       }, false);
     }
 
+    applyFitModeUi();
     applyGearPosFromRel();
     fitCanvasToViewport();
     updateFullscreenUi();
+    syncToolbarBackdrop();
     syncThemeColorMeta(document.body.getAttribute('data-theme') || 'obsidian');
     window.addEventListener('load', function () {
+      applyFitModeUi();
       updateFullscreenUi();
       applyGearPosFromRel();
       positionToolbarNearGear();
+      syncToolbarBackdrop();
       setTimeout(connectWebSocket, 50);
     }, false);
   </script>

@@ -47,35 +47,124 @@ const MANIFEST_JSON: &str = r##"{
   ]
 }"##;
 
-const LOGIN_HTML: &str = r#"<!DOCTYPE html>
+const LOGIN_HTML: &str = r##"<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="StreamDesk">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#101114">
+  <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/icon.png">
-  <title>StreamDesk iOS - Đăng nhập</title>
+  <title>StreamDesk Studio - Đăng nhập</title>
   <style>
-    body { background:#111214; color:#f2f3f5; font-family:-apple-system,Helvetica,sans-serif; text-align:center; padding:64px 16px 24px 16px; margin:0; }
-    .card { display:inline-block; background:#191b1f; padding:30px 26px; border-radius:22px; border:1px solid #2b2f38; width:100%; max-width:340px; box-sizing:border-box; box-shadow:0 24px 60px rgba(0,0,0,0.45); }
-    h2 { margin:0 0 8px 0; font-size:21px; font-weight:700; letter-spacing:-0.3px; }
-    p { color:#969ba5; font-size:14px; margin:0 0 18px 0; line-height:1.45; }
-    input { width:100%; padding:13px; font-size:24px; text-align:center; letter-spacing:6px; border-radius:12px; border:1px solid #353944; background:#0d0e11; color:#fff; box-sizing:border-box; margin-bottom:12px; }
-    button { width:100%; padding:13px; font-size:15px; font-weight:600; border-radius:12px; border:none; background:#f97316; color:#fff; cursor:pointer; }
+    * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+    html, body { width:100%; height:100%; background:#101114; color:#f3f4f6; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Helvetica,Arial,sans-serif; }
+    body {
+      display:-webkit-flex;
+      display:flex;
+      -webkit-align-items:center;
+      align-items:center;
+      -webkit-justify-content:center;
+      justify-content:center;
+      min-height:100%;
+      padding:20px;
+      padding-top:calc(20px + env(safe-area-inset-top));
+      padding-bottom:calc(20px + env(safe-area-inset-bottom));
+      padding-left:calc(20px + env(safe-area-inset-left));
+      padding-right:calc(20px + env(safe-area-inset-right));
+    }
+    .card {
+      width:100%;
+      max-width:420px;
+      background:#17191e;
+      padding:34px 28px 30px 28px;
+      border-radius:24px;
+      border:1px solid rgba(255,255,255,0.12);
+      text-align:center;
+      box-shadow:0 28px 68px rgba(0,0,0,0.56);
+    }
+    .brand {
+      display:-webkit-inline-flex;
+      display:inline-flex;
+      -webkit-align-items:center;
+      align-items:center;
+      padding:6px 13px;
+      border-radius:99px;
+      background:#0b0c0f;
+      border:1px solid rgba(255,255,255,0.09);
+      margin-bottom:18px;
+      font-size:12px;
+      font-weight:700;
+      color:#9ca3af;
+      letter-spacing:0.2px;
+    }
+    .brand-dot { width:8px; height:8px; border-radius:4px; background:#f97316; margin-right:8px; }
+    h2 { margin:0 0 8px 0; font-size:24px; font-weight:700; letter-spacing:-0.4px; color:#f3f4f6; }
+    p { color:#9ca3af; font-size:14.5px; margin:0 0 22px 0; line-height:1.5; }
+    input {
+      width:100%;
+      height:54px;
+      padding:0 16px;
+      font-size:28px;
+      font-weight:700;
+      text-align:center;
+      letter-spacing:9px;
+      border-radius:14px;
+      border:1.5px solid rgba(255,255,255,0.16);
+      background:#0b0c0f;
+      color:#ffffff;
+      margin-bottom:14px;
+      outline:none;
+      font-variant-numeric:tabular-nums;
+      -webkit-appearance:none;
+    }
+    input:focus {
+      border-color:#f97316;
+      box-shadow:0 0 0 3px rgba(249,115,22,0.22);
+    }
+    button {
+      width:100%;
+      height:50px;
+      font-size:15.5px;
+      font-weight:700;
+      border-radius:14px;
+      border:none;
+      background:#f97316;
+      color:#ffffff;
+      cursor:pointer;
+      box-shadow:0 10px 24px rgba(249,115,22,0.28);
+    }
+    button:active { opacity:0.9; }
     button:disabled { opacity:0.6; }
-    #err { display:none; margin:0 0 12px 0; padding:9px 11px; border-radius:10px; background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.5); color:#fca5a5; font-size:13px; line-height:1.4; }
+    #err {
+      display:none;
+      margin:0 0 14px 0;
+      padding:10px 12px;
+      border-radius:12px;
+      background:rgba(239,68,68,0.16);
+      border:1px solid rgba(239,68,68,0.5);
+      color:#fca5a5;
+      font-size:13px;
+      line-height:1.45;
+    }
+    .hint { margin-top:16px; font-size:12px; color:#666d7a; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h2>StreamDesk iOS</h2>
-    <p>Nhập mã PIN 6 số cố định hiển thị trên máy tính Windows:</p>
+    <div class="brand"><span class="brand-dot"></span>StreamDesk Studio</div>
+    <h2>Nhập mã PIN kết nối</h2>
+    <p>Nhập 6 chữ số cố định đang hiển thị trên máy tính Windows (tự động đăng nhập khi đủ 6 số):</p>
     <div id="err"></div>
     <form id="f" method="POST" action="/api/auth">
-      <input id="pin-in" type="tel" inputmode="numeric" autocomplete="one-time-code" name="pin" maxlength="6" placeholder="000000" autofocus>
+      <input id="pin-in" type="tel" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" name="pin" maxlength="6" placeholder="000000" autofocus>
       <button id="sub-btn" type="submit">Kết nối ngay</button>
     </form>
+    <div class="hint">Ghim ra màn hình chính để dùng chế độ Toàn màn hình</div>
   </div>
   <script>
     (function () {
@@ -83,6 +172,7 @@ const LOGIN_HTML: &str = r#"<!DOCTYPE html>
       var inp = document.getElementById('pin-in');
       var btn = document.getElementById('sub-btn');
       var err = document.getElementById('err');
+      var submitting = false;
       function showErr(msg) {
         err.textContent = msg;
         err.style.display = 'block';
@@ -90,13 +180,14 @@ const LOGIN_HTML: &str = r#"<!DOCTYPE html>
       if (window.location.search.indexOf('pin=') >= 0) {
         showErr('Mã PIN trong đường dẫn không đúng hoặc đã thay đổi.');
       }
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var pin = (inp.value || '').replace(/\s+/g, '');
+      function doSubmit() {
+        if (submitting) return;
+        var pin = (inp.value || '').replace(/\D+/g, '');
         if (pin.length < 4) {
           showErr('Vui lòng nhập đủ mã PIN 6 số.');
           return;
         }
+        submitting = true;
         err.style.display = 'none';
         btn.disabled = true;
         btn.textContent = 'Đang xác thực...';
@@ -105,6 +196,7 @@ const LOGIN_HTML: &str = r#"<!DOCTYPE html>
         xhr.setRequestHeader('Content-Type', 'application/json');
         xhr.onreadystatechange = function () {
           if (xhr.readyState !== 4) return;
+          submitting = false;
           btn.disabled = false;
           btn.textContent = 'Kết nối ngay';
           if (xhr.status === 200) {
@@ -122,16 +214,28 @@ const LOGIN_HTML: &str = r#"<!DOCTYPE html>
           inp.select();
         };
         xhr.onerror = function () {
+          submitting = false;
           btn.disabled = false;
           btn.textContent = 'Kết nối ngay';
           showErr('Không thể kết nối tới máy chủ Windows.');
         };
         xhr.send(JSON.stringify({ pin: pin }));
+      }
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        doSubmit();
+      }, false);
+      inp.addEventListener('input', function () {
+        var digits = (inp.value || '').replace(/\D+/g, '').substring(0, 6);
+        if (inp.value !== digits) inp.value = digits;
+        if (digits.length === 6) {
+          doSubmit();
+        }
       }, false);
     })();
   </script>
 </body>
-</html>"#;
+</html>"##;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineStatus {
