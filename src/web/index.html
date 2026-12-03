@@ -2676,6 +2676,149 @@
       border: 1px dashed var(--border);
       border-radius: 14px;
     }
+
+    /* ================= Bidirectional Clipboard Drawer ================= */
+    .clip-textarea {
+      width: 100%;
+      min-height: 78px;
+      max-height: 160px;
+      padding: 11px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+      line-height: 1.45;
+      resize: vertical;
+      outline: none;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    .clip-textarea:focus {
+      border-color: var(--accent);
+    }
+    .clip-btn-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      margin-top: 9px;
+    }
+    .clip-act-btn {
+      -webkit-flex: 1 1 118px;
+      flex: 1 1 118px;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-right: 7px;
+      margin-bottom: 6px;
+      white-space: nowrap;
+    }
+    .clip-act-btn:last-child { margin-right: 0; }
+    .clip-act-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .clip-act-btn.url-btn {
+      background: rgba(14, 165, 233, 0.16);
+      border-color: rgba(14, 165, 233, 0.5);
+      color: #38bdf8;
+    }
+    .clip-act-btn.hidden-el { display: none; }
+    .clip-act-btn:active { opacity: 0.85; }
+    .clip-cur-box {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .clip-cur-text {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 96px;
+      overflow-y: auto;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    .clip-cur-foot {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: 9px;
+    }
+    .clip-meta {
+      font-size: 11px;
+      color: var(--ink-3);
+    }
+    .clip-url-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(14, 165, 233, 0.16);
+      color: #38bdf8;
+      margin-right: 6px;
+    }
+    .clip-mini-btn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-left: 6px;
+      white-space: nowrap;
+    }
+    .clip-mini-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .clip-mini-btn:active { opacity: 0.8; }
+    .clip-hist-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 9px 11px;
+      margin-bottom: 7px;
+    }
+    .clip-hist-item:last-child { margin-bottom: 0; }
+    .clip-hist-txt {
+      font-size: 12.5px;
+      line-height: 1.38;
+      color: var(--ink);
+      word-break: break-word;
+      max-height: 52px;
+      overflow: hidden;
+    }
+    .clip-hist-foot {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: 7px;
+    }
     @media (max-width: 560px) {
       .sd-sheet {
         -webkit-align-items: flex-end;
@@ -2741,6 +2884,9 @@
           </button>
           <button class="btn" id="tb-mixer-btn" onclick="openMixerDrawer()" title="Bộ trộn âm lượng">
             <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Mixer
+          </button>
+          <button class="btn" id="tb-clip-btn" onclick="openClipDrawer()" title="Clipboard 2 chiều">
+            <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Clipboard
           </button>
           <button class="btn" id="btn-fitmode" onclick="toggleFitMode()" title="Vừa khung / Tràn màn hình">
             <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 3 9 9 3 9"/><polyline points="15 21 15 15 21 15"/></svg><span id="btn-fitmode-lbl">Vừa khung</span>
@@ -2856,6 +3002,41 @@
     </div>
   </div>
 
+  <!-- Bidirectional Clipboard Sync Drawer -->
+  <div id="clip-modal" class="sd-sheet">
+    <div class="sd-sheet-card" id="clip-card">
+      <div class="sd-sheet-head">
+        <div class="sd-sheet-title-wrap">
+          <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+          <span class="sd-sheet-title">Clipboard 2 chiều</span>
+        </div>
+        <div class="sd-sheet-actions">
+          <button class="sd-sheet-icon-btn" onclick="refreshClipboardDrawer(true)" title="Làm mới">↻</button>
+          <button class="sd-sheet-icon-btn" onclick="closeClipDrawer()" title="Đóng">✕</button>
+        </div>
+      </div>
+      <div class="sd-sheet-body">
+        <div class="mixer-sec-lbl">Gửi từ máy này sang PC</div>
+        <textarea class="clip-textarea" id="clip-input" rows="3" placeholder="Dán chữ, đoạn mã hoặc link URL để gửi nhanh sang Windows..." oninput="updateClipUrlBtn()"></textarea>
+        <div class="clip-btn-row">
+          <button class="clip-act-btn" onclick="sendClipboardToPc(false, false)">Chép sang PC</button>
+          <button class="clip-act-btn primary" onclick="sendClipboardToPc(true, false)">Dán ngay (Ctrl+V)</button>
+          <button class="clip-act-btn url-btn hidden-el" id="clip-open-url-btn" onclick="sendClipboardToPc(false, true)">Mở link trên PC</button>
+        </div>
+
+        <div class="mixer-sec-lbl">Clipboard hiện tại trên PC</div>
+        <div id="clip-current-wrap">
+          <div class="mixer-empty">Đang đọc Clipboard trên Windows...</div>
+        </div>
+
+        <div class="mixer-sec-lbl">Lịch sử gần đây (tối đa 8)</div>
+        <div id="clip-history-list">
+          <div class="mixer-empty">Chưa có lịch sử Clipboard trong phiên này.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 2-Page Swipeable Stream Desk Console -->
   <div id="deck-view">
     <div id="deck-topbar">
@@ -2879,6 +3060,9 @@
         </button>
         <button class="top-icon-btn" id="deck-mixer-btn" onclick="openMixerDrawer()" title="Bộ trộn âm lượng">
           <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span class="top-btn-txt">Mixer</span>
+        </button>
+        <button class="top-icon-btn" id="deck-clip-btn" onclick="openClipDrawer()" title="Clipboard 2 chiều">
+          <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="top-btn-txt">Clipboard</span>
         </button>
         <button class="top-icon-btn hidden-el" id="deck-fs-btn" onclick="toggleFullscreen()" title="Toàn màn hình">
           <svg id="deck-fs-svg" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -3952,6 +4136,7 @@
 
     function openMixerDrawer() {
       if (!isDeckTab && toolbarExpanded) hideBar();
+      if (clipOpen) closeClipDrawer();
       mixerOpen = true;
       var modal = document.getElementById('mixer-modal');
       if (modal) modal.className = 'sd-sheet open';
@@ -4011,6 +4196,244 @@
       window.addEventListener('keydown', function (e) {
         if (e.keyCode === 27 && mixerOpen) {
           closeMixerDrawer();
+        }
+      }, false);
+    })();
+
+    // ================= Bidirectional PC <-> Device Clipboard Sync (iOS 12 ES5 Safe) =================
+    var clipOpen = false;
+    var clipTimer = null;
+    var clipLastSeq = -1;
+    var clipSnapshot = { seq: 0, current: '', history: [] };
+
+    function isHttpUrlText(txt) {
+      if (!txt) return false;
+      var t = txt.replace(/^\s+|\s+$/g, '');
+      if (t.length < 10) return false;
+      if (/\s/.test(t)) return false;
+      var low = t.toLowerCase();
+      return low.indexOf('http://') === 0 || low.indexOf('https://') === 0;
+    }
+
+    function fmtClipTime(ts) {
+      if (!ts) return '';
+      var d = new Date(ts * 1000);
+      var hh = d.getHours();
+      var mm = d.getMinutes();
+      var ss = d.getSeconds();
+      return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+    }
+
+    function updateClipUrlBtn() {
+      var inp = document.getElementById('clip-input');
+      var btn = document.getElementById('clip-open-url-btn');
+      if (!inp || !btn) return;
+      var isUrl = isHttpUrlText(inp.value || '');
+      btn.className = isUrl ? 'clip-act-btn url-btn' : 'clip-act-btn url-btn hidden-el';
+    }
+
+    function legacyCopyFallback(text) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '-9999px';
+      ta.style.fontSize = '16px';
+      document.body.appendChild(ta);
+      var ok = false;
+      try {
+        ta.contentEditable = true;
+        ta.readOnly = false;
+        ta.focus();
+        ta.setSelectionRange(0, text.length);
+        ok = document.execCommand('copy');
+      } catch (e) {
+        try {
+          ta.select();
+          ok = document.execCommand('copy');
+        } catch (ex) {}
+      }
+      try { document.body.removeChild(ta); } catch (e) {}
+      showToast(ok ? 'Đã chép về máy!' : 'Không thể tự chép — hãy chạm giữ để sao chép', ok ? 'ok' : 'err');
+    }
+
+    function copyTextToDevice(text) {
+      if (!text) return;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          navigator.clipboard.writeText(text).then(function () {
+            showToast('Đã chép về máy!', 'ok');
+          }, function () {
+            legacyCopyFallback(text);
+          });
+          return;
+        } catch (e) {}
+      }
+      legacyCopyFallback(text);
+    }
+
+    function copyCurrentPcClip() {
+      copyTextToDevice(clipSnapshot.current || '');
+    }
+
+    function copyHistoryClip(idx) {
+      var hist = clipSnapshot.history || [];
+      if (idx >= 0 && idx < hist.length && hist[idx]) {
+        copyTextToDevice(hist[idx].text || '');
+      }
+    }
+
+    function pushHistoryClipToPc(idx, doPaste) {
+      var hist = clipSnapshot.history || [];
+      if (idx < 0 || idx >= hist.length || !hist[idx]) return;
+      var txt = hist[idx].text || '';
+      if (!txt) return;
+      xhrJson('POST', '/api/clipboard', { text: txt, paste: !!doPaste, open_url: false }, function (err, data) {
+        if (err || !data || !data.ok) {
+          showToast('Lỗi ghi Clipboard PC', 'err');
+          return;
+        }
+        clipLastSeq = -1;
+        renderClipboardSnapshot(data);
+        showToast(doPaste ? 'Đã dán sang PC (Ctrl+V)' : 'Đã chép lại lên PC', 'ok');
+      });
+    }
+
+    function openPcCurrentUrl() {
+      var txt = clipSnapshot.current || '';
+      if (!isHttpUrlText(txt)) return;
+      xhrJson('POST', '/api/clipboard', { text: txt, paste: false, open_url: true }, function (err, data) {
+        if (!err && data && data.ok) {
+          showToast('Đã mở link trên PC', 'ok');
+        }
+      });
+    }
+
+    function sendClipboardToPc(doPaste, doOpenUrl) {
+      var inp = document.getElementById('clip-input');
+      if (!inp) return;
+      var txt = inp.value || '';
+      if (!txt) {
+        showToast('Hãy nhập hoặc dán nội dung trước', 'err');
+        return;
+      }
+      xhrJson('POST', '/api/clipboard', { text: txt, paste: !!doPaste, open_url: !!doOpenUrl }, function (err, data) {
+        if (err || !data || !data.ok) {
+          showToast('Không thể gửi Clipboard sang PC', 'err');
+          return;
+        }
+        clipLastSeq = -1;
+        renderClipboardSnapshot(data);
+        if (doOpenUrl && data.opened_url) {
+          showToast('Đã mở link trên trình duyệt PC!', 'ok');
+        } else if (doPaste) {
+          showToast('Đã dán ngay vào PC (Ctrl+V)!', 'ok');
+        } else {
+          showToast('Đã chép sang Clipboard PC!', 'ok');
+        }
+      });
+    }
+
+    function renderClipboardSnapshot(data) {
+      if (!data) return;
+      clipSnapshot = {
+        seq: data.seq || 0,
+        current: data.current || '',
+        history: data.history || []
+      };
+      if (clipLastSeq === clipSnapshot.seq) return;
+      clipLastSeq = clipSnapshot.seq;
+
+      var curWrap = document.getElementById('clip-current-wrap');
+      if (curWrap) {
+        var curTxt = clipSnapshot.current || '';
+        if (!curTxt) {
+          curWrap.innerHTML = '<div class="mixer-empty">Clipboard Windows đang trống (hoặc chứa ảnh/tệp).</div>';
+        } else {
+          var isUrl = isHttpUrlText(curTxt);
+          var cHtml = '<div class="clip-cur-box">';
+          cHtml += '<div class="clip-cur-text">' + escapeHtml(curTxt) + '</div>';
+          cHtml += '<div class="clip-cur-foot">';
+          cHtml += '<span class="clip-meta">' + (isUrl ? '<span class="clip-url-badge">URL</span>' : '') + curTxt.length + ' ký tự</span>';
+          cHtml += '<div>';
+          if (isUrl) {
+            cHtml += '<button class="clip-mini-btn" onclick="openPcCurrentUrl()">Mở trên PC</button>';
+          }
+          cHtml += '<button class="clip-mini-btn primary" onclick="copyCurrentPcClip()">Chép về máy</button>';
+          cHtml += '</div></div></div>';
+          curWrap.innerHTML = cHtml;
+        }
+      }
+
+      var histEl = document.getElementById('clip-history-list');
+      if (histEl) {
+        var hist = clipSnapshot.history || [];
+        if (!hist.length) {
+          histEl.innerHTML = '<div class="mixer-empty">Chưa có lịch sử Clipboard trong phiên này.</div>';
+        } else {
+          var hHtml = '';
+          for (var i = 0; i < hist.length; i++) {
+            var item = hist[i];
+            var preview = item.text || '';
+            if (preview.length > 220) preview = preview.substring(0, 220) + '…';
+            hHtml += '<div class="clip-hist-item">';
+            hHtml += '<div class="clip-hist-txt">' + escapeHtml(preview) + '</div>';
+            hHtml += '<div class="clip-hist-foot">';
+            hHtml += '<span class="clip-meta">' + (item.is_url ? '<span class="clip-url-badge">URL</span>' : '') + fmtClipTime(item.ts) + '</span>';
+            hHtml += '<div>';
+            hHtml += '<button class="clip-mini-btn" onclick="pushHistoryClipToPc(' + i + ', true)">Dán PC</button>';
+            hHtml += '<button class="clip-mini-btn primary" onclick="copyHistoryClip(' + i + ')">Chép về máy</button>';
+            hHtml += '</div></div></div>';
+          }
+          histEl.innerHTML = hHtml;
+        }
+      }
+    }
+
+    function refreshClipboardDrawer(force) {
+      if (force) clipLastSeq = -1;
+      xhrJson('GET', '/api/clipboard', null, function (err, data) {
+        if (!err && data) {
+          renderClipboardSnapshot(data);
+        }
+      });
+    }
+
+    function openClipDrawer() {
+      if (!isDeckTab && toolbarExpanded) hideBar();
+      if (mixerOpen) closeMixerDrawer();
+      clipOpen = true;
+      var modal = document.getElementById('clip-modal');
+      if (modal) modal.className = 'sd-sheet open';
+      updateClipUrlBtn();
+      refreshClipboardDrawer(true);
+      if (clipTimer) clearInterval(clipTimer);
+      clipTimer = setInterval(function () {
+        if (clipOpen) refreshClipboardDrawer(false);
+      }, 2000);
+    }
+
+    function closeClipDrawer() {
+      clipOpen = false;
+      var modal = document.getElementById('clip-modal');
+      if (modal) modal.className = 'sd-sheet';
+      if (clipTimer) {
+        clearInterval(clipTimer);
+        clipTimer = null;
+      }
+    }
+
+    (function () {
+      var modal = document.getElementById('clip-modal');
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeClipDrawer();
+        }, false);
+      }
+      window.addEventListener('keydown', function (e) {
+        if (e.keyCode === 27 && clipOpen) {
+          closeClipDrawer();
         }
       }, false);
     })();

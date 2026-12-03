@@ -1,4 +1,5 @@
 use crate::audio::{apply_audio_control, list_audio_mixer, toggle_mic_mute, AudioControlReq};
+use crate::clipboard::{get_clipboard_snapshot, is_valid_http_url, set_clipboard_text};
 use crate::config::MobileUiConfig;
 use crate::telemetry::{
     execute_media_command, is_media_action, read_system_snapshot, CpuSampler, GpuSampler,
@@ -7,8 +8,8 @@ use crate::telemetry::{
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
     check_vdd_health, get_vdd_display_state, handle_deck_action, handle_touch_input,
-    list_monitors, preset_for, GdiCapturer, HighResTimerGuard, MonitorDesc, VddDisplayState,
-    VddHealth,
+    list_monitors, preset_for, shell_execute, GdiCapturer, HighResTimerGuard, MonitorDesc,
+    VddDisplayState, VddHealth,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -944,6 +945,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/telemetry", get(route_telemetry))
         .route("/api/audio/sessions", get(route_audio_sessions))
         .route("/api/audio/control", post(route_audio_control))
+        .route("/api/clipboard", get(route_clipboard_get).post(route_clipboard_post))
         .route("/api/media/thumbnail", get(route_media_thumbnail))
         .route("/api/usb", get(route_usb))
         .route("/api/vdd", get(route_vdd))
@@ -1131,6 +1133,84 @@ async fn route_audio_control(
         snap.mic_available,
     );
     Json(snap).into_response()
+}
+
+#[derive(Deserialize)]
+struct ClipboardPostReq {
+    text: String,
+    #[serde(default)]
+    paste: bool,
+    #[serde(default)]
+    open_url: bool,
+}
+
+async fn route_clipboard_get(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let snap = tokio::task::spawn_blocking(get_clipboard_snapshot)
+        .await
+        .unwrap_or_default();
+    Json(snap).into_response()
+}
+
+async fn route_clipboard_post(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<ClipboardPostReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let text_for_clip = body.text.clone();
+    let res = tokio::task::spawn_blocking(move || set_clipboard_text(&text_for_clip))
+        .await
+        .unwrap_or_else(|_| Err("Clipboard task lỗi.".to_string()));
+    let snap = match res {
+        Ok(s) => s,
+        Err(msg) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"ok": false, "error": msg})),
+            )
+                .into_response();
+        }
+    };
+
+    let mut pasted = false;
+    if body.paste {
+        eng.enqueue_deck("paste".to_string());
+        pasted = true;
+    }
+
+    let mut opened_url = false;
+    if body.open_url {
+        let trimmed = body.text.trim().to_string();
+        if is_valid_http_url(&trimmed) {
+            let _ = tokio::task::spawn_blocking(move || {
+                shell_execute("open", &trimmed, "", "");
+            })
+            .await;
+            opened_url = true;
+        }
+    }
+
+    Json(serde_json::json!({
+        "ok": true,
+        "seq": snap.seq,
+        "current": snap.current,
+        "history": snap.history,
+        "pasted": pasted,
+        "opened_url": opened_url
+    }))
+    .into_response()
 }
 
 async fn route_media_thumbnail(

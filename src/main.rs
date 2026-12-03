@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
+mod clipboard;
 mod config;
 mod gui;
 mod server;
