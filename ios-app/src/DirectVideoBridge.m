@@ -19,8 +19,30 @@ static const uint8_t kPktPause   = 6;
 static const uint8_t kPktResume  = 7;
 static const uint8_t kPktSetMon  = 8;
 static const uint8_t kPktMonInfo = 9;
+static const uint8_t kPktReqIdr  = 10;
 
 static const uint32_t kMaxVideoPacket = 4 * 1024 * 1024;
+static const double   kMinIdrRequestIntervalSec = 1.5;
+
+static BOOL avccBufferContainsIdr(const uint8_t *buf, uint32_t plen) {
+    uint32_t pos = 0;
+    while (pos + 4 <= plen) {
+        uint32_t nalLen = ((uint32_t)buf[pos] << 24)
+                        | ((uint32_t)buf[pos + 1] << 16)
+                        | ((uint32_t)buf[pos + 2] << 8)
+                        | ((uint32_t)buf[pos + 3]);
+        pos += 4;
+        if (nalLen == 0 || nalLen > plen - pos) {
+            break;
+        }
+        uint8_t nalType = buf[pos] & 0x1F;
+        if (nalType == 5) {
+            return YES;
+        }
+        pos += nalLen;
+    }
+    return NO;
+}
 
 static BOOL vReadExact(int fd, uint8_t *buf, size_t len) {
     size_t got = 0;
@@ -57,6 +79,8 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
     dispatch_queue_t _writeQueue;
     NSLock *_lock;
     CMVideoFormatDescriptionRef _formatDesc;
+    double _lastIdrReqSec;
+    CMTime _lastPts;
 }
 
 - (instancetype)init {
@@ -66,6 +90,8 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
         _activeFd = -1;
         _running = NO;
         _formatDesc = NULL;
+        _lastIdrReqSec = -10.0;
+        _lastPts = kCMTimeInvalid;
         _writeQueue = dispatch_queue_create("com.benwork.streamdesk.vidwrite", DISPATCH_QUEUE_SERIAL);
         _lock = [[NSLock alloc] init];
     }
@@ -150,6 +176,20 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
     [self sendPacketKind:kPktSetMon bytes:&monitorIndex length:1];
 }
 
+- (void)requestIdrFrame {
+    double now = CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()));
+    BOOL shouldSend = NO;
+    [_lock lock];
+    if (_activeFd >= 0 && (now - _lastIdrReqSec) >= kMinIdrRequestIntervalSec) {
+        _lastIdrReqSec = now;
+        shouldSend = YES;
+    }
+    [_lock unlock];
+    if (shouldSend) {
+        [self sendPacketKind:kPktReqIdr bytes:NULL length:0];
+    }
+}
+
 - (void)runAcceptLoop {
     while (_running) {
         int lfd = socket(AF_INET, SOCK_STREAM, 0);
@@ -208,11 +248,19 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
             [_lock lock];
             int prev = _activeFd;
             _activeFd = cfd;
+            _lastIdrReqSec = -10.0;
             [_lock unlock];
             if (prev >= 0) {
                 shutdown(prev, SHUT_RDWR);
                 close(prev);
             }
+
+            _lastPts = kCMTimeInvalid;
+            if (_formatDesc != NULL) {
+                CFRelease(_formatDesc);
+                _formatDesc = NULL;
+            }
+            [self.delegate directVideoWillStartSession];
 
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self.delegate directVideoDidConnect];
@@ -220,7 +268,6 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
 
             uint8_t *buf = (uint8_t *)malloc(kMaxVideoPacket);
             uint8_t hdr[5];
-            BOOL needResetDecoder = YES;
             while (_running) {
                 if (!vReadExact(cfd, hdr, 5)) break;
                 uint8_t kind = hdr[0];
@@ -248,7 +295,6 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                             if (st == noErr && newDesc != NULL) {
                                 if (_formatDesc != NULL) CFRelease(_formatDesc);
                                 _formatDesc = newDesc;
-                                needResetDecoder = YES;
                                 [self.delegate directVideoDidReceiveConfigWidth:w
                                                                          height:h
                                                                      formatDesc:_formatDesc];
@@ -256,7 +302,7 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                         }
                     }
                 } else if (kind == kPktH264AU && plen > 4 && _formatDesc != NULL) {
-                    BOOL isIdr = (plen >= 5) && ((buf[4] & 0x1F) == 5);
+                    BOOL isIdr = avccBufferContainsIdr(buf, plen);
                     void *mem = malloc(plen);
                     if (mem != NULL) {
                         memcpy(mem, buf, plen);
@@ -272,6 +318,18 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                             0,
                             &blockBuf);
                         if (bst == kCMBlockBufferNoErr && blockBuf != NULL) {
+                            CMTime pts = CMClockGetTime(CMClockGetHostTimeClock());
+                            if (CMTIME_IS_VALID(_lastPts) && CMTimeCompare(pts, _lastPts) <= 0) {
+                                CMTimeScale scale = (_lastPts.timescale > 0) ? _lastPts.timescale : 1000000000;
+                                pts = CMTimeAdd(_lastPts, CMTimeMake(1000, scale));
+                            }
+                            _lastPts = pts;
+
+                            CMSampleTimingInfo timing;
+                            timing.duration = kCMTimeInvalid;
+                            timing.presentationTimeStamp = pts;
+                            timing.decodeTimeStamp = kCMTimeInvalid;
+
                             CMSampleBufferRef sb = NULL;
                             size_t sampleSize = plen;
                             OSStatus sst = CMSampleBufferCreateReady(
@@ -279,8 +337,8 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                                 blockBuf,
                                 _formatDesc,
                                 1,
-                                0,
-                                NULL,
+                                1,
+                                &timing,
                                 1,
                                 &sampleSize,
                                 &sb);
@@ -291,12 +349,9 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                                     CFDictionarySetValue(dict, kCMSampleAttachmentKey_DisplayImmediately, kCFBooleanTrue);
                                     if (!isIdr) {
                                         CFDictionarySetValue(dict, kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
-                                    } else if (needResetDecoder) {
-                                        CFDictionarySetValue(dict, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, kCFBooleanTrue);
-                                        needResetDecoder = NO;
                                     }
                                 }
-                                [self.delegate directVideoDidReceiveSampleBuffer:sb];
+                                [self.delegate directVideoDidReceiveSampleBuffer:sb isIdr:isIdr];
                                 CFRelease(sb);
                             }
                             CFRelease(blockBuf);
@@ -319,6 +374,10 @@ static BOOL vWriteAll(int fd, const uint8_t *buf, size_t len) {
                 }
             }
             free(buf);
+            if (_formatDesc != NULL) {
+                CFRelease(_formatDesc);
+                _formatDesc = NULL;
+            }
 
             [_lock lock];
             if (_activeFd == cfd) _activeFd = -1;

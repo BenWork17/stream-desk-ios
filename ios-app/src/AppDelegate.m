@@ -2,9 +2,12 @@
 #import "DirectVideoBridge.h"
 #import "UsbBridge.h"
 #import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
 #include <stdatomic.h>
+
+static const uint32_t kNotReadyFlushThreshold = 3;
 
 @interface NativeVideoHostView : UIView
 @property (nonatomic, readonly) AVSampleBufferDisplayLayer *displayLayer;
@@ -60,15 +63,159 @@
 
 @implementation StreamDeskViewController {
     _Atomic uint32_t _hwFramesThisSecond;
+    NSLock *_decodeLock;
+    CMTimebaseRef _controlTimebase;
+    id _cachedVideoRenderer;
+    BOOL _waitingForIdr;
+    uint32_t _consecutiveNotReadyDrops;
+    uint16_t _lastConfigWidth;
+    uint16_t _lastConfigHeight;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self.fpsTimer invalidate];
+    if (_controlTimebase != NULL) {
+        CFRelease(_controlTimebase);
+        _controlTimebase = NULL;
+    }
 }
 
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 
+- (void)setupDisplayLayerTimebase {
+    CMTimebaseRef tb = NULL;
+    OSStatus st;
+    if (@available(iOS 15.0, *)) {
+        st = CMTimebaseCreateWithSourceClock(kCFAllocatorDefault, CMClockGetHostTimeClock(), &tb);
+    } else {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        st = CMTimebaseCreateWithMasterClock(kCFAllocatorDefault, CMClockGetHostTimeClock(), &tb);
+        #pragma clang diagnostic pop
+    }
+    if (st == noErr && tb != NULL) {
+        CMTimebaseSetTime(tb, CMClockGetTime(CMClockGetHostTimeClock()));
+        CMTimebaseSetRate(tb, 1.0);
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        self.videoView.displayLayer.controlTimebase = tb;
+        #pragma clang diagnostic pop
+        if (_controlTimebase != NULL) {
+            CFRelease(_controlTimebase);
+        }
+        _controlTimebase = tb;
+    }
+}
+
+- (void)resyncTimebaseLocked {
+    if (_controlTimebase != NULL) {
+        CMTimebaseSetTime(_controlTimebase, CMClockGetTime(CMClockGetHostTimeClock()));
+        CMTimebaseSetRate(_controlTimebase, 1.0);
+    }
+}
+
+- (BOOL)isDisplayLayerFailedLocked:(AVSampleBufferDisplayLayer *)layer {
+    if (@available(iOS 17.0, *)) {
+        AVSampleBufferVideoRenderer *r = (AVSampleBufferVideoRenderer *)_cachedVideoRenderer;
+        if (r != nil) {
+            return (r.status == AVQueuedSampleBufferRenderingStatusFailed) || r.requiresFlushToResumeDecoding;
+        }
+    }
+    if (@available(iOS 14.0, *)) {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        return (layer.status == AVQueuedSampleBufferRenderingStatusFailed) || layer.requiresFlushToResumeDecoding;
+        #pragma clang diagnostic pop
+    }
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return (layer.status == AVQueuedSampleBufferRenderingStatusFailed);
+    #pragma clang diagnostic pop
+}
+
+- (BOOL)isDisplayLayerReadyLocked:(AVSampleBufferDisplayLayer *)layer {
+    if (@available(iOS 17.0, *)) {
+        AVSampleBufferVideoRenderer *r = (AVSampleBufferVideoRenderer *)_cachedVideoRenderer;
+        if (r != nil) {
+            return r.isReadyForMoreMediaData;
+        }
+    }
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return layer.isReadyForMoreMediaData;
+    #pragma clang diagnostic pop
+}
+
+- (void)flushDisplayLayerLocked:(AVSampleBufferDisplayLayer *)layer {
+    if (@available(iOS 17.0, *)) {
+        AVSampleBufferVideoRenderer *r = (AVSampleBufferVideoRenderer *)_cachedVideoRenderer;
+        if (r != nil) {
+            [r flush];
+            return;
+        }
+    }
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [layer flush];
+    #pragma clang diagnostic pop
+}
+
+- (void)enqueueSampleBufferLocked:(CMSampleBufferRef)sb onLayer:(AVSampleBufferDisplayLayer *)layer {
+    if (@available(iOS 17.0, *)) {
+        AVSampleBufferVideoRenderer *r = (AVSampleBufferVideoRenderer *)_cachedVideoRenderer;
+        if (r != nil) {
+            [r enqueueSampleBuffer:sb];
+            return;
+        }
+    }
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [layer enqueueSampleBuffer:sb];
+    #pragma clang diagnostic pop
+}
+
+- (void)requestRefresh {
+    AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
+    [_decodeLock lock];
+    _waitingForIdr = YES;
+    _consecutiveNotReadyDrops = 0;
+    [self resyncTimebaseLocked];
+    if (layer != nil) {
+        [self flushDisplayLayerLocked:layer];
+    }
+    [_decodeLock unlock];
+
+    if (self.videoBridge.isConnected && !self.inDeckMode) {
+        [self.videoBridge requestIdrFrame];
+    }
+}
+
+- (void)handleAppDidBecomeActive:(NSNotification *)note {
+    (void)note;
+    if (self.videoBridge.isConnected && !self.inDeckMode) {
+        [self requestRefresh];
+    }
+}
+
+- (void)handleDisplayLayerFailedToDecode:(NSNotification *)note {
+    (void)note;
+    [self requestRefresh];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     atomic_init(&_hwFramesThisSecond, 0);
+    _decodeLock = [[NSLock alloc] init];
+    _controlTimebase = NULL;
+    _cachedVideoRenderer = nil;
+    _waitingForIdr = YES;
+    _consecutiveNotReadyDrops = 0;
+    _lastConfigWidth = 0;
+    _lastConfigHeight = 0;
+
     self.videoWidth = 2048.0;
     self.videoHeight = 1536.0;
     self.monitorCount = 3;
@@ -82,9 +229,34 @@
     self.videoView.displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     self.videoView.displayLayer.backgroundColor = [UIColor blackColor].CGColor;
     self.cachedDisplayLayer = self.videoView.displayLayer;
+    if (@available(iOS 17.0, *)) {
+        _cachedVideoRenderer = self.videoView.displayLayer.sampleBufferRenderer;
+    }
+    [self setupDisplayLayerTimebase];
     self.videoView.hidden = YES;
     [self.view addSubview:self.videoView];
     [self setupNativeTouchGestures];
+
+    // Observe app foreground resume and VideoToolbox decode failure notifications for IDR-gated recovery
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleAppDidBecomeActive:)
+                                                 name:UIApplicationDidBecomeActiveNotification
+                                               object:nil];
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleDisplayLayerFailedToDecode:)
+                                                 name:AVSampleBufferDisplayLayerFailedToDecodeNotification
+                                               object:self.videoView.displayLayer];
+    #pragma clang diagnostic pop
+    if (@available(iOS 17.0, *)) {
+        if (_cachedVideoRenderer != nil) {
+            [[NSNotificationCenter defaultCenter] addObserver:self
+                                                     selector:@selector(handleDisplayLayerFailedToDecode:)
+                                                         name:AVSampleBufferVideoRendererDidFailToDecodeNotification
+                                                       object:_cachedVideoRenderer];
+        }
+    }
 
     // 2. WKWebView for 2-page Swipeable Stream Deck & Wi-Fi Fallback
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
@@ -686,6 +858,17 @@
     self.showBarBtn.hidden = NO;
     [self applyGearPositionFromRelative];
     [self showFloatingBar];
+
+    AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
+    [_decodeLock lock];
+    _waitingForIdr = YES;
+    _consecutiveNotReadyDrops = 0;
+    [self resyncTimebaseLocked];
+    if (layer != nil) {
+        [self flushDisplayLayerLocked:layer];
+    }
+    [_decodeLock unlock];
+
     [self.videoBridge sendPaused:NO];
 }
 
@@ -702,11 +885,34 @@
 
 #pragma mark - DirectVideoBridgeDelegate (Apple A7 Hardware H.264 60 FPS!)
 
+- (void)directVideoWillStartSession {
+    AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
+    [_decodeLock lock];
+    _waitingForIdr = YES;
+    _consecutiveNotReadyDrops = 0;
+    _lastConfigWidth = 0;
+    _lastConfigHeight = 0;
+    [self resyncTimebaseLocked];
+    if (layer != nil) {
+        [self flushDisplayLayerLocked:layer];
+    }
+    [_decodeLock unlock];
+}
+
 - (void)directVideoDidConnect {
     [self showNativeMonitorView];
 }
 
 - (void)directVideoDidDisconnect {
+    AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
+    [_decodeLock lock];
+    _waitingForIdr = YES;
+    _consecutiveNotReadyDrops = 0;
+    if (layer != nil) {
+        [self flushDisplayLayerLocked:layer];
+    }
+    [_decodeLock unlock];
+
     if (!self.inDeckMode) {
         self.barExpanded = NO;
         [self refreshGearButtonAppearance];
@@ -725,25 +931,129 @@
 
 - (void)directVideoDidReceiveConfigWidth:(uint16_t)width height:(uint16_t)height formatDesc:(CMVideoFormatDescriptionRef)formatDesc {
     (void)formatDesc;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.videoWidth != (CGFloat)width || self.videoHeight != (CGFloat)height) {
-            self.videoWidth = (CGFloat)width;
-            self.videoHeight = (CGFloat)height;
-            [self.videoView.displayLayer flush];
+    AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
+    [_decodeLock lock];
+    _waitingForIdr = YES;
+    _consecutiveNotReadyDrops = 0;
+    if (_lastConfigWidth != width || _lastConfigHeight != height) {
+        _lastConfigWidth = width;
+        _lastConfigHeight = height;
+        if (layer != nil) {
+            [self flushDisplayLayerLocked:layer];
+            [self resyncTimebaseLocked];
         }
+    }
+    [_decodeLock unlock];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.videoWidth = (CGFloat)width;
+        self.videoHeight = (CGFloat)height;
     });
 }
 
-- (void)directVideoDidReceiveSampleBuffer:(CMSampleBufferRef)sampleBuffer {
+- (void)directVideoDidReceiveSampleBuffer:(CMSampleBufferRef)sampleBuffer isIdr:(BOOL)isIdr {
     // Moonlight-iOS pattern: enqueue directly on the QOS_CLASS_USER_INTERACTIVE video receive thread!
     // Avoids 60 main-thread context switches/sec on dual-core Apple A7 -> zero UI/touch jitter!
     AVSampleBufferDisplayLayer *layer = self.cachedDisplayLayer;
     if (layer == nil) return;
-    if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
-        [layer flush];
+
+    BOOL needRequestIdr = NO;
+    BOOL enqueued = NO;
+
+    [_decodeLock lock];
+
+    // 1. Recover cleanly from AVQueuedSampleBufferRenderingStatusFailed / background invalidation
+    if ([self isDisplayLayerFailedLocked:layer]) {
+        [self flushDisplayLayerLocked:layer];
+        [self resyncTimebaseLocked];
+        _waitingForIdr = YES;
+        _consecutiveNotReadyDrops = 0;
+        if (!isIdr) {
+            [_decodeLock unlock];
+            [self.videoBridge requestIdrFrame];
+            return;
+        }
     }
-    [layer enqueueSampleBuffer:sampleBuffer];
-    atomic_fetch_add(&self->_hwFramesThisSecond, 1);
+
+    // 2. While waiting for an IDR keyframe, drop all non-IDR P-frames to eliminate smearing
+    if (_waitingForIdr && !isIdr) {
+        if (![self isDisplayLayerReadyLocked:layer]) {
+            _consecutiveNotReadyDrops++;
+            if (_consecutiveNotReadyDrops >= kNotReadyFlushThreshold) {
+                [self flushDisplayLayerLocked:layer];
+                [self resyncTimebaseLocked];
+                _consecutiveNotReadyDrops = 0;
+                needRequestIdr = YES;
+            }
+        } else {
+            _consecutiveNotReadyDrops = 0;
+        }
+        [_decodeLock unlock];
+        if (needRequestIdr) {
+            [self.videoBridge requestIdrFrame];
+        }
+        return;
+    }
+
+    // 3. Backpressure guard: prevent saturating VideoToolbox queue on Apple A7
+    if (![self isDisplayLayerReadyLocked:layer]) {
+        _consecutiveNotReadyDrops++;
+        if (isIdr) {
+            [self flushDisplayLayerLocked:layer];
+            [self resyncTimebaseLocked];
+            _consecutiveNotReadyDrops = 0;
+            _waitingForIdr = YES;
+            if (![self isDisplayLayerReadyLocked:layer]) {
+                [_decodeLock unlock];
+                [self.videoBridge requestIdrFrame];
+                return;
+            }
+        } else {
+            // Dropping a P-frame breaks DPB reference continuity -> gate until fresh IDR arrives
+            _waitingForIdr = YES;
+            if (_consecutiveNotReadyDrops >= kNotReadyFlushThreshold) {
+                [self flushDisplayLayerLocked:layer];
+                [self resyncTimebaseLocked];
+                _consecutiveNotReadyDrops = 0;
+            }
+            [_decodeLock unlock];
+            [self.videoBridge requestIdrFrame];
+            return;
+        }
+    }
+
+    // 4. Ready to decode: reset hardware decoder atomically when opening gate on an IDR
+    _consecutiveNotReadyDrops = 0;
+    if (_waitingForIdr && isIdr) {
+        CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, true);
+        if (attachments != NULL && CFArrayGetCount(attachments) > 0) {
+            CFMutableDictionaryRef dict = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
+            CFDictionarySetValue(dict, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, kCFBooleanTrue);
+        }
+    }
+
+    [self enqueueSampleBufferLocked:sampleBuffer onLayer:layer];
+    enqueued = YES;
+    if (_waitingForIdr && isIdr) {
+        _waitingForIdr = NO;
+    }
+
+    if ([self isDisplayLayerFailedLocked:layer]) {
+        [self flushDisplayLayerLocked:layer];
+        [self resyncTimebaseLocked];
+        _waitingForIdr = YES;
+        _consecutiveNotReadyDrops = 0;
+        needRequestIdr = YES;
+    }
+
+    [_decodeLock unlock];
+
+    if (enqueued) {
+        atomic_fetch_add(&self->_hwFramesThisSecond, 1);
+    }
+    if (needRequestIdr) {
+        [self.videoBridge requestIdrFrame];
+    }
 }
 
 - (void)directVideoDidReceiveMonitorCount:(NSInteger)count activeIndex:(NSInteger)activeIndex {
