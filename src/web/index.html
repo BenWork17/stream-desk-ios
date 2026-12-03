@@ -2,17 +2,34 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="StreamDesk">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta id="meta-theme-color" name="theme-color" content="#101114">
+  <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/icon.png">
   <title>StreamDesk iOS</title>
   <style>
     /* =====================================================================
-       CURATED THEME TOKENS (Live-synced from Windows Desktop Studio)
-       6 hardware-inspired palettes, 100% iOS 12.5.8 WebKit safe
+       CURATED THEME TOKENS + SAFE-AREA INSETS (100% iOS 12.5.8 WebKit safe)
        ===================================================================== */
+    :root {
+      --topbar-h: 44px;
+      --sat: 0px;
+      --sar: 0px;
+      --sab: 0px;
+      --sal: 0px;
+    }
+    @supports (padding-top: env(safe-area-inset-top)) {
+      :root {
+        --sat: env(safe-area-inset-top);
+        --sar: env(safe-area-inset-right);
+        --sab: env(safe-area-inset-bottom);
+        --sal: env(safe-area-inset-left);
+      }
+    }
     :root, body[data-theme="obsidian"] {
       --bg: #101114;
       --surface: #17191e;
@@ -410,8 +427,12 @@
     #deck-topbar {
       position: absolute;
       top: 0; left: 0; right: 0;
-      height: 54px;
-      padding: 8px 18px 0 18px;
+      height: 44px;
+      height: calc(var(--topbar-h) + var(--sat));
+      padding: 4px 10px 0 10px;
+      padding-top: var(--sat);
+      padding-left: calc(10px + var(--sal));
+      padding-right: calc(10px + var(--sar));
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -425,37 +446,46 @@
       display: flex;
       -webkit-align-items: center;
       align-items: center;
+      min-width: 0;
     }
     .deck-brand-dot {
       width: 9px;
       height: 9px;
       border-radius: 5px;
       background: var(--accent);
-      margin-right: 9px;
+      margin-right: 8px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
     }
     .deck-brand-title {
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 700;
       letter-spacing: -0.2px;
       color: var(--ink);
+      white-space: nowrap;
     }
     .deck-host-tag {
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--ink-2);
-      margin-left: 9px;
-      padding: 3px 9px;
+      margin-left: 8px;
+      padding: 3px 8px;
       border-radius: 99px;
       background: var(--surface);
       border: 1px solid var(--border);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 140px;
     }
     .deck-conn-pill {
       font-size: 11px;
       font-weight: 600;
       color: var(--ok);
-      margin-left: 7px;
+      margin-left: 6px;
       padding: 3px 8px;
       border-radius: 99px;
       background: var(--ok-soft);
+      white-space: nowrap;
     }
     .deck-conn-pill.offline {
       color: var(--danger);
@@ -466,47 +496,125 @@
       display: flex;
       -webkit-align-items: center;
       align-items: center;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
     }
     .seg-switcher {
       display: -webkit-inline-flex;
       display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 3px;
-      margin-right: 9px;
+      border-radius: 11px;
+      padding: 2px;
+      margin-right: 7px;
     }
     .seg-btn {
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
       border: none;
       background: transparent;
       color: var(--ink-2);
       font-size: 12px;
       font-weight: 600;
-      padding: 6px 13px;
+      padding: 5px 11px;
       border-radius: 9px;
       cursor: pointer;
+      white-space: nowrap;
     }
     .seg-btn.active {
       background: var(--accent);
       color: var(--accent-ink);
     }
-    .mon-return-btn {
+    .seg-dot {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 3px;
+      background: var(--ink-3);
+      margin-right: 6px;
+      -webkit-transition: width 0.18s ease, background 0.18s ease;
+      transition: width 0.18s ease, background 0.18s ease;
+    }
+    .seg-btn.active .seg-dot {
+      width: 12px;
+      background: var(--accent-ink);
+    }
+    .seg-lbl-short { display: none; }
+    .top-icon-btn {
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
       background: var(--surface);
       color: var(--ink);
       border: 1px solid var(--border-strong);
-      border-radius: 11px;
-      padding: 7px 12px;
+      border-radius: 10px;
+      height: 32px;
+      padding: 0 9px;
+      margin-right: 6px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
+    .top-icon-btn.hidden-el { display: none; }
+    .top-icon-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .top-icon-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .mon-return-btn {
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      height: 32px;
+      padding: 0 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mon-return-btn svg {
+      width: 15px;
+      height: 15px;
+      margin-right: 6px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
 
     #deck-viewport {
       position: absolute;
-      top: 54px;
+      top: 44px;
+      top: calc(var(--topbar-h) + var(--sat));
       left: 0;
       right: 0;
-      bottom: 36px;
+      bottom: 0;
       overflow: hidden;
     }
     #deck-track {
@@ -528,7 +636,10 @@
       height: 100%;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      padding: 8px 18px 8px 18px;
+      padding: 6px 10px 8px 10px;
+      padding-left: calc(10px + var(--sal));
+      padding-right: calc(10px + var(--sar));
+      padding-bottom: calc(8px + var(--sab));
     }
     .page-inner {
       width: 100%;
@@ -537,7 +648,7 @@
     }
 
     /* =====================================================================
-       PAGE 1: IPAD 4:3 FULL-BLEED STUDIO DASHBOARD (3 Live Layouts)
+       PAGE 1: EDGE-TO-EDGE FULL-SIZE STUDIO DASHBOARD (3 Live Layouts)
        ===================================================================== */
     .dash-shell {
       display: -webkit-flex;
@@ -546,7 +657,7 @@
       flex-direction: column;
       width: 100%;
       height: 100%;
-      min-height: 540px;
+      min-height: 0;
     }
     .dash-main {
       -webkit-flex: 1;
@@ -556,12 +667,12 @@
       min-height: 0;
     }
     .dash-col-left {
-      width: 40%;
+      width: 38%;
       display: -webkit-flex;
       display: flex;
       -webkit-flex-direction: column;
       flex-direction: column;
-      margin-right: 14px;
+      margin-right: 10px;
       min-height: 0;
     }
     .dash-col-right {
@@ -577,16 +688,16 @@
     .studio-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 18px 20px;
+      border-radius: 18px;
+      padding: 16px 18px;
       position: relative;
       overflow: hidden;
     }
 
     /* --- Clock Card --- */
     .clock-card {
-      margin-bottom: 14px;
-      padding: 20px 22px 16px 22px;
+      margin-bottom: 10px;
+      padding: 16px 18px 14px 18px;
     }
     .clock-top {
       display: -webkit-flex;
@@ -1180,10 +1291,10 @@
       opacity: 0.94;
     }
 
-    /* --- Bottom Studio Control Dock (Audio + 4 Pinned Quick Keys) --- */
+    /* --- Bottom Studio Control Dock (Compact 56px Audio + Wide Pinned Keys) --- */
     .dash-dock {
-      margin-top: 14px;
-      height: 70px;
+      margin-top: 10px;
+      height: 66px;
       -webkit-flex-shrink: 0;
       flex-shrink: 0;
       display: -webkit-flex;
@@ -1192,23 +1303,40 @@
       align-items: stretch;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 9px 11px;
+      border-radius: 18px;
+      padding: 8px 10px;
     }
     .dash-dock.hidden-el { display: none; }
     .dock-audio-group {
-      width: 34%;
+      width: auto;
+      -webkit-flex: 0 0 auto;
+      flex: 0 0 auto;
       display: -webkit-flex;
       display: flex;
-      padding-right: 11px;
-      margin-right: 11px;
+      padding-right: 9px;
+      margin-right: 9px;
       border-right: 1px solid var(--border-strong);
     }
+    .dock-audio-group .dock-btn {
+      -webkit-flex: 0 0 56px;
+      flex: 0 0 56px;
+      width: 56px;
+      padding: 0;
+      margin-right: 7px;
+    }
+    .dock-audio-group .dock-btn:last-child { margin-right: 0; }
+    .dock-audio-group .dock-btn svg {
+      width: 19px;
+      height: 19px;
+      margin-right: 0;
+    }
+    .dock-audio-group .dock-btn-txt { display: none; }
     .dock-pinned-group {
       -webkit-flex: 1;
       flex: 1;
       display: -webkit-flex;
       display: flex;
+      min-width: 0;
     }
     .dock-btn {
       -webkit-flex: 1;
@@ -1506,14 +1634,14 @@
       display: flex;
     }
 
-    /* ================= PAGE 2: STREAM DECK 4x4 GRID ================= */
+    /* ================= PAGE 2: EDGE-TO-EDGE 4x4 STREAM DECK ================= */
     .deck-frame {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: 14px;
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 0;
       height: 100%;
-      min-height: 500px;
+      min-height: 0;
       display: -webkit-flex;
       display: flex;
       -webkit-flex-direction: column;
@@ -1526,14 +1654,16 @@
       display: flex;
       -webkit-flex: 1;
       flex: 1;
-      margin-bottom: 12px;
+      margin-bottom: 9px;
+      min-height: 0;
     }
     .deck-row:last-child { margin-bottom: 0; }
     .deck-key {
       -webkit-flex: 1;
       flex: 1;
-      margin: 0 6px;
-      min-height: 104px;
+      margin: 0 5px;
+      min-height: 0;
+      min-width: 0;
       border-radius: 18px;
       background: -webkit-linear-gradient(top, var(--key-top) 0%, var(--key-bot) 100%);
       background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bot) 100%);
@@ -1561,9 +1691,9 @@
       border-color: var(--accent);
     }
     .key-icon-wrap {
-      width: 44px;
-      height: 44px;
-      border-radius: 13px;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -1573,8 +1703,8 @@
       margin-bottom: 8px;
     }
     .key-icon-wrap svg {
-      width: 22px;
-      height: 22px;
+      width: 24px;
+      height: 24px;
       fill: none;
       stroke: currentColor;
       stroke-width: 2;
@@ -1589,7 +1719,7 @@
     .accent-neutral { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent); }
 
     .key-label {
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 600;
       color: var(--ink);
       text-align: center;
@@ -1599,7 +1729,7 @@
       white-space: nowrap;
     }
     .key-sub {
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 500;
       color: var(--ink-3);
       margin-top: 2px;
@@ -1609,45 +1739,64 @@
       white-space: nowrap;
     }
 
-    /* ================= Bottom Pager Dock ================= */
-    #deck-pager {
-      position: absolute;
-      left: 0; right: 0; bottom: 0;
-      height: 36px;
-      display: -webkit-flex;
-      display: flex;
-      -webkit-align-items: center;
-      align-items: center;
-      -webkit-justify-content: center;
-      justify-content: center;
-      padding: 0 18px;
-      z-index: 95;
-    }
-    .pager-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 4px;
-      background: var(--border-strong);
-      margin: 0 5px;
-      cursor: pointer;
-      -webkit-transition: width 0.2s ease, background 0.2s ease;
-      transition: width 0.2s ease, background 0.2s ease;
-    }
-    .pager-dot.active {
-      width: 24px;
-      background: var(--accent);
-    }
-    .pager-hint {
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--ink-2);
-      margin-left: 12px;
-      cursor: pointer;
+    /* =====================================================================
+       5-TIER RESPONSIVE MATRIX (100% iOS 12.5.8 WebKit Safe)
+       Tier 2 (900-1199px Landscape Tablet, iPad Air 1024x768) is base above.
+       ===================================================================== */
+
+    /* TIER 1: XL Desktop / iPad Pro 13" / Galaxy Tab Ultra (>=1200px & >=740px) */
+    @media (min-width: 1200px) and (min-height: 740px) {
+      :root { --topbar-h: 48px; }
+      .deck-page {
+        padding: 8px 14px 10px 14px;
+        padding-left: calc(14px + var(--sal));
+        padding-right: calc(14px + var(--sar));
+        padding-bottom: calc(10px + var(--sab));
+      }
+      .dash-col-left { margin-right: 14px; }
+      .studio-card { border-radius: 22px; padding: 20px 22px; }
+      .clock-card { margin-bottom: 14px; padding: 22px 24px 18px 24px; }
+      .clock-hm { font-size: 78px; letter-spacing: -3px; }
+      .clock-sec { font-size: 26px; margin-left: 9px; }
+      .clock-date { font-size: 16px; margin-top: 10px; }
+      .meta-pill { font-size: 12px; padding: 5px 11px; }
+      .tele-card { padding: 16px 18px; }
+      .tile-lbl { font-size: 12.5px; }
+      .tile-sub { font-size: 11.5px; }
+      .tile-val { font-size: 36px; margin: 6px 0 8px 0; }
+      .bar-track { height: 9px; border-radius: 5px; }
+      .media-card { padding: 22px 26px; }
+      .media-art-frame { width: 224px; height: 156px; border-radius: 18px; margin-right: 22px; }
+      body[data-layout="media_focus"] .media-art-frame { width: 320px; height: 184px; margin-right: 26px; }
+      .media-title { font-size: 28px; max-height: 72px; }
+      body[data-layout="media_focus"] .media-title { font-size: 36px; max-height: 92px; }
+      .media-artist { font-size: 16px; }
+      .media-album { font-size: 13px; }
+      .m-btn { height: 70px; border-radius: 18px; margin-right: 11px; }
+      body[data-layout="media_focus"] .m-btn { height: 74px; }
+      .m-btn svg { width: 25px; height: 25px; }
+      .m-btn span { font-size: 11.5px; }
+      .dash-dock { height: 76px; margin-top: 14px; padding: 10px 12px; border-radius: 20px; }
+      .dock-audio-group .dock-btn { -webkit-flex: 0 0 64px; flex: 0 0 64px; width: 64px; }
+      .dock-btn-badge { width: 32px; height: 32px; border-radius: 9px; }
+      .dock-btn-txt { font-size: 13px; }
+      .dash-cmd-area { margin-top: 14px; padding: 14px; }
+      .cmd-key-icon { width: 44px; height: 44px; border-radius: 12px; }
+      .cmd-key-icon svg { width: 22px; height: 22px; }
+      .cmd-key-lbl { font-size: 14.5px; }
+      .cmd-key-sub { font-size: 11.5px; }
+      .deck-row { margin-bottom: 12px; }
+      .deck-key { margin: 0 6px; border-radius: 20px; }
+      .key-icon-wrap { width: 56px; height: 56px; border-radius: 16px; margin-bottom: 10px; }
+      .key-icon-wrap svg { width: 28px; height: 28px; }
+      .key-label { font-size: 15px; }
+      .key-sub { font-size: 12px; }
     }
 
-    /* Responsive fallback for Portrait iPad or Phone */
-    @media (max-width: 740px) {
-      .dash-shell { height: auto; }
+    /* TIER 3: Portrait Tablet (561-899px, iPad 768x1024 / iPad Mini / Air Portrait) */
+    @media (min-width: 561px) and (max-width: 899px) and (orientation: portrait),
+           (min-width: 561px) and (max-width: 899px) and (min-height: 700px) {
+      .dash-shell { height: 100%; min-height: 0; }
       .dash-main {
         -webkit-flex-direction: column;
         flex-direction: column;
@@ -1655,16 +1804,283 @@
       .dash-col-left {
         width: 100%;
         margin-right: 0;
+        margin-bottom: 10px;
+        -webkit-flex: 0 0 27%;
+        flex: 0 0 27%;
+        -webkit-flex-direction: row;
+        flex-direction: row;
+      }
+      .clock-card {
+        width: 42%;
+        margin-bottom: 0;
+        margin-right: 10px;
+        display: -webkit-flex;
+        display: flex;
+        -webkit-flex-direction: column;
+        flex-direction: column;
+        -webkit-justify-content: center;
+        justify-content: center;
+        padding: 14px 16px;
+      }
+      .clock-hm { font-size: 52px; letter-spacing: -2px; }
+      .clock-sec { font-size: 19px; }
+      .clock-date { font-size: 13.5px; margin-top: 6px; }
+      .tele-card { -webkit-flex: 1; flex: 1; padding: 12px 14px; }
+      .tele-head { margin-bottom: 7px; }
+      .tele-row { margin-bottom: 7px; }
+      .tele-tile { padding: 9px 10px; margin-right: 7px; border-radius: 12px; }
+      .tile-val { font-size: 22px; margin: 2px 0 4px 0; }
+      .media-art-frame { width: 204px; height: 138px; margin-right: 18px; }
+      .media-title { font-size: 25px; max-height: 64px; }
+      .m-btn { height: 64px; }
+      .dash-dock { height: 68px; }
+      body[data-layout="media_focus"] .dash-main {
+        -webkit-flex-direction: column-reverse;
+        flex-direction: column-reverse;
+      }
+      body[data-layout="media_focus"] .dash-col-left {
+        -webkit-flex: 0 0 116px;
+        flex: 0 0 116px;
+        margin-top: 10px;
+        margin-bottom: 0;
+      }
+      body[data-layout="media_focus"] .media-art-frame { width: 240px; height: 150px; }
+      body[data-layout="command"] .dash-col-left {
+        width: 100%;
+        -webkit-flex: 0 0 164px;
+        flex: 0 0 164px;
+      }
+      body[data-layout="command"] .clock-card { width: 40%; margin-bottom: 0; margin-right: 10px; }
+      body[data-layout="command"] .clock-hm { font-size: 40px; }
+      body[data-layout="command"] .dash-cmd-area {
+        -webkit-flex: 0 0 220px;
+        flex: 0 0 220px;
+      }
+      .deck-key { min-height: 0; }
+      .key-icon-wrap { width: 50px; height: 50px; }
+      .key-label { font-size: 13.5px; }
+    }
+
+    /* TIER 4: Landscape Phone / Short Split-Screen (max-height: 520px & min-width: 560px) */
+    @media (max-height: 520px) and (min-width: 560px) {
+      :root { --topbar-h: 38px; }
+      .deck-host-tag { display: none; }
+      .deck-brand-title { font-size: 13px; }
+      .seg-btn { padding: 4px 9px; font-size: 11.5px; }
+      .mon-return-btn, .top-icon-btn { height: 28px; padding: 0 9px; font-size: 11.5px; }
+      .deck-page {
+        overflow-y: hidden;
+        padding: 4px 8px 6px 8px;
+        padding-left: calc(8px + var(--sal));
+        padding-right: calc(8px + var(--sar));
+        padding-bottom: calc(6px + var(--sab));
+      }
+      .dash-shell { height: 100%; min-height: 0; }
+      .dash-col-left { width: 36%; margin-right: 8px; }
+      .studio-card { border-radius: 14px; padding: 9px 11px; }
+      .clock-card { margin-bottom: 7px; padding: 9px 11px; }
+      .clock-hm { font-size: 34px; letter-spacing: -1.4px; }
+      .clock-sec { font-size: 14px; }
+      .clock-date { font-size: 11px; margin-top: 3px; }
+      .clock-pills { display: none; }
+      .tele-head { display: none; }
+      .tele-card { padding: 8px 9px; }
+      .tele-row { margin-bottom: 6px; }
+      .tele-tile { padding: 6px 8px; margin-right: 6px; border-radius: 10px; }
+      .tile-lbl { font-size: 10.5px; }
+      .tile-val { font-size: 17px; margin: 1px 0 3px 0; }
+      .tile-sub { display: none; }
+      .bar-track { height: 5px; }
+      .media-card { padding: 10px 13px; }
+      .media-stage { margin: 5px 0; }
+      .media-art-frame { width: 92px; height: 64px; border-radius: 10px; margin-right: 11px; }
+      .media-title { font-size: 16px; max-height: 40px; }
+      .media-artist { font-size: 11.5px; margin-top: 3px; }
+      .media-album { display: none; }
+      .media-timeline-wrap { margin: 2px 0 6px 0; }
+      .timeline-hit { padding: 6px 0; }
+      .m-btn { height: 42px; border-radius: 11px; margin-right: 6px; }
+      .m-btn svg { width: 18px; height: 18px; }
+      .m-btn span { display: none; }
+      .dash-dock { height: 44px; margin-top: 7px; padding: 5px 7px; border-radius: 13px; }
+      .dock-audio-group { padding-right: 7px; margin-right: 7px; }
+      .dock-audio-group .dock-btn { -webkit-flex: 0 0 42px; flex: 0 0 42px; width: 42px; margin-right: 5px; }
+      .dock-btn-badge { width: 22px; height: 22px; margin-right: 5px; border-radius: 6px; }
+      .dock-btn-txt { font-size: 11px; }
+      body[data-layout="media_focus"] .dash-col-left { -webkit-flex: 0 0 74px; flex: 0 0 74px; margin-top: 7px; }
+      body[data-layout="media_focus"] .media-art-frame { width: 126px; height: 74px; margin-right: 14px; }
+      body[data-layout="media_focus"] .media-title { font-size: 19px; max-height: 48px; }
+      body[data-layout="media_focus"] .m-btn { height: 44px; }
+      body[data-layout="command"] .dash-cmd-area { margin-top: 7px; padding: 6px; border-radius: 14px; }
+      body[data-layout="command"] .cmd-row { margin-bottom: 6px; }
+      body[data-layout="command"] .cmd-key { padding: 0 8px; border-radius: 11px; margin-right: 6px; }
+      body[data-layout="command"] .cmd-key-icon { width: 28px; height: 28px; margin-right: 7px; border-radius: 8px; }
+      body[data-layout="command"] .cmd-key-icon svg { width: 15px; height: 15px; }
+      body[data-layout="command"] .cmd-key-lbl { font-size: 11.5px; }
+      body[data-layout="command"] .cmd-key-sub { display: none; }
+      .deck-row { margin-bottom: 6px; }
+      .deck-key { margin: 0 3px; padding: 4px; border-radius: 12px; min-height: 0; }
+      .key-icon-wrap { width: 32px; height: 32px; border-radius: 9px; margin-bottom: 4px; }
+      .key-icon-wrap svg { width: 16px; height: 16px; }
+      .key-label { font-size: 11px; }
+      .key-sub { display: none; }
+    }
+
+    /* TIER 5: Portrait Phone (max-width: 560px) */
+    @media (max-width: 560px) {
+      .deck-brand-title, .deck-host-tag { display: none; }
+      .deck-conn-pill {
+        margin-left: 0;
+        padding: 3px 7px;
+        font-size: 10.5px;
+      }
+      .seg-lbl-full { display: none; }
+      .seg-lbl-short { display: inline; }
+      .seg-switcher { margin-right: 6px; padding: 2px; }
+      .seg-btn { padding: 5px 9px; font-size: 11.5px; }
+      .seg-dot { margin-right: 5px; }
+      .mon-return-btn { padding: 0 9px; }
+      .mon-return-btn svg { margin-right: 0; }
+      .mon-return-btn .mon-btn-txt { display: none; }
+      .dash-shell { height: auto; min-height: 100%; }
+      .dash-main {
+        -webkit-flex-direction: column;
+        flex-direction: column;
+        -webkit-flex: 0 0 auto;
+        flex: 0 0 auto;
+      }
+      .dash-col-left {
+        width: 100%;
+        margin-right: 0;
+        margin-bottom: 10px;
+      }
+      .studio-card { border-radius: 16px; padding: 13px 14px; }
+      .clock-card { margin-bottom: 10px; padding: 14px 15px; }
+      .clock-hm { font-size: 46px; letter-spacing: -1.8px; }
+      .clock-sec { font-size: 18px; }
+      .clock-date { font-size: 13px; margin-top: 6px; }
+      .tele-tile { padding: 10px 11px; }
+      .tile-val { font-size: 22px; }
+      .media-art-frame { width: 96px; height: 72px; margin-right: 12px; border-radius: 12px; }
+      .media-title { font-size: 18px; max-height: 46px; }
+      .media-artist { font-size: 13px; }
+      .m-btn { height: 50px; border-radius: 13px; margin-right: 6px; }
+      .m-btn span { display: none; }
+      .m-btn.primary { -webkit-flex: 1.5; flex: 1.5; }
+      .dash-dock {
+        height: auto;
+        -webkit-flex-direction: column;
+        flex-direction: column;
+        padding: 9px;
+        margin-top: 10px;
+      }
+      .dock-audio-group {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        padding-right: 0;
+        padding-bottom: 8px;
+        margin-right: 0;
+        margin-bottom: 8px;
+      }
+      .dock-audio-group .dock-btn {
+        -webkit-flex: 1;
+        flex: 1;
+        width: auto;
+        height: 44px;
+        padding: 0 8px;
+      }
+      .dock-audio-group .dock-btn svg { margin-right: 6px; }
+      .dock-audio-group .dock-btn-txt { display: inline; font-size: 11.5px; }
+      .dock-pinned-group {
+        -webkit-flex-wrap: wrap;
+        flex-wrap: wrap;
+      }
+      .dock-pinned-group .dock-btn {
+        -webkit-flex: 0 0 calc(50% - 4px);
+        flex: 0 0 calc(50% - 4px);
+        width: calc(50% - 4px);
+        height: 46px;
+        margin-right: 8px;
+        margin-bottom: 8px;
+        -webkit-justify-content: flex-start;
+        justify-content: flex-start;
+        padding: 0 10px;
+      }
+      .dock-pinned-group .dock-btn:nth-child(2n) { margin-right: 0; }
+      .dock-pinned-group .dock-btn:nth-child(n+3) { margin-bottom: 0; }
+      /* Media Focus optimized for Portrait Phone */
+      body[data-layout="media_focus"] .dash-main {
+        -webkit-flex-direction: column;
+        flex-direction: column;
+      }
+      body[data-layout="media_focus"] .dash-col-right { -webkit-order: 1; order: 1; }
+      body[data-layout="media_focus"] .dash-col-left {
+        -webkit-order: 2;
+        order: 2;
+        -webkit-flex: 0 0 auto;
+        flex: 0 0 auto;
+        margin-top: 10px;
+        margin-bottom: 0;
+      }
+      body[data-layout="media_focus"] .tele-matrix {
+        -webkit-flex-direction: column;
+        flex-direction: column;
+      }
+      body[data-layout="media_focus"] .tele-row { margin-right: 0; margin-bottom: 8px; }
+      body[data-layout="media_focus"] .tele-row:last-child { margin-bottom: 0; }
+      body[data-layout="media_focus"] .media-stage {
+        -webkit-flex-direction: column;
+        flex-direction: column;
+        -webkit-align-items: stretch;
+        align-items: stretch;
+      }
+      body[data-layout="media_focus"] .media-art-frame {
+        width: 100%;
+        height: 156px;
+        margin-right: 0;
         margin-bottom: 12px;
       }
-      .clock-hm { font-size: 48px; }
-      .media-art-frame { width: 104px; height: 78px; margin-right: 12px; }
-      .media-title { font-size: 19px; }
-      .dash-dock { height: auto; -webkit-flex-direction: column; flex-direction: column; }
-      .dock-audio-group { width: 100%; border-right: none; padding-right: 0; margin-right: 0; margin-bottom: 8px; }
-      .dock-btn { height: 42px; }
-      .deck-host-tag, .deck-conn-pill { display: none; }
-      .deck-key { min-height: 88px; }
+      body[data-layout="media_focus"] .media-title { font-size: 21px; max-height: 54px; }
+      body[data-layout="media_focus"] .m-btn { height: 52px; }
+      /* Command Station 2x4 -> 4x2 (2 cols x 4 rows) on Portrait Phone */
+      body[data-layout="command"] .dash-col-left { width: 100%; }
+      body[data-layout="command"] .dash-cmd-area {
+        -webkit-flex: 0 0 auto;
+        flex: 0 0 auto;
+        padding: 9px;
+        margin-top: 10px;
+      }
+      body[data-layout="command"] .cmd-row {
+        -webkit-flex-wrap: wrap;
+        flex-wrap: wrap;
+        margin-bottom: 0;
+      }
+      body[data-layout="command"] .cmd-key {
+        -webkit-flex: 0 0 calc(50% - 4px);
+        flex: 0 0 calc(50% - 4px);
+        width: calc(50% - 4px);
+        height: 56px;
+        margin-right: 8px;
+        margin-bottom: 8px;
+        padding: 0 10px;
+      }
+      body[data-layout="command"] .cmd-key:nth-child(2n) { margin-right: 0; }
+      body[data-layout="command"] .cmd-row:last-child .cmd-key:nth-child(n+3) { margin-bottom: 0; }
+      /* Page 2 Stream Deck full-height snug 4x4 on Portrait Phone */
+      .deck-row { margin-bottom: 6px; }
+      .deck-key { margin: 0 3px; padding: 6px 4px; border-radius: 14px; min-height: 0; }
+      .key-icon-wrap { width: 40px; height: 40px; border-radius: 11px; margin-bottom: 6px; }
+      .key-icon-wrap svg { width: 20px; height: 20px; }
+      .key-label {
+        font-size: 11.5px;
+        line-height: 1.18;
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      .key-sub { display: none; }
     }
 
     /* Inline PIN Re-Auth Modal (shown on 403 / PIN change instead of infinite reconnect loop) */
@@ -1811,10 +2227,19 @@
       </div>
       <div class="deck-top-right">
         <div class="seg-switcher">
-          <button class="seg-btn active" id="seg-p0" onclick="goDeckPage(0)">Dashboard</button>
-          <button class="seg-btn" id="seg-p1" onclick="goDeckPage(1)">Điều khiển 16 phím</button>
+          <button class="seg-btn active" id="seg-p0" onclick="goDeckPage(0)">
+            <span class="seg-dot"></span><span class="seg-lbl-full">Dashboard</span><span class="seg-lbl-short">Home</span>
+          </button>
+          <button class="seg-btn" id="seg-p1" onclick="goDeckPage(1)">
+            <span class="seg-dot"></span><span class="seg-lbl-full">16 phím</span><span class="seg-lbl-short">16 phím</span>
+          </button>
         </div>
-        <button class="mon-return-btn" onclick="switchTab('mon')">Về màn phụ</button>
+        <button class="top-icon-btn hidden-el" id="deck-fs-btn" onclick="toggleFullscreen()" title="Toàn màn hình">
+          <svg id="deck-fs-svg" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <button class="mon-return-btn" onclick="switchTab('mon')" title="Về màn phụ">
+          <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span class="mon-btn-txt">Màn phụ</span>
+        </button>
       </div>
     </div>
 
@@ -1973,18 +2398,18 @@
                 </div>
               </div>
 
-              <!-- Bottom Control Dock (Audio + 4 Pinned Quick Shortcuts — Studio & Media Focus) -->
+              <!-- Bottom Control Dock (Compact 56px Audio + 4 Pinned Quick Shortcuts) -->
               <div class="dash-dock" id="dash-bottom-dock">
                 <div class="dock-audio-group">
-                  <button class="dock-btn" onclick="quickAudio(this, 'vol_mute')">
+                  <button class="dock-btn" onclick="quickAudio(this, 'vol_mute')" title="Tắt / Mở tiếng">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
                     <span class="dock-btn-txt">Tắt tiếng</span>
                   </button>
-                  <button class="dock-btn" onclick="quickAudio(this, 'vol_down')">
+                  <button class="dock-btn" onclick="quickAudio(this, 'vol_down')" title="Giảm âm lượng">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                     <span class="dock-btn-txt">Giảm</span>
                   </button>
-                  <button class="dock-btn" onclick="quickAudio(this, 'vol_up')">
+                  <button class="dock-btn" onclick="quickAudio(this, 'vol_up')" title="Tăng âm lượng">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                     <span class="dock-btn-txt">Tăng</span>
                   </button>
@@ -2005,12 +2430,6 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <div id="deck-pager">
-      <span class="pager-dot active" id="dot-0" onclick="goDeckPage(0)"></span>
-      <span class="pager-dot" id="dot-1" onclick="goDeckPage(1)"></span>
-      <span class="pager-hint" id="pager-hint" onclick="toggleDeckPage()">Lướt sang phải để mở bàn phím 16 nút ›</span>
     </div>
   </div>
 
@@ -2209,10 +2628,27 @@
       renderCommandGrid();
     }
 
+    var THEME_BG_COLORS = {
+      obsidian: '#101114',
+      midnight: '#090c13',
+      paper: '#f2efe9',
+      matcha: '#0b1310',
+      sakura: '#140e16',
+      cyber: '#08090a'
+    };
+
+    function syncThemeColorMeta(theme) {
+      var meta = document.getElementById('meta-theme-color');
+      if (meta) {
+        meta.setAttribute('content', THEME_BG_COLORS[theme] || '#101114');
+      }
+    }
+
     function applyUiConfig(cfg) {
       if (!cfg) return;
       if (cfg.theme) {
         document.body.setAttribute('data-theme', cfg.theme);
+        syncThemeColorMeta(cfg.theme);
         try { localStorage.setItem('streamdesk_theme', cfg.theme); } catch (e) {}
       }
       if (cfg.buttons && cfg.buttons.length) {
@@ -2705,18 +3141,72 @@
       deckPage = idx ? 1 : 0;
       deckTrack.className = '';
       applyDeckOffset(0);
-      document.getElementById('seg-p0').className = deckPage === 0 ? 'seg-btn active' : 'seg-btn';
-      document.getElementById('seg-p1').className = deckPage === 1 ? 'seg-btn active' : 'seg-btn';
-      document.getElementById('dot-0').className = deckPage === 0 ? 'pager-dot active' : 'pager-dot';
-      document.getElementById('dot-1').className = deckPage === 1 ? 'pager-dot active' : 'pager-dot';
-      document.getElementById('pager-hint').innerHTML = deckPage === 0
-        ? 'Lướt sang phải để mở bàn phím 16 nút ›'
-        : '‹ Lướt sang trái để quay lại Dashboard';
+      var p0 = document.getElementById('seg-p0');
+      var p1 = document.getElementById('seg-p1');
+      if (p0) p0.className = deckPage === 0 ? 'seg-btn active' : 'seg-btn';
+      if (p1) p1.className = deckPage === 1 ? 'seg-btn active' : 'seg-btn';
     }
 
     function toggleDeckPage() {
       goDeckPage(deckPage === 0 ? 1 : 0);
     }
+
+    function isFullscreenSupported() {
+      if (isNativeApp) return false;
+      var root = document.documentElement;
+      return !!(root && (typeof root.requestFullscreen === 'function' || typeof root.webkitRequestFullscreen === 'function'));
+    }
+
+    function isInFullscreen() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function updateFullscreenUi() {
+      var btn = document.getElementById('deck-fs-btn');
+      var svg = document.getElementById('deck-fs-svg');
+      if (!btn) return;
+      if (!isFullscreenSupported()) {
+        btn.className = 'top-icon-btn hidden-el';
+        return;
+      }
+      var active = isInFullscreen();
+      btn.className = active ? 'top-icon-btn active' : 'top-icon-btn';
+      btn.title = active ? 'Thoát toàn màn hình' : 'Toàn màn hình';
+      if (svg) {
+        svg.innerHTML = active
+          ? '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>'
+          : '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+      }
+    }
+
+    function toggleFullscreen() {
+      if (!isFullscreenSupported()) return;
+      var root = document.documentElement;
+      try {
+        if (isInFullscreen()) {
+          if (typeof document.exitFullscreen === 'function') {
+            document.exitFullscreen();
+          } else if (typeof document.webkitExitFullscreen === 'function') {
+            document.webkitExitFullscreen();
+          }
+        } else {
+          if (typeof root.requestFullscreen === 'function') {
+            root.requestFullscreen();
+          } else if (typeof root.webkitRequestFullscreen === 'function') {
+            root.webkitRequestFullscreen();
+          }
+        }
+      } catch (e) {}
+    }
+
+    document.addEventListener('fullscreenchange', function () {
+      updateFullscreenUi();
+      setTimeout(fitCanvasToViewport, 60);
+    }, false);
+    document.addEventListener('webkitfullscreenchange', function () {
+      updateFullscreenUi();
+      setTimeout(fitCanvasToViewport, 60);
+    }, false);
 
     deckViewport.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1) return;
@@ -2760,6 +3250,14 @@
       } else if ((fastSwipe || farSwipe) && swipeDx > 0 && deckPage === 1) {
         goDeckPage(0);
       } else {
+        goDeckPage(deckPage);
+      }
+      swipeMode = 0;
+      swipeDx = 0;
+    }, false);
+
+    deckViewport.addEventListener('touchcancel', function () {
+      if (swipeMode === 1) {
         goDeckPage(deckPage);
       }
       swipeMode = 0;
@@ -3743,7 +4241,10 @@
 
     applyGearPosFromRel();
     fitCanvasToViewport();
+    updateFullscreenUi();
+    syncThemeColorMeta(document.body.getAttribute('data-theme') || 'obsidian');
     window.addEventListener('load', function () {
+      updateFullscreenUi();
       applyGearPosFromRel();
       positionToolbarNearGear();
       setTimeout(connectWebSocket, 50);

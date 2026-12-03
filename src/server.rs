@@ -28,6 +28,25 @@ use tokio::sync::{broadcast, Notify};
 const INDEX_HTML: &str = include_str!("web/index.html");
 const APP_ICON_PNG: &[u8] = include_bytes!("web/icon.png");
 
+const MANIFEST_JSON: &str = r##"{
+  "name": "StreamDesk Studio",
+  "short_name": "StreamDesk",
+  "description": "Màn hình phụ & Stream Deck 60 FPS không dây/USB",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "192x192 512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}"##;
+
 const LOGIN_HTML: &str = r#"<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -788,6 +807,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
     Router::new()
         .route("/", get(route_index))
         .route("/icon.png", get(route_icon))
+        .route("/manifest.json", get(route_manifest))
         .route("/api/auth", post(route_auth))
         .route("/api/status", get(route_status))
         .route("/api/ui-config", get(route_ui_config))
@@ -883,6 +903,17 @@ async fn route_icon() -> Response {
     (
         [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")],
         APP_ICON_PNG,
+    )
+        .into_response()
+}
+
+async fn route_manifest() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/manifest+json; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        MANIFEST_JSON,
     )
         .into_response()
 }
