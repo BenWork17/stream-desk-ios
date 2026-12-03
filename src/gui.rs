@@ -831,10 +831,16 @@ impl StreamDeskGui {
         status: &crate::server::EngineStatus,
         full_url: &str,
     ) {
+        let card_h = (ui.available_height() - 38.0).max(340.0);
         ui.columns(2, |cols| {
-            // Left: Stream & Display Controls
+            // Left: Stream & Display Controls (ScrollArea prevents bottom clipping on 125-150% DPI laptops)
             panel_card(pal).show(&mut cols[0], |ui| {
-                ui.set_min_height(500.0);
+                ui.set_min_height(card_h);
+                egui::ScrollArea::vertical()
+                    .id_salt("connect_left_scroll")
+                    .max_height(card_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("Kết nối & Màn hình phát")
                         .size(17.0)
@@ -1203,36 +1209,40 @@ impl StreamDeskGui {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.cfg.cf_domain)
                                     .hint_text("https://ipad.tenmien.com")
-                                    .desired_width(ui.available_width()),
+                                    .desired_width(ui.available_width().max(80.0)),
                             );
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new("Token:  ").color(pal.ink_2));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.cfg.cf_token)
-                                    .password(true)
-                                    .hint_text("eyJhIjo...")
-                                    .desired_width(ui.available_width() - 78.0),
-                            );
-                            if ui.button("Áp dụng").clicked() {
-                                self.save_cfg();
-                                self.restart_tunnel_if_needed();
-                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button("Áp dụng").clicked() {
+                                    self.save_cfg();
+                                    self.restart_tunnel_if_needed();
+                                }
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.cfg.cf_token)
+                                        .password(true)
+                                        .hint_text("eyJhIjo...")
+                                        .desired_width(ui.available_width().max(80.0)),
+                                );
+                            });
                         });
                     }
                     NetMode::NgrokStatic => {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new("Domain:").color(pal.ink_2));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.cfg.ngrok_domain)
-                                    .hint_text("ten-ban.ngrok-free.app")
-                                    .desired_width(ui.available_width() - 78.0),
-                            );
-                            if ui.button("Áp dụng").clicked() {
-                                self.save_cfg();
-                                self.restart_tunnel_if_needed();
-                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button("Áp dụng").clicked() {
+                                    self.save_cfg();
+                                    self.restart_tunnel_if_needed();
+                                }
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.cfg.ngrok_domain)
+                                        .hint_text("ten-ban.ngrok-free.app")
+                                        .desired_width(ui.available_width().max(80.0)),
+                                );
+                            });
                         });
                     }
                     NetMode::LanMdns => {
@@ -1254,11 +1264,17 @@ impl StreamDeskGui {
                         );
                     }
                 }
+                });
             });
 
             // Right: USB-C to Lightning Live Card OR Elevated QR Pairing Card
             panel_card(pal).show(&mut cols[1], |ui| {
-                ui.set_min_height(500.0);
+                ui.set_min_height(card_h);
+                egui::ScrollArea::vertical()
+                    .id_salt("connect_right_scroll")
+                    .max_height(card_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                 if self.cfg.mode == NetMode::UsbLightning {
                     let usb = self.engine.get_usb_status();
                     ui.label(
@@ -1427,10 +1443,13 @@ impl StreamDeskGui {
                         .stroke(egui::Stroke::new(1.0_f32, pal.border))
                         .inner_margin(egui::Margin::same(10))
                         .show(ui, |ui| {
+                            let qr_sz = (ui.available_width() * 0.56)
+                                .min((card_h * 0.46).max(190.0))
+                                .clamp(196.0, 290.0);
                             if let Some(tex) = &self.qr_texture {
-                                ui.image((tex.id(), egui::vec2(204.0, 204.0)));
+                                ui.image((tex.id(), egui::vec2(qr_sz, qr_sz)));
                             } else {
-                                ui.allocate_ui(egui::vec2(204.0, 204.0), |ui| {
+                                ui.allocate_ui(egui::vec2(qr_sz, qr_sz), |ui| {
                                     ui.centered_and_justified(|ui| {
                                         ui.label(
                                             egui::RichText::new("Đang tạo mã QR...")
@@ -1505,6 +1524,7 @@ impl StreamDeskGui {
                     ctx.copy_text(full_url.to_string());
                     self.set_log("Đã sao chép link kèm mã PIN vào Clipboard.");
                 }
+                });
             });
         });
     }
@@ -1524,10 +1544,11 @@ impl StreamDeskGui {
             }
         }
 
+        let card_h = (ui.available_height() - 38.0).max(340.0);
         ui.columns(2, |cols| {
             // Left: iPad 4:3 Dashboard Customizer (Layouts, Media Artwork, Clock, Pinned Keys, 6 Themes)
             panel_card(pal).show(&mut cols[0], |ui| {
-                ui.set_min_height(500.0);
+                ui.set_min_height(card_h);
                 ui.label(
                     egui::RichText::new("Tùy biến Dashboard iPad 4:3")
                         .size(16.5)
@@ -1543,6 +1564,8 @@ impl StreamDeskGui {
 
                 egui::ScrollArea::vertical()
                     .id_salt("ipad_customizer_scroll")
+                    .max_height((card_h - 56.0).max(200.0))
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         // 1. 3 Visual iPad 4:3 Layout Cards
                         ui.label(
@@ -1918,7 +1941,7 @@ impl StreamDeskGui {
 
             // Right: Exact 4:3 Landscape iPad Live Preview (with REAL live video artwork texture!)
             panel_card(pal).show(&mut cols[1], |ui| {
-                ui.set_min_height(500.0);
+                ui.set_min_height(card_h);
                 let layout_name = DASH_LAYOUTS
                     .iter()
                     .find(|(id, _, _)| *id == self.cfg.dashboard.layout)
@@ -1966,9 +1989,22 @@ impl StreamDeskGui {
                 ui.add_space(12.0);
                 let tele = self.engine.get_telemetry();
                 let avail_w = ui.available_width();
-                let mockup_h = (avail_w * 0.75).clamp(250.0, 340.0);
-                let (outer_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(avail_w, mockup_h), egui::Sense::hover());
+                let max_h = (card_h - 148.0).max(220.0);
+                let preview_w = avail_w.min(max_h * 4.0 / 3.0).max(260.0).min(avail_w);
+                let preview_h = preview_w * 0.75;
+                let outer_rect = ui
+                    .horizontal(|ui| {
+                        let pad_x = ((avail_w - preview_w) * 0.5).max(0.0);
+                        if pad_x > 0.5 {
+                            ui.add_space(pad_x);
+                        }
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::vec2(preview_w, preview_h),
+                            egui::Sense::hover(),
+                        );
+                        r
+                    })
+                    .inner;
 
                 let p = ui.painter();
                 // Hardware 4:3 iPad Frame
@@ -2056,20 +2092,23 @@ impl StreamDeskGui {
                         mobile_pal.ink_2
                     };
                     let pad = 8.0;
-                    let art_w = if wide {
+                    let sc = (rect.width() / 220.0).clamp(0.9, 1.75);
+                    let base_w = if wide {
                         78.0
                     } else if compact {
                         44.0
                     } else {
                         54.0
                     };
-                    let art_h = if wide {
+                    let base_h = if wide {
                         48.0
                     } else if compact {
                         32.0
                     } else {
                         38.0
                     };
+                    let art_h = (base_h * sc).min((rect.height() * 0.44).max(28.0));
+                    let art_w = (base_w * (art_h / base_h)).min(rect.width() * 0.42);
                     let art_rect = egui::Rect::from_min_size(
                         egui::pos2(rect.min.x + pad, rect.min.y + pad + 12.0),
                         egui::vec2(art_w, art_h),
@@ -2535,10 +2574,16 @@ impl StreamDeskGui {
             .selected_btn_idx
             .min(self.cfg.deck_buttons.len().saturating_sub(1));
 
+        let card_h = (ui.available_height() - 38.0).max(340.0);
         ui.columns(2, |cols| {
             // Left: Interactive 4x4 Button Matrix + Personal Saved Websites Library
             panel_card(pal).show(&mut cols[0], |ui| {
-                ui.set_min_height(500.0);
+                ui.set_min_height(card_h);
+                egui::ScrollArea::vertical()
+                    .id_salt("buttons_left_scroll")
+                    .max_height(card_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
@@ -2566,7 +2611,9 @@ impl StreamDeskGui {
                 let avail_w = ui.available_width();
                 let gap = 6.0;
                 let cell_w = ((avail_w - gap * 3.0) / 4.0).max(70.0);
-                let cell_h = 66.0;
+                let cell_h = ((card_h - 245.0) / 4.0).clamp(62.0, 106.0);
+                let label_chars = ((cell_w - 14.0) / 6.8).clamp(10.0, 22.0) as usize;
+                let sub_chars = ((cell_w - 14.0) / 5.8).clamp(12.0, 26.0) as usize;
 
                 for row in 0..4 {
                     ui.horizontal(|ui| {
@@ -2623,14 +2670,14 @@ impl StreamDeskGui {
                             p.text(
                                 egui::pos2(rect.center().x, rect.center().y + 3.0),
                                 egui::Align2::CENTER_CENTER,
-                                truncate_chars(&btn.label, 11),
+                                truncate_chars(&btn.label, label_chars),
                                 egui::FontId::proportional(11.8),
                                 pal.ink,
                             );
                             p.text(
                                 egui::pos2(rect.center().x, rect.max.y - 12.0),
                                 egui::Align2::CENTER_CENTER,
-                                truncate_chars(&btn.sub, 13),
+                                truncate_chars(&btn.sub, sub_chars),
                                 egui::FontId::proportional(9.0),
                                 pal.ink_2,
                             );
@@ -2661,9 +2708,10 @@ impl StreamDeskGui {
 
                 let mut assign_site: Option<SavedWebsite> = None;
                 let mut remove_site_idx: Option<usize> = None;
+                let sites_h = (card_h - 4.0 * (cell_h + gap) - 165.0).clamp(84.0, 220.0);
                 egui::ScrollArea::vertical()
                     .id_salt("saved_sites_scroll")
-                    .max_height(88.0)
+                    .max_height(sites_h)
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
@@ -2736,76 +2784,89 @@ impl StreamDeskGui {
                 }
 
                 ui.add_space(8.0);
-                // Inline "+ Add Your Own Website" bar
+                // Inline "+ Add Your Own Website" bar (DPI-safe RTL trailing button)
+                let mut add_web_clicked = false;
                 ui.horizontal(|ui| {
+                    let name_w = (ui.available_width() * 0.28).clamp(96.0, 150.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.new_web_name)
                             .hint_text("Tên web (vd: Shopee)")
-                            .desired_width(115.0),
+                            .desired_width(name_w),
                     );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_web_url)
-                            .hint_text("Link (vd: shopee.vn)")
-                            .desired_width((ui.available_width() - 96.0).max(100.0)),
-                    );
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("+ Lưu & Gán")
-                                    .size(11.5)
-                                    .strong()
-                                    .color(pal.accent_ink),
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("+ Lưu & Gán")
+                                        .size(11.5)
+                                        .strong()
+                                        .color(pal.accent_ink),
+                                )
+                                .fill(pal.accent)
+                                .corner_radius(8.0),
                             )
-                            .fill(pal.accent)
-                            .corner_radius(8.0),
-                        )
-                        .clicked()
-                    {
-                        let url_clean = normalize_url(&self.new_web_url);
-                        if !url_clean.is_empty() {
-                            let label_clean = if self.new_web_name.trim().is_empty() {
-                                short_domain(&url_clean)
-                            } else {
-                                self.new_web_name.trim().to_string()
-                            };
-                            let (guess_icon, guess_accent) = guess_web_style(&url_clean);
-                            let entry = SavedWebsite {
-                                name: label_clean.clone(),
-                                url: url_clean.clone(),
-                                icon: guess_icon.to_string(),
-                                accent: guess_accent.to_string(),
-                            };
-                            if !self
-                                .cfg
-                                .saved_websites
-                                .iter()
-                                .any(|w| w.url.eq_ignore_ascii_case(&url_clean))
-                            {
-                                self.cfg.saved_websites.push(entry.clone());
-                            }
-                            let b = &mut self.cfg.deck_buttons[idx];
-                            b.label = entry.name.clone();
-                            b.sub = short_domain(&url_clean);
-                            b.icon = entry.icon;
-                            b.accent = entry.accent;
-                            b.action = format!("open:{}", url_clean);
-                            self.btn_editor_mode = 0;
-                            self.new_web_name.clear();
-                            self.new_web_url.clear();
-                            changed = true;
-                            self.set_log(format!(
-                                "Đã lưu '{}' và gán vào phím #{} — tự đồng bộ sang iPad!",
-                                label_clean,
-                                idx + 1
-                            ));
+                            .clicked()
+                        {
+                            add_web_clicked = true;
                         }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_web_url)
+                                .hint_text("Link (vd: shopee.vn)")
+                                .desired_width(ui.available_width().max(80.0)),
+                        );
+                    });
+                });
+                if add_web_clicked {
+                    let url_clean = normalize_url(&self.new_web_url);
+                    if !url_clean.is_empty() {
+                        let label_clean = if self.new_web_name.trim().is_empty() {
+                            short_domain(&url_clean)
+                        } else {
+                            self.new_web_name.trim().to_string()
+                        };
+                        let (guess_icon, guess_accent) = guess_web_style(&url_clean);
+                        let entry = SavedWebsite {
+                            name: label_clean.clone(),
+                            url: url_clean.clone(),
+                            icon: guess_icon.to_string(),
+                            accent: guess_accent.to_string(),
+                        };
+                        if !self
+                            .cfg
+                            .saved_websites
+                            .iter()
+                            .any(|w| w.url.eq_ignore_ascii_case(&url_clean))
+                        {
+                            self.cfg.saved_websites.push(entry.clone());
+                        }
+                        let b = &mut self.cfg.deck_buttons[idx];
+                        b.label = entry.name.clone();
+                        b.sub = short_domain(&url_clean);
+                        b.icon = entry.icon;
+                        b.accent = entry.accent;
+                        b.action = format!("open:{}", url_clean);
+                        self.btn_editor_mode = 0;
+                        self.new_web_name.clear();
+                        self.new_web_url.clear();
+                        changed = true;
+                        self.set_log(format!(
+                            "Đã lưu '{}' và gán vào phím #{} — tự đồng bộ sang iPad!",
+                            label_clean,
+                            idx + 1
+                        ));
                     }
+                }
                 });
             });
 
             // Right: Button Inspector (3 Clean Modes: Mở trang web / Phím tắt PC / Mở ứng dụng)
             panel_card(pal).show(&mut cols[1], |ui| {
-                ui.set_min_height(500.0);
+                ui.set_min_height(card_h);
+                egui::ScrollArea::vertical()
+                    .id_salt("buttons_right_scroll")
+                    .max_height(card_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(format!("Chỉnh sửa phím #{}", idx + 1))
@@ -2825,7 +2886,8 @@ impl StreamDeskGui {
                 });
                 ui.add_space(10.0);
 
-                // 3-Mode Action Type Segmented Bar
+                // 3-Mode Action Type Segmented Bar (fluid equal-width segments)
+                let seg_w = ((ui.available_width() - 16.0) / 3.0).max(88.0);
                 ui.horizontal(|ui| {
                     let modes = [(0u8, "Mở trang web"), (1u8, "Phím tắt PC"), (2u8, "Mở ứng dụng")];
                     for (m, lbl) in modes {
@@ -2838,7 +2900,7 @@ impl StreamDeskGui {
                         )
                         .fill(if active { pal.accent } else { pal.surface_2 })
                         .corner_radius(9.0)
-                        .min_size(egui::vec2(102.0, 30.0));
+                        .min_size(egui::vec2(seg_w, 32.0));
                         if ui.add(pill).clicked() {
                             self.btn_editor_mode = m;
                         }
@@ -3075,6 +3137,7 @@ impl StreamDeskGui {
                         }
                     }
                 });
+                });
             });
         });
 
@@ -3086,9 +3149,15 @@ impl StreamDeskGui {
 
     fn render_system_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
         let vdd = self.engine.get_vdd_health();
+        let card_h = (ui.available_height() - 38.0).max(340.0);
         ui.columns(2, |cols| {
             panel_card(pal).show(&mut cols[0], |ui| {
-                ui.set_min_height(460.0);
+                ui.set_min_height(card_h);
+                egui::ScrollArea::vertical()
+                    .id_salt("system_left_scroll")
+                    .max_height(card_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("Màn hình ảo & Hệ thống Windows")
                         .size(16.5)
@@ -3282,10 +3351,16 @@ impl StreamDeskGui {
                     shell_execute("runas", "cmd.exe", &params, "");
                     self.set_log("Đã mở tường lửa Windows cho cổng 8585.");
                 }
+                });
             });
 
             panel_card(pal).show(&mut cols[1], |ui| {
-                ui.set_min_height(460.0);
+                ui.set_min_height(card_h);
+                egui::ScrollArea::vertical()
+                    .id_salt("system_right_scroll")
+                    .max_height(card_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("Tối ưu DWM & Chống tụt FPS 2 màn chính")
                         .size(16.0)
@@ -3443,6 +3518,7 @@ impl StreamDeskGui {
                         });
                     ui.add_space(8.0);
                 }
+                });
             });
         });
     }
