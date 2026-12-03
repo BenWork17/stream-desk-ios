@@ -364,12 +364,16 @@ class H264SurfaceDecoder(
             }
             if (!drainedAny) {
                 val waitMs = if (hasCodec) 3L else 30L
+                var interrupted = false
                 synchronized(drainSignal) {
                     try {
                         drainSignal.wait(waitMs)
                     } catch (_: InterruptedException) {
-                        break
+                        interrupted = true
                     }
+                }
+                if (interrupted) {
+                    break
                 }
             }
         }
