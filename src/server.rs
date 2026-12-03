@@ -1,7 +1,7 @@
 use crate::config::MobileUiConfig;
 use crate::telemetry::{
-    execute_media_command, read_system_snapshot, CpuSampler, GpuSampler, MediaInfo,
-    MediaThumbnail, MediaWatcher, SystemTelemetry,
+    execute_media_command, is_media_action, read_system_snapshot, CpuSampler, GpuSampler,
+    MediaCmd, MediaInfo, MediaThumbnail, MediaWatcher, SystemTelemetry,
 };
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
@@ -103,6 +103,7 @@ pub struct SharedEngine {
     pub telemetry: RwLock<SystemTelemetry>,
     pub media_slot: Arc<RwLock<MediaInfo>>,
     pub media_thumb: Arc<RwLock<MediaThumbnail>>,
+    media_cmd_tx: RwLock<Option<std::sync::mpsc::Sender<MediaCmd>>>,
     pub usb_mgr: Arc<UsbBridgeManager>,
     frames: RwLock<FrameStore>,
     frame_notify: Notify,
@@ -153,6 +154,7 @@ impl SharedEngine {
             telemetry: RwLock::new(init_tele),
             media_slot: Arc::new(RwLock::new(MediaInfo::default())),
             media_thumb: Arc::new(RwLock::new(MediaThumbnail::default())),
+            media_cmd_tx: RwLock::new(None),
             usb_mgr: UsbBridgeManager::new(),
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
@@ -344,17 +346,53 @@ impl SharedEngine {
         }
     }
 
+    pub fn dispatch_deck_action(&self, act: &str) {
+        if is_media_action(act) {
+            let sent = {
+                let guard = self.media_cmd_tx.read().unwrap();
+                if let Some(tx) = guard.as_ref() {
+                    let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
+                    if tx
+                        .send(MediaCmd {
+                            action: act.to_string(),
+                            reply: reply_tx,
+                        })
+                        .is_ok()
+                    {
+                        self.wake_idle();
+                        Some(reply_rx)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some(reply_rx) = sent {
+                if reply_rx.recv_timeout(Duration::from_millis(450)).unwrap_or(false) {
+                    return;
+                }
+            } else if execute_media_command(act) {
+                return;
+            }
+        }
+        handle_deck_action(act);
+    }
+
     pub fn spawn_telemetry_thread(self: &Arc<Self>) -> std::thread::JoinHandle<()> {
         let eng = Arc::clone(self);
         std::thread::spawn(move || {
             let mut cpu = CpuSampler::new();
             let mut gpu = GpuSampler::new();
+            let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<MediaCmd>();
+            *eng.media_cmd_tx.write().unwrap() = Some(cmd_tx);
             let eng_act = Arc::clone(&eng);
             let media_watcher = MediaWatcher::spawn(
                 Arc::clone(&eng.media_slot),
                 Arc::clone(&eng.media_thumb),
                 Arc::clone(&eng.idle_wake),
                 Arc::new(move || eng_act.is_active()),
+                cmd_rx,
             );
             let mut last_broadcast = Instant::now() - Duration::from_secs(10);
             let mut tick_count: u64 = 0;
@@ -420,6 +458,7 @@ impl SharedEngine {
             }
 
             media_watcher.stop();
+            *eng.media_cmd_tx.write().unwrap() = None;
         })
     }
 
@@ -644,21 +683,49 @@ async fn route_media_thumbnail(
         return StatusCode::FORBIDDEN.into_response();
     }
     let thumb = eng.get_media_thumbnail();
-    if thumb.bytes.is_empty() {
+    let is_bg = query.get("bg").map(|s| s == "1").unwrap_or(false);
+    let data = if is_bg && !thumb.bg_bytes.is_empty() {
+        thumb.bg_bytes
+    } else {
+        thumb.bytes
+    };
+    if data.is_empty() {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    let etag = format!("\"sd-thumb-{}-{}\"", thumb.rev, if is_bg { "bg" } else { "fg" });
+    let cache_ctrl = if query.contains_key("rev") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "public, max-age=300"
+    };
+    if let Some(inm) = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        if inm.trim() == etag {
+            let mut resp = StatusCode::NOT_MODIFIED.into_response();
+            if let Ok(hv) = header::HeaderValue::from_str(&etag) {
+                resp.headers_mut().insert(header::ETAG, hv);
+            }
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                header::HeaderValue::from_static(cache_ctrl),
+            );
+            return resp;
+        }
     }
     let ctype = if thumb.content_type.is_empty() {
         "image/jpeg".to_string()
     } else {
         thumb.content_type
     };
-    let mut resp = thumb.bytes.into_response();
+    let mut resp = data.into_response();
     if let Ok(hv) = header::HeaderValue::from_str(&ctype) {
         resp.headers_mut().insert(header::CONTENT_TYPE, hv);
     }
+    if let Ok(hv) = header::HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(header::ETAG, hv);
+    }
     resp.headers_mut().insert(
         header::CACHE_CONTROL,
-        header::HeaderValue::from_static("public, max-age=300"),
+        header::HeaderValue::from_static(cache_ctrl),
     );
     resp
 }
@@ -726,12 +793,6 @@ struct DeckReq {
     action: String,
 }
 
-fn dispatch_deck_action(act: &str) {
-    if !execute_media_command(act) {
-        handle_deck_action(act);
-    }
-}
-
 async fn route_deck(
     State(eng): State<Arc<SharedEngine>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -743,7 +804,8 @@ async fn route_deck(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let act = body.action;
-    let _ = tokio::task::spawn_blocking(move || dispatch_deck_action(&act)).await;
+    let eng_c = Arc::clone(&eng);
+    let _ = tokio::task::spawn_blocking(move || eng_c.dispatch_deck_action(&act)).await;
     Json(serde_json::json!({"ok": true})).into_response()
 }
 
@@ -839,7 +901,8 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                         "deck" => {
                             if let Some(act) = val.get("action").and_then(|v| v.as_str()) {
                                 let act_s = act.to_string();
-                                tokio::task::spawn_blocking(move || dispatch_deck_action(&act_s));
+                                let eng_d = Arc::clone(&eng_recv);
+                                tokio::task::spawn_blocking(move || eng_d.dispatch_deck_action(&act_s));
                             }
                         }
                         "config" => {

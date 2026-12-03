@@ -68,6 +68,12 @@ pub struct MediaThumbnail {
     pub rev: u64,
     pub content_type: String,
     pub bytes: Vec<u8>,
+    pub bg_bytes: Vec<u8>,
+}
+
+pub struct MediaCmd {
+    pub action: String,
+    pub reply: std::sync::mpsc::SyncSender<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -509,30 +515,81 @@ fn read_timeline(
     (pos_secs, dur_secs, start_100ns, end_100ns, live_pos_100ns)
 }
 
-/// Execute native Windows GSMTC transport & seek commands (`play_pause`, `prev_track`,
-/// `next_track`, `media_seek_rel:<delta_secs>`, `media_seek_abs:<target_secs>`).
-/// Returns `true` if handled via GSMTC, or `false` so caller can fall back to `SendInput`.
-pub fn execute_media_command(action: &str) -> bool {
-    let is_media_action = action == "play_pause"
+fn transcode_media_thumbnails(raw_bytes: &[u8], raw_mime: &str) -> Option<(String, Vec<u8>, Vec<u8>)> {
+    if let Ok(dyn_img) = image::load_from_memory(raw_bytes) {
+        // 1. Primary sharp JPEG <= 480x320 Q=85 (~18 KB) — guarantees 100% iOS 12.5.8 WebKit
+        //    compatibility even when Chrome/Edge YouTube GSMTC returns WebP!
+        let fg_img = if dyn_img.width() > 480 || dyn_img.height() > 320 {
+            dyn_img.thumbnail(480, 320)
+        } else {
+            dyn_img.clone()
+        };
+        let fg_rgb = fg_img.to_rgb8();
+        let mut fg_jpg = Vec::with_capacity(24 * 1024);
+        let fg_ok = jpeg_encoder::Encoder::new(&mut fg_jpg, 85)
+            .encode(
+                fg_rgb.as_raw(),
+                fg_rgb.width() as u16,
+                fg_rgb.height() as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .is_ok();
+
+        // 2. Tiny 64x48 pre-blurred, saturated, dimmed JPEG (~2 KB) for ambient card backdrop,
+        //    eliminating real-time CSS `blur(26px)` GPU stall on Apple A7!
+        let small = dyn_img
+            .resize_to_fill(64, 48, image::imageops::FilterType::Triangle)
+            .to_rgb8();
+        let mut blurred = image::imageops::blur(&small, 2.8);
+        for px in blurred.chunks_exact_mut(3) {
+            let r = px[0] as f32;
+            let g = px[1] as f32;
+            let b = px[2] as f32;
+            let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+            px[0] = ((luma + (r - luma) * 1.42) * 0.52).clamp(0.0, 255.0) as u8;
+            px[1] = ((luma + (g - luma) * 1.42) * 0.52).clamp(0.0, 255.0) as u8;
+            px[2] = ((luma + (b - luma) * 1.42) * 0.52).clamp(0.0, 255.0) as u8;
+        }
+        let mut bg_jpg = Vec::with_capacity(4 * 1024);
+        let bg_ok = jpeg_encoder::Encoder::new(&mut bg_jpg, 76)
+            .encode(
+                blurred.as_raw(),
+                blurred.width() as u16,
+                blurred.height() as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .is_ok();
+
+        if fg_ok && !fg_jpg.is_empty() {
+            let bg_final = if bg_ok && !bg_jpg.is_empty() {
+                bg_jpg
+            } else {
+                fg_jpg.clone()
+            };
+            return Some(("image/jpeg".to_string(), fg_jpg, bg_final));
+        }
+    }
+
+    // Never emit WebP raw bytes to iOS 12 Safari; allow safe JPEG/PNG fallback only
+    if raw_mime == "image/jpeg" || raw_mime == "image/png" {
+        return Some((raw_mime.to_string(), raw_bytes.to_vec(), raw_bytes.to_vec()));
+    }
+    None
+}
+
+pub fn is_media_action(action: &str) -> bool {
+    action == "play_pause"
         || action == "next_track"
         || action == "prev_track"
         || action.starts_with("media_seek_rel:")
-        || action.starts_with("media_seek_abs:");
-    if !is_media_action {
-        return false;
-    }
+        || action.starts_with("media_seek_abs:")
+}
 
-    unsafe {
-        let _ = RoInitialize(RO_INIT_MULTITHREADED);
-    }
-
-    let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
-        return false;
-    };
-    let Ok(mgr) = op.get() else {
-        return false;
-    };
-    let Some(session) = pick_best_session(&mgr) else {
+fn execute_media_command_with_mgr(
+    mgr: &GlobalSystemMediaTransportControlsSessionManager,
+    action: &str,
+) -> bool {
+    let Some(session) = pick_best_session(mgr) else {
         return false;
     };
 
@@ -597,6 +654,27 @@ pub fn execute_media_command(action: &str) -> bool {
     }
 }
 
+/// Execute native Windows GSMTC transport & seek commands (`play_pause`, `prev_track`,
+/// `next_track`, `media_seek_rel:<delta_secs>`, `media_seek_abs:<target_secs>`).
+/// Returns `true` if handled via GSMTC, or `false` so caller can fall back to `SendInput`.
+pub fn execute_media_command(action: &str) -> bool {
+    if !is_media_action(action) {
+        return false;
+    }
+
+    unsafe {
+        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+    }
+
+    let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
+        return false;
+    };
+    let Ok(mgr) = op.get() else {
+        return false;
+    };
+    execute_media_command_with_mgr(&mgr, action)
+}
+
 /// Probe native WinRT GSMTC availability (used by `--self-test`).
 pub fn probe_native_gsmtc() -> bool {
     unsafe {
@@ -621,6 +699,7 @@ impl MediaWatcher {
         thumb_slot: Arc<RwLock<MediaThumbnail>>,
         idle_wake: Arc<(Mutex<u64>, Condvar)>,
         is_active: Arc<dyn Fn() -> bool + Send + Sync>,
+        cmd_rx: std::sync::mpsc::Receiver<MediaCmd>,
     ) -> Self {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_c = Arc::clone(&stop_flag);
@@ -636,16 +715,37 @@ impl MediaWatcher {
             let mut last_thumb_hash: u64 = 0;
             let mut thumb_rev: u64 = 0;
             let mut has_thumb = false;
+            let mut thumb_retries: u8 = 0;
             let mut last_thumb_probe = Instant::now() - Duration::from_secs(10);
 
             while !stop_c.load(Ordering::Relaxed) {
-                if !is_active() {
+                let mut pending_cmds: Vec<MediaCmd> = Vec::new();
+                while let Ok(cmd) = cmd_rx.try_recv() {
+                    pending_cmds.push(cmd);
+                }
+
+                if !is_active() && pending_cmds.is_empty() {
                     let (lock, cv) = &*idle_c;
                     let mut g = lock.lock().unwrap();
                     while !stop_c.load(Ordering::Relaxed) && !is_active() {
-                        g = cv.wait(g).unwrap();
+                        match cmd_rx.try_recv() {
+                            Ok(cmd) => {
+                                pending_cmds.push(cmd);
+                                break;
+                            }
+                            Err(_) => {
+                                g = cv.wait(g).unwrap();
+                            }
+                        }
+                    }
+                    drop(g);
+                    while let Ok(cmd) = cmd_rx.try_recv() {
+                        pending_cmds.push(cmd);
                     }
                     if stop_c.load(Ordering::Relaxed) {
+                        for cmd in pending_cmds {
+                            let _ = cmd.reply.send(false);
+                        }
                         break;
                     }
                 }
@@ -658,6 +758,9 @@ impl MediaWatcher {
                         }
                     }
                     if mgr_opt.is_none() {
+                        for cmd in pending_cmds {
+                            let _ = cmd.reply.send(false);
+                        }
                         let (lock, cv) = &*idle_c;
                         let g = lock.lock().unwrap();
                         if !stop_c.load(Ordering::Relaxed) {
@@ -668,6 +771,18 @@ impl MediaWatcher {
                 }
 
                 let mgr = mgr_opt.as_ref().unwrap();
+                let mut ran_cmd = false;
+                for cmd in pending_cmds {
+                    let ok = execute_media_command_with_mgr(mgr, &cmd.action);
+                    let _ = cmd.reply.send(ok);
+                    if ok {
+                        ran_cmd = true;
+                    }
+                }
+                if ran_cmd {
+                    // Brief pause so Chrome/Spotify updates GSMTC state before we push fresh MediaInfo
+                    std::thread::sleep(Duration::from_millis(35));
+                }
                 if let Some(session) = pick_best_session(mgr) {
                     let app_raw = session
                         .SourceAppUserModelId()
@@ -725,32 +840,42 @@ impl MediaWatcher {
                     let (pos_secs, dur_secs, _, _, _) = read_timeline(&session, is_playing);
                     let track_key = format!("{}|{}|{}|{}", title, artist, album, app_raw);
                     let track_changed = track_key != last_track_key;
+                    if track_changed {
+                        thumb_retries = 0;
+                    }
 
-                    // Fetch cover art on track change, or periodically re-check in case browser/YouTube
-                    // populates the thumbnail 1-2s after updating the title.
+                    // Fetch cover art on track change, or retry up to 4 times if browser/YouTube
+                    // populates thumbnail 1-2s after title. Once cached for this track, NEVER re-read!
                     let should_probe_thumb = track_changed
                         || (!has_thumb
                             && !title.is_empty()
-                            && last_thumb_probe.elapsed() >= Duration::from_secs(2))
-                        || (last_thumb_probe.elapsed() >= Duration::from_secs(12)
-                            && !title.is_empty());
+                            && thumb_retries < 4
+                            && last_thumb_probe.elapsed() >= Duration::from_secs(2));
 
                     if should_probe_thumb {
                         last_track_key = track_key;
                         last_thumb_probe = Instant::now();
+                        if !track_changed {
+                            thumb_retries = thumb_retries.saturating_add(1);
+                        }
                         if let Some(ref props) = props_opt {
-                            if let Some((mime, bytes)) = read_thumbnail_bytes(props) {
-                                let h = fnv1a_64(&bytes);
+                            if let Some((mime, raw_bytes)) = read_thumbnail_bytes(props) {
+                                let h = fnv1a_64(&raw_bytes);
                                 if h != last_thumb_hash || !has_thumb {
-                                    last_thumb_hash = h;
-                                    thumb_rev = thumb_rev.wrapping_add(1).max(1);
-                                    has_thumb = true;
-                                    if let Ok(mut ts) = thumb_slot.write() {
-                                        *ts = MediaThumbnail {
-                                            rev: thumb_rev,
-                                            content_type: mime,
-                                            bytes,
-                                        };
+                                    if let Some((out_mime, fg_bytes, bg_bytes)) =
+                                        transcode_media_thumbnails(&raw_bytes, &mime)
+                                    {
+                                        last_thumb_hash = h;
+                                        thumb_rev = thumb_rev.wrapping_add(1).max(1);
+                                        has_thumb = true;
+                                        if let Ok(mut ts) = thumb_slot.write() {
+                                            *ts = MediaThumbnail {
+                                                rev: thumb_rev,
+                                                content_type: out_mime,
+                                                bytes: fg_bytes,
+                                                bg_bytes,
+                                            };
+                                        }
                                     }
                                 }
                             } else if track_changed {
@@ -758,6 +883,7 @@ impl MediaWatcher {
                                 last_thumb_hash = 0;
                                 if let Ok(mut ts) = thumb_slot.write() {
                                     ts.bytes.clear();
+                                    ts.bg_bytes.clear();
                                     ts.content_type.clear();
                                 }
                             }
@@ -779,13 +905,21 @@ impl MediaWatcher {
                     if let Ok(mut slot) = media_slot.write() {
                         *slot = info;
                     }
+                    if ran_cmd {
+                        let (lock, cv) = &*idle_c;
+                        let mut g = lock.lock().unwrap();
+                        *g = g.wrapping_add(1);
+                        cv.notify_all();
+                    }
                 } else {
                     if !last_track_key.is_empty() || has_thumb {
                         last_track_key.clear();
                         last_thumb_hash = 0;
                         has_thumb = false;
+                        thumb_retries = 0;
                         if let Ok(mut ts) = thumb_slot.write() {
                             ts.bytes.clear();
+                            ts.bg_bytes.clear();
                             ts.content_type.clear();
                         }
                     }

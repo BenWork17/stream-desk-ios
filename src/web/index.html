@@ -805,15 +805,13 @@
     }
     .media-bg-img {
       position: absolute;
-      top: -10%;
-      left: -10%;
-      width: 120%;
-      height: 120%;
+      top: -6%;
+      left: -6%;
+      width: 112%;
+      height: 112%;
       object-fit: cover;
-      -webkit-filter: blur(26px) saturate(1.45) brightness(0.45);
-      filter: blur(26px) saturate(1.45) brightness(0.45);
-      -webkit-transform: scale(1.12) translateZ(0);
-      transform: scale(1.12) translateZ(0);
+      -webkit-transform: scale(1.06) translateZ(0);
+      transform: scale(1.06) translateZ(0);
     }
     .media-scrim {
       position: absolute;
@@ -1963,6 +1961,7 @@
     // Media artwork & timeline live state
     var lastThumbRev = -1;
     var mediaArtLoaded = false;
+    var isScrubbingTimeline = false;
     var mediaState = {
       playing: false,
       pos: 0,
@@ -2307,13 +2306,14 @@
       if (rev === lastThumbRev) return;
       lastThumbRev = rev;
 
-      var srcUrl = withPin('/api/media/thumbnail?rev=' + rev);
+      var fgUrl = withPin('/api/media/thumbnail?rev=' + rev);
+      var bgUrl = withPin('/api/media/thumbnail?rev=' + rev + '&bg=1');
       var probe = new Image();
       probe.onload = function () {
         if (lastThumbRev !== rev) return;
         mediaArtLoaded = true;
-        if (bgImg) bgImg.src = srcUrl;
-        if (fgImg) fgImg.src = srcUrl;
+        if (fgImg) fgImg.src = fgUrl;
+        if (bgImg) bgImg.src = bgUrl;
         updateMediaCardClasses();
       };
       probe.onerror = function () {
@@ -2321,7 +2321,7 @@
         mediaArtLoaded = false;
         updateMediaCardClasses();
       };
-      probe.src = srcUrl;
+      probe.src = fgUrl;
     }
 
     function setBar(id, pct, isBattery) {
@@ -2390,11 +2390,13 @@
       var hasTitle = !!(media.title && media.title.length > 0);
 
       mediaState.playing = isPlaying;
-      mediaState.pos = media.pos_secs || 0;
+      if (!isScrubbingTimeline) {
+        mediaState.pos = media.pos_secs || 0;
+        mediaState.syncedAt = new Date().getTime();
+      }
       mediaState.dur = media.dur_secs || 0;
       mediaState.canSeek = !!media.can_seek;
       mediaState.hasTitle = hasTitle;
-      mediaState.syncedAt = new Date().getTime();
 
       var eq = document.getElementById('media-eq');
       if (eq) eq.className = isPlaying ? 'eq-bars playing' : 'eq-bars';
@@ -2463,37 +2465,89 @@
       mediaTransport(el, act);
     }
 
-    // Scrubbable Timeline Touch + Click Handler (isolated from 2-page swipe!)
+    // Scrubbable Timeline Touch + Mouse Handler (live drag preview, isolated from 2-page swipe, zero double-seek!)
     (function () {
       var hit = document.getElementById('media-timeline-hit');
       if (!hit) return;
-      function seekAtClientX(cx) {
-        if (!mediaState.dur || mediaState.dur <= 0) return;
+      var scrubTarget = 0;
+      var lastTouchSeekTs = 0;
+      var mouseScrubbing = false;
+
+      function computeTargetAt(cx) {
+        if (!mediaState.dur || mediaState.dur <= 0) return -1;
         var rect = hit.getBoundingClientRect();
         var ratio = (cx - rect.left) / (rect.width || 1);
         if (ratio < 0) ratio = 0;
         if (ratio > 1) ratio = 1;
-        var target = Math.round(ratio * mediaState.dur);
+        return Math.round(ratio * mediaState.dur);
+      }
+
+      function previewAt(cx) {
+        var target = computeTargetAt(cx);
+        if (target < 0) return -1;
+        scrubTarget = target;
+        mediaState.pos = target;
+        mediaState.syncedAt = new Date().getTime();
+        renderTimelineProgress();
+        return target;
+      }
+
+      function commitSeek(target) {
+        if (target < 0) return;
         mediaState.pos = target;
         mediaState.syncedAt = new Date().getTime();
         renderTimelineProgress();
         mediaTransport(null, 'media_seek_abs:' + target);
       }
+
       hit.addEventListener('touchstart', function (e) {
         e.stopPropagation();
+        if (e.touches && e.touches.length) {
+          isScrubbingTimeline = true;
+          previewAt(e.touches[0].clientX);
+        }
       }, false);
       hit.addEventListener('touchmove', function (e) {
         e.stopPropagation();
+        if (isScrubbingTimeline && e.touches && e.touches.length) {
+          e.preventDefault();
+          previewAt(e.touches[0].clientX);
+        }
       }, false);
       hit.addEventListener('touchend', function (e) {
         e.stopPropagation();
+        e.preventDefault();
+        lastTouchSeekTs = new Date().getTime();
+        var target = scrubTarget;
         if (e.changedTouches && e.changedTouches.length) {
-          seekAtClientX(e.changedTouches[0].clientX);
+          var t = previewAt(e.changedTouches[0].clientX);
+          if (t >= 0) target = t;
+        }
+        isScrubbingTimeline = false;
+        if (mediaState.dur > 0) commitSeek(target);
+      }, false);
+      hit.addEventListener('touchcancel', function () {
+        isScrubbingTimeline = false;
+      }, false);
+
+      hit.addEventListener('mousedown', function (e) {
+        if (new Date().getTime() - lastTouchSeekTs < 500) return;
+        e.stopPropagation();
+        mouseScrubbing = true;
+        isScrubbingTimeline = true;
+        previewAt(e.clientX);
+      }, false);
+      window.addEventListener('mousemove', function (e) {
+        if (mouseScrubbing) {
+          previewAt(e.clientX);
         }
       }, false);
-      hit.addEventListener('click', function (e) {
-        e.stopPropagation();
-        seekAtClientX(e.clientX);
+      window.addEventListener('mouseup', function (e) {
+        if (!mouseScrubbing) return;
+        mouseScrubbing = false;
+        var t = previewAt(e.clientX);
+        isScrubbingTimeline = false;
+        if (t >= 0) commitSeek(t);
       }, false);
     })();
 
