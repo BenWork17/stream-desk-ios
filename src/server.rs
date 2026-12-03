@@ -151,6 +151,16 @@ fn packet_is_full_frame(pkt: &[u8]) -> bool {
     count == 1 && tx == 0 && ty == 0 && tw == full_w && th == full_h
 }
 
+enum InputJob {
+    Touch {
+        mon: MonitorDesc,
+        payload: serde_json::Value,
+    },
+    Deck {
+        action: String,
+    },
+}
+
 pub struct SharedEngine {
     pub pin: RwLock<String>,
     pub monitor_index: AtomicUsize,
@@ -180,6 +190,7 @@ pub struct SharedEngine {
     frame_notify: Notify,
     event_tx: broadcast::Sender<String>,
     auth_failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    input_tx: Mutex<Option<std::sync::mpsc::Sender<InputJob>>>,
 }
 
 impl SharedEngine {
@@ -203,7 +214,9 @@ impl SharedEngine {
         let init_vdd = check_vdd_health();
         let init_vdd_disp = get_vdd_display_state();
 
-        Arc::new(Self {
+        let (input_tx, input_rx) = std::sync::mpsc::channel::<InputJob>();
+
+        let eng = Arc::new(Self {
             pin: RwLock::new(pin),
             monitor_index: AtomicUsize::new(clamped),
             preferred_monitor: AtomicUsize::new(monitor_index),
@@ -239,7 +252,54 @@ impl SharedEngine {
             frame_notify: Notify::new(),
             event_tx,
             auth_failures: Mutex::new(HashMap::new()),
-        })
+            input_tx: Mutex::new(Some(input_tx)),
+        });
+
+        // Dedicated single-threaded FIFO input worker: guarantees strict chronological ordering
+        // (mousedown -> move -> mouseup -> click -> keys) with zero tokio thread-pool reordering!
+        let weak_eng = Arc::downgrade(&eng);
+        let _ = std::thread::Builder::new()
+            .name("sd-input-fifo".to_string())
+            .spawn(move || {
+                while let Ok(job) = input_rx.recv() {
+                    match job {
+                        InputJob::Touch { mon, payload } => {
+                            handle_touch_input(&mon, &payload);
+                        }
+                        InputJob::Deck { action } => {
+                            if let Some(strong) = weak_eng.upgrade() {
+                                strong.dispatch_deck_action(&action);
+                            } else {
+                                handle_deck_action(&action);
+                            }
+                        }
+                    }
+                }
+            });
+
+        eng
+    }
+
+    pub fn enqueue_touch(&self, mon: MonitorDesc, payload: serde_json::Value) {
+        if let Ok(guard) = self.input_tx.lock() {
+            if let Some(tx) = guard.as_ref() {
+                if tx.send(InputJob::Touch { mon: mon.clone(), payload: payload.clone() }).is_ok() {
+                    return;
+                }
+            }
+        }
+        handle_touch_input(&mon, &payload);
+    }
+
+    pub fn enqueue_deck(&self, action: String) {
+        if let Ok(guard) = self.input_tx.lock() {
+            if let Some(tx) = guard.as_ref() {
+                if tx.send(InputJob::Deck { action: action.clone() }).is_ok() {
+                    return;
+                }
+            }
+        }
+        self.dispatch_deck_action(&action);
     }
 
     pub fn broadcast_json(&self, payload: &serde_json::Value) {
@@ -977,7 +1037,7 @@ async fn route_input(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     if let Some((mon, _, _)) = eng.active_monitor() {
-        let _ = tokio::task::spawn_blocking(move || handle_touch_input(&mon, &body)).await;
+        eng.enqueue_touch(mon, body);
     }
     Json(serde_json::json!({"ok": true})).into_response()
 }
@@ -997,9 +1057,7 @@ async fn route_deck(
     if !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
-    let act = body.action;
-    let eng_c = Arc::clone(&eng);
-    let _ = tokio::task::spawn_blocking(move || eng_c.dispatch_deck_action(&act)).await;
+    eng.enqueue_deck(body.action);
     Json(serde_json::json!({"ok": true})).into_response()
 }
 
@@ -1114,15 +1172,12 @@ async fn handle_ws_client(
                     match val.get("cmd").and_then(|v| v.as_str()).unwrap_or("") {
                         "input" => {
                             if let Some((mon, _, _)) = eng_recv.active_monitor() {
-                                let v_clone = val.clone();
-                                tokio::task::spawn_blocking(move || handle_touch_input(&mon, &v_clone));
+                                eng_recv.enqueue_touch(mon, val);
                             }
                         }
                         "deck" => {
                             if let Some(act) = val.get("action").and_then(|v| v.as_str()) {
-                                let act_s = act.to_string();
-                                let eng_d = Arc::clone(&eng_recv);
-                                tokio::task::spawn_blocking(move || eng_d.dispatch_deck_action(&act_s));
+                                eng_recv.enqueue_deck(act.to_string());
                             }
                         }
                         "config" => {

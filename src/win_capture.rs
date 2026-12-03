@@ -20,11 +20,16 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
     MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VK_A, VK_BACK, VK_C, VK_CONTROL, VK_D,
-    VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_L, VK_LEFT, VK_LWIN,
+    VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN,
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT, VK_PRIOR,
     VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB, VK_UP, VK_V,
     VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Y, VK_Z,
 };
+
+#[link(name = "user32")]
+extern "system" {
+    fn LockWorkStation() -> BOOL;
+}
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, SW_HIDE, SW_SHOWNORMAL};
 
@@ -935,7 +940,9 @@ pub fn handle_deck_action(action: &str) {
         "redo" => press_hotkey(&[VK_CONTROL, VK_Y]),
         "save" => press_hotkey(&[VK_CONTROL, VK_S]),
         "select_all" => press_hotkey(&[VK_CONTROL, VK_A]),
-        "lock_pc" => press_hotkey(&[VK_LWIN, VK_L]),
+        "lock_pc" => unsafe {
+            let _ = LockWorkStation();
+        },
         "open_taskmgr" => press_hotkey(&[VK_CONTROL, VK_SHIFT, VK_ESCAPE]),
         "open_explorer" => press_hotkey(&[VK_LWIN, b'E' as u16]),
         "open_calc" => shell_execute("open", "calc.exe", "", ""),

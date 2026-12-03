@@ -3276,10 +3276,39 @@
     }
 
     var layer = document.getElementById('touch-layer');
+    var lastTouchEndTs = 0;
+    var twoFingerActive = false;
+    var twoFingerMoved = false;
+    var twoFingerStartX = 0;
+    var twoFingerStartY = 0;
+    var twoFingerLastY = 0;
+    var twoFingerStartTime = 0;
 
     layer.addEventListener('touchstart', function (e) {
-      if (e.touches.length !== 1) return;
       e.preventDefault();
+      if (e.touches.length === 2) {
+        if (isDragging) {
+          isDragging = false;
+          var curPt = mapToNormalized(touchStartX, touchStartY);
+          sendInput({ type: 'mouseup', x: curPt.x, y: curPt.y });
+        }
+        var t0 = e.touches[0];
+        var t1 = e.touches[1];
+        twoFingerActive = true;
+        twoFingerMoved = false;
+        twoFingerStartX = (t0.clientX + t1.clientX) * 0.5;
+        twoFingerStartY = (t0.clientY + t1.clientY) * 0.5;
+        twoFingerLastY = twoFingerStartY;
+        twoFingerStartTime = new Date().getTime();
+        touchMoved = true;
+        return;
+      }
+      if (e.touches.length > 2) {
+        twoFingerMoved = true;
+        touchMoved = true;
+        return;
+      }
+      if (e.touches.length !== 1 || twoFingerActive) return;
       var t = e.touches[0];
       touchStartX = t.clientX;
       touchStartY = t.clientY;
@@ -3294,8 +3323,30 @@
     }, false);
 
     layer.addEventListener('touchmove', function (e) {
-      if (e.touches.length !== 1) return;
       e.preventDefault();
+      var now = new Date().getTime();
+
+      if (twoFingerActive && e.touches.length === 2) {
+        var t0 = e.touches[0];
+        var t1 = e.touches[1];
+        var mx = (t0.clientX + t1.clientX) * 0.5;
+        var my = (t0.clientY + t1.clientY) * 0.5;
+        if (Math.abs(mx - twoFingerStartX) > 10 || Math.abs(my - twoFingerStartY) > 10) {
+          twoFingerMoved = true;
+        }
+        if (twoFingerMoved && (now - lastMoveSend >= 25)) {
+          var dy2 = my - twoFingerLastY;
+          if (Math.abs(dy2) >= 2) {
+            lastMoveSend = now;
+            twoFingerLastY = my;
+            var pt2 = mapToNormalized(mx, my);
+            sendInput({ type: 'scroll', x: pt2.x, y: pt2.y, delta: Math.round(dy2 * 5) });
+          }
+        }
+        return;
+      }
+
+      if (e.touches.length !== 1 || twoFingerActive) return;
       var t = e.touches[0];
       var dx = t.clientX - touchStartX;
       var dy = t.clientY - touchStartY;
@@ -3303,7 +3354,6 @@
         touchMoved = true;
       }
 
-      var now = new Date().getTime();
       if (now - lastMoveSend < 30) return;
       lastMoveSend = now;
 
@@ -3320,6 +3370,24 @@
 
     layer.addEventListener('touchend', function (e) {
       e.preventDefault();
+      var now = new Date().getTime();
+      lastTouchEndTs = now;
+
+      if (twoFingerActive) {
+        if (e.touches.length === 0) {
+          if (!twoFingerMoved && (now - twoFingerStartTime) < 420) {
+            var rpt = mapToNormalized(twoFingerStartX, twoFingerStartY);
+            flashDot(twoFingerStartX, twoFingerStartY);
+            sendInput({ type: 'rightclick', x: rpt.x, y: rpt.y });
+          }
+          twoFingerActive = false;
+          twoFingerMoved = false;
+          touchMoved = true;
+        }
+        return;
+      }
+
+      if (!e.changedTouches || !e.changedTouches.length) return;
       var t = e.changedTouches[0];
       var pt = mapToNormalized(t.clientX, t.clientY);
 
@@ -3331,22 +3399,32 @@
 
       if (!touchMoved) {
         flashDot(t.clientX, t.clientY);
-        var now = new Date().getTime();
         if (rightClickNext) {
           rightClickNext = false;
           document.getElementById('btn-rclick').className = 'btn';
           sendInput({ type: 'rightclick', x: pt.x, y: pt.y });
-        } else if (now - lastTapTime < 300) {
-          lastTapTime = 0;
-          sendInput({ type: 'dblclick', x: pt.x, y: pt.y });
         } else {
+          // Send 1 left-click per tap: Windows natively synthesizes double-click when 2 taps
+          // arrive within GetDoubleClickTime() — zero single-tap delay & zero triple-click bug!
           lastTapTime = now;
           sendInput({ type: 'click', x: pt.x, y: pt.y });
         }
       }
     }, false);
 
+    layer.addEventListener('touchcancel', function () {
+      if (isDragging) {
+        isDragging = false;
+        var pt = mapToNormalized(touchStartX, touchStartY);
+        sendInput({ type: 'mouseup', x: pt.x, y: pt.y });
+      }
+      twoFingerActive = false;
+      twoFingerMoved = false;
+      touchMoved = true;
+    }, false);
+
     layer.addEventListener('click', function (e) {
+      if (new Date().getTime() - lastTouchEndTs < 550) return;
       var pt = mapToNormalized(e.clientX, e.clientY);
       flashDot(e.clientX, e.clientY);
       if (rightClickNext) {
@@ -3357,6 +3435,22 @@
         sendInput({ type: 'click', x: pt.x, y: pt.y });
       }
     }, false);
+
+    (function () {
+      var kbdIn = document.getElementById('kbd-input');
+      if (kbdIn) {
+        kbdIn.addEventListener('keydown', function (e) {
+          if (e.keyCode === 13) {
+            e.preventDefault();
+            if (kbdIn.value) {
+              sendTypedText();
+            } else {
+              sendKey('enter');
+            }
+          }
+        }, false);
+      }
+    })();
 
     function toggleRightClick() {
       rightClickNext = !rightClickNext;
