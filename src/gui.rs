@@ -1,6 +1,6 @@
 use crate::config::{
-    default_deck_buttons, generate_pin, get_hostname, get_lan_ip, load_or_create_config,
-    save_config, AppConfig, NetMode, SavedWebsite,
+    default_deck_buttons, default_macro_page_buttons, generate_pin, get_hostname, get_lan_ip,
+    load_or_create_config, save_config, AppConfig, DeckPage, NetMode, SavedWebsite,
 };
 use crate::server::{build_router, SharedEngine};
 use crate::tray;
@@ -205,8 +205,9 @@ const CLOCK_STYLES: [(&str, &str); 3] = [
     ("12h", "12h AM/PM"),
 ];
 
-const ACTION_PRESETS: [(&str, &str); 21] = [
+const ACTION_PRESETS: [(&str, &str); 23] = [
     ("vol_mute", "Tắt / Mở tiếng (Mute)"),
+    ("mic_mute", "Tắt / Mở Micro"),
     ("vol_down", "Giảm âm lượng"),
     ("vol_up", "Tăng âm lượng"),
     ("play_pause", "Phát / Tạm dừng nhạc"),
@@ -224,12 +225,13 @@ const ACTION_PRESETS: [(&str, &str); 21] = [
     ("redo", "Làm lại (Ctrl+Y)"),
     ("save", "Lưu nhanh (Ctrl+S)"),
     ("select_all", "Chọn tất cả (Ctrl+A)"),
+    ("vdd:toggle", "Bật / Tắt Màn 3 ảo (VDD)"),
     ("lock_pc", "Khóa máy tính (Win+L)"),
     ("open_taskmgr", "Mở Task Manager"),
     ("switch_monitor_tab", "Chuyển iPad về Màn hình phụ"),
 ];
 
-const ICON_OPTIONS: [(&str, &str); 29] = [
+const ICON_OPTIONS: [(&str, &str); 30] = [
     ("browser", "Web / Trình duyệt"),
     ("youtube", "YouTube / Video"),
     ("sparkle", "AI / ChatGPT / Gemini"),
@@ -239,6 +241,7 @@ const ICON_OPTIONS: [(&str, &str); 29] = [
     ("music", "Âm nhạc / Spotify"),
     ("book", "Ghi chú / Notion"),
     ("mute", "Tắt loa"),
+    ("mic_mute", "Tắt Micro"),
     ("vol_down", "Loa nhỏ"),
     ("vol_up", "Loa lớn"),
     ("play", "Phát nhạc"),
@@ -308,12 +311,14 @@ pub struct StreamDeskGui {
     last_repaint: Instant,
     really_quit: Arc<AtomicBool>,
     active_tab: NavTab,
+    selected_deck_page: usize,
     selected_btn_idx: usize,
     btn_editor_mode: u8, // 0 = Web, 1 = Shortcut, 2 = App
     new_web_name: String,
     new_web_url: String,
     preview_page: usize, // 0 = Dashboard preview, 1 = Deck preview
     applied_visual_theme: String,
+    synced_ui_rev: u64,
     vdd_display_state: Option<VddDisplayState>,
     mpo_disabled: bool,
 }
@@ -352,6 +357,7 @@ impl StreamDeskGui {
         apply_desktop_theme(&cc.egui_ctx, &palette_by_id(&desktop_theme_id));
 
         let init_vdd_state = engine.get_vdd_display_state();
+        let init_ui_rev = engine.ui_config_rev();
         let mut app = Self {
             root_dir,
             cfg,
@@ -376,12 +382,14 @@ impl StreamDeskGui {
             last_repaint: Instant::now(),
             really_quit,
             active_tab: NavTab::Connect,
+            selected_deck_page: 0,
             selected_btn_idx: 0,
             btn_editor_mode: 1,
             new_web_name: String::new(),
             new_web_url: String::new(),
             preview_page: 0,
             applied_visual_theme: desktop_theme_id,
+            synced_ui_rev: init_ui_rev,
             vdd_display_state: init_vdd_state,
             mpo_disabled: is_mpo_disabled(),
         };
@@ -474,9 +482,11 @@ impl StreamDeskGui {
         }
     }
 
-    fn sync_ui_to_mobile(&self) {
+    fn sync_ui_to_mobile(&mut self) {
+        self.cfg.normalize_deck_pages();
         self.save_cfg();
         self.engine.set_ui_config(self.cfg.mobile_ui_config());
+        self.synced_ui_rev = self.engine.ui_config_rev();
     }
 
     fn set_log(&self, msg: impl Into<String>) {
@@ -2570,9 +2580,14 @@ impl StreamDeskGui {
 
     fn render_buttons_tab(&mut self, ui: &mut egui::Ui, pal: &ThemePalette) {
         let mut changed = false;
+        self.cfg.normalize_deck_pages();
+        let page_idx = self
+            .selected_deck_page
+            .min(self.cfg.deck_pages.len().saturating_sub(1));
+        self.selected_deck_page = page_idx;
         let idx = self
             .selected_btn_idx
-            .min(self.cfg.deck_buttons.len().saturating_sub(1));
+            .min(self.cfg.deck_pages[page_idx].buttons.len().saturating_sub(1));
 
         let card_h = (ui.available_height() - 38.0).max(340.0);
         ui.columns(2, |cols| {
@@ -2593,25 +2608,119 @@ impl StreamDeskGui {
                                 .color(pal.ink),
                         );
                         ui.label(
-                            egui::RichText::new("Chọn 1 ô rồi gán trang web, phím tắt hoặc ứng dụng bên dưới.")
+                            egui::RichText::new("Hỗ trợ nhiều trang profile — bấm ô để gán web, phím tắt, text hoặc macro.")
                                 .size(11.5)
                                 .color(pal.ink_2),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("Mặc định").clicked() {
-                            self.cfg.deck_buttons = default_deck_buttons();
+                            if page_idx == 1 {
+                                self.cfg.deck_pages[page_idx].buttons = default_macro_page_buttons();
+                            } else {
+                                self.cfg.deck_pages[page_idx].buttons = default_deck_buttons();
+                            }
+                            if page_idx == 0 {
+                                self.cfg.deck_buttons = self.cfg.deck_pages[0].buttons.clone();
+                            }
                             changed = true;
-                            self.set_log("Đã khôi phục 16 phím Stream Deck về mặc định.");
+                            self.set_log(format!(
+                                "Đã khôi phục 16 phím của '{}' về mặc định.",
+                                self.cfg.deck_pages[page_idx].name
+                            ));
                         }
                     });
                 });
 
-                ui.add_space(10.0);
+                ui.add_space(8.0);
+                // Multi-Page Profile Switcher Bar
+                let mut switch_to_page: Option<usize> = None;
+                let mut add_page_clicked = false;
+                let mut remove_cur_page = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+                    for (pi, pg) in self.cfg.deck_pages.iter().enumerate() {
+                        let active = pi == page_idx;
+                        let pill = egui::Button::new(
+                            egui::RichText::new(format!("{}. {}", pi + 1, truncate_chars(&pg.name, 14)))
+                                .size(11.3)
+                                .strong()
+                                .color(if active { pal.accent_ink } else { pal.ink }),
+                        )
+                        .fill(if active { pal.accent } else { pal.surface_2 })
+                        .corner_radius(8.0);
+                        if ui.add(pill).clicked() && !active {
+                            switch_to_page = Some(pi);
+                        }
+                    }
+                    if self.cfg.deck_pages.len() < 8 {
+                        let add_b = egui::Button::new(
+                            egui::RichText::new("+ Thêm trang").size(11.2).color(pal.accent),
+                        )
+                        .fill(pal.well)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .corner_radius(8.0);
+                        if ui.add(add_b).clicked() {
+                            add_page_clicked = true;
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Tên trang:").size(11.4).color(pal.ink_2));
+                    let name_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.cfg.deck_pages[page_idx].name)
+                            .desired_width((ui.available_width() - 92.0).max(110.0)),
+                    );
+                    if name_resp.changed() {
+                        changed = true;
+                    }
+                    if self.cfg.deck_pages.len() > 1 {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Xóa trang").size(11.0).color(pal.danger),
+                                    )
+                                    .fill(pal.surface_2)
+                                    .corner_radius(7.0),
+                                )
+                                .clicked()
+                            {
+                                remove_cur_page = true;
+                            }
+                        });
+                    }
+                });
+                if let Some(pi) = switch_to_page {
+                    self.selected_deck_page = pi;
+                    let act = self.cfg.deck_pages[pi].buttons[idx].action.clone();
+                    self.btn_editor_mode = detect_action_mode(&act);
+                }
+                if add_page_clicked {
+                    let next_num = self.cfg.deck_pages.len() + 1;
+                    self.cfg.deck_pages.push(DeckPage {
+                        name: format!("Trang {}", next_num),
+                        buttons: default_macro_page_buttons(),
+                    });
+                    self.selected_deck_page = self.cfg.deck_pages.len() - 1;
+                    changed = true;
+                }
+                if remove_cur_page && self.cfg.deck_pages.len() > 1 {
+                    self.cfg.deck_pages.remove(page_idx);
+                    self.selected_deck_page = page_idx.saturating_sub(1);
+                    self.cfg.deck_buttons = self.cfg.deck_pages[0].buttons.clone();
+                    changed = true;
+                }
+                let page_idx = self
+                    .selected_deck_page
+                    .min(self.cfg.deck_pages.len().saturating_sub(1));
+
+                ui.add_space(8.0);
                 let avail_w = ui.available_width();
                 let gap = 6.0;
                 let cell_w = ((avail_w - gap * 3.0) / 4.0).max(70.0);
-                let cell_h = ((card_h - 245.0) / 4.0).clamp(62.0, 106.0);
+                let cell_h = ((card_h - 300.0) / 4.0).clamp(58.0, 98.0);
                 let label_chars = ((cell_w - 14.0) / 6.8).clamp(10.0, 22.0) as usize;
                 let sub_chars = ((cell_w - 14.0) / 5.8).clamp(12.0, 26.0) as usize;
 
@@ -2620,11 +2729,12 @@ impl StreamDeskGui {
                         ui.spacing_mut().item_spacing.x = gap;
                         for col in 0..4 {
                             let i = row * 4 + col;
-                            let btn = &self.cfg.deck_buttons[i];
+                            let btn = &self.cfg.deck_pages[page_idx].buttons[i];
                             let is_sel = self.selected_btn_idx == i;
                             let ac = accent_color(&btn.accent, pal);
                             let is_web = is_web_action(&btn.action);
                             let is_app = !is_web && btn.action.starts_with("open:");
+                            let is_macro = btn.action.starts_with("macro:") || btn.action.starts_with("text:");
 
                             let (rect, resp) = ui.allocate_exact_size(
                                 egui::vec2(cell_w, cell_h),
@@ -2656,6 +2766,8 @@ impl StreamDeskGui {
                                 format!("Web #{}", i + 1)
                             } else if is_app {
                                 format!("App #{}", i + 1)
+                            } else if is_macro {
+                                format!("Macro #{}", i + 1)
                             } else {
                                 format!("#{}", i + 1)
                             };
@@ -2664,7 +2776,7 @@ impl StreamDeskGui {
                                 egui::Align2::RIGHT_CENTER,
                                 badge,
                                 egui::FontId::monospace(9.0),
-                                if is_web { pal.accent } else { pal.ink_2 },
+                                if is_web || is_macro { pal.accent } else { pal.ink_2 },
                             );
 
                             p.text(
@@ -2684,7 +2796,7 @@ impl StreamDeskGui {
 
                             if resp.clicked() {
                                 self.selected_btn_idx = i;
-                                self.btn_editor_mode = detect_action_mode(&self.cfg.deck_buttons[i].action);
+                                self.btn_editor_mode = detect_action_mode(&self.cfg.deck_pages[page_idx].buttons[i].action);
                             }
                         }
                     });
@@ -2765,12 +2877,15 @@ impl StreamDeskGui {
                     });
 
                 if let Some(site) = assign_site {
-                    let b = &mut self.cfg.deck_buttons[idx];
+                    let b = &mut self.cfg.deck_pages[page_idx].buttons[idx];
                     b.label = site.name.clone();
                     b.sub = short_domain(&site.url);
                     b.icon = site.icon.clone();
                     b.accent = site.accent.clone();
                     b.action = format!("open:{}", normalize_url(&site.url));
+                    if page_idx == 0 {
+                        self.cfg.deck_buttons = self.cfg.deck_pages[0].buttons.clone();
+                    }
                     self.btn_editor_mode = 0;
                     changed = true;
                     self.set_log(format!("Đã gán trang web '{}' vào phím #{}.", site.name, idx + 1));
@@ -2839,12 +2954,15 @@ impl StreamDeskGui {
                         {
                             self.cfg.saved_websites.push(entry.clone());
                         }
-                        let b = &mut self.cfg.deck_buttons[idx];
+                        let b = &mut self.cfg.deck_pages[page_idx].buttons[idx];
                         b.label = entry.name.clone();
                         b.sub = short_domain(&url_clean);
                         b.icon = entry.icon;
                         b.accent = entry.accent;
                         b.action = format!("open:{}", url_clean);
+                        if page_idx == 0 {
+                            self.cfg.deck_buttons = self.cfg.deck_pages[0].buttons.clone();
+                        }
                         self.btn_editor_mode = 0;
                         self.new_web_name.clear();
                         self.new_web_url.clear();
@@ -2860,6 +2978,9 @@ impl StreamDeskGui {
             });
 
             // Right: Button Inspector (3 Clean Modes: Mở trang web / Phím tắt PC / Mở ứng dụng)
+            let page_idx = self
+                .selected_deck_page
+                .min(self.cfg.deck_pages.len().saturating_sub(1));
             panel_card(pal).show(&mut cols[1], |ui| {
                 ui.set_min_height(card_h);
                 egui::ScrollArea::vertical()
@@ -2869,18 +2990,23 @@ impl StreamDeskGui {
                     .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new(format!("Chỉnh sửa phím #{}", idx + 1))
-                            .size(16.5)
+                        egui::RichText::new(format!(
+                            "Chỉnh sửa phím #{} ({})",
+                            idx + 1,
+                            truncate_chars(&self.cfg.deck_pages[page_idx].name, 16)
+                        ))
+                            .size(16.0)
                             .strong()
                             .color(pal.ink),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let cur_act = self.cfg.deck_buttons[idx].action.clone();
-                        if cur_act.starts_with("open:")
-                            && ui.small_button("▶ Thử mở ngay").clicked()
+                        let cur_act = self.cfg.deck_pages[page_idx].buttons[idx].action.clone();
+                        if !cur_act.is_empty()
+                            && cur_act != "switch_monitor_tab"
+                            && ui.small_button("▶ Thử ngay").clicked()
                         {
-                            crate::win_capture::handle_deck_action(&cur_act);
-                            self.set_log(format!("Đang thử mở: {}", cur_act.trim_start_matches("open:")));
+                            self.engine.enqueue_deck(cur_act.clone());
+                            self.set_log(format!("Đã gửi lệnh thử: {}", cur_act));
                         }
                     });
                 });
@@ -2889,7 +3015,7 @@ impl StreamDeskGui {
                 // 3-Mode Action Type Segmented Bar (fluid equal-width segments)
                 let seg_w = ((ui.available_width() - 16.0) / 3.0).max(88.0);
                 ui.horizontal(|ui| {
-                    let modes = [(0u8, "Mở trang web"), (1u8, "Phím tắt PC"), (2u8, "Mở ứng dụng")];
+                    let modes = [(0u8, "Mở trang web"), (1u8, "Phím tắt / Macro"), (2u8, "Mở ứng dụng")];
                     for (m, lbl) in modes {
                         let active = self.btn_editor_mode == m;
                         let pill = egui::Button::new(
@@ -2908,7 +3034,7 @@ impl StreamDeskGui {
                 });
 
                 ui.add_space(12.0);
-                let btn = &mut self.cfg.deck_buttons[idx];
+                let btn = &mut self.cfg.deck_pages[page_idx].buttons[idx];
 
                 match self.btn_editor_mode {
                     0 => {
@@ -3003,6 +3129,34 @@ impl StreamDeskGui {
                             if !t.is_empty() {
                                 btn.action = format!("hotkey:{}", t.to_uppercase());
                                 btn.sub = t.to_uppercase();
+                                changed = true;
+                            }
+                        }
+
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("Hoặc lệnh gõ nhanh / Macro chuỗi (text:... hoặc macro:copy;wait:120;paste)")
+                                .size(11.5)
+                                .color(pal.ink_2),
+                        );
+                        ui.add_space(4.0);
+                        let mut raw_macro = if btn.action.starts_with("text:") || btn.action.starts_with("macro:") {
+                            btn.action.clone()
+                        } else {
+                            String::new()
+                        };
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut raw_macro)
+                                    .hint_text("text:Xin chào! hoặc macro:copy;wait:120;alt_tab;wait:180;paste")
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_width(ui.available_width()),
+                            )
+                            .changed()
+                        {
+                            let t = raw_macro.trim();
+                            if t.starts_with("text:") || t.starts_with("macro:") {
+                                btn.action = t.to_string();
                                 changed = true;
                             }
                         }
@@ -3142,6 +3296,9 @@ impl StreamDeskGui {
         });
 
         if changed {
+            if !self.cfg.deck_pages.is_empty() {
+                self.cfg.deck_buttons = self.cfg.deck_pages[0].buttons.clone();
+            }
             self.sync_ui_to_mobile();
             self.set_log("Đã lưu và đồng bộ thay đổi nút sang iPad ngay lập tức.");
         }
@@ -3556,6 +3713,25 @@ impl eframe::App for StreamDeskGui {
         // True 0% GPU/CPU repaint while hidden in system tray!
         if !self.engine.is_gui_visible() {
             return;
+        }
+
+        // Pull live theme/layout/page updates made from Web/iPad clients
+        let eng_ui_rev = self.engine.ui_config_rev();
+        if eng_ui_rev != self.synced_ui_rev {
+            self.synced_ui_rev = eng_ui_rev;
+            let uic = self.engine.get_ui_config();
+            self.cfg.theme = uic.theme;
+            self.cfg.dashboard = uic.dashboard;
+            if !uic.deck_pages.is_empty() {
+                self.cfg.deck_pages = uic.deck_pages;
+                self.cfg.deck_buttons = self.cfg.deck_pages[0].buttons.clone();
+            } else if uic.buttons.len() == 16 {
+                self.cfg.deck_buttons = uic.buttons;
+            }
+            self.cfg.normalize_deck_pages();
+            if self.selected_deck_page >= self.cfg.deck_pages.len() {
+                self.selected_deck_page = 0;
+            }
         }
 
         let desired_desktop_theme = if self.cfg.sync_desktop_theme {

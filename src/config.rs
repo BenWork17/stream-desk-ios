@@ -28,6 +28,12 @@ pub struct DeckButton {
     pub action: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeckPage {
+    pub name: String,
+    pub buttons: Vec<DeckButton>,
+}
+
 pub fn default_dash_layout() -> String {
     "studio".to_string()
 }
@@ -78,6 +84,8 @@ pub struct MobileUiConfig {
     pub theme: String,
     pub buttons: Vec<DeckButton>,
     #[serde(default)]
+    pub deck_pages: Vec<DeckPage>,
+    #[serde(default)]
     pub dashboard: DashboardConfig,
 }
 
@@ -110,6 +118,43 @@ pub fn default_deck_buttons() -> Vec<DeckButton> {
         DeckButton { label: "Dán".into(), sub: "Ctrl+V".into(), icon: "paste".into(), accent: "edit".into(), action: "paste".into() },
         DeckButton { label: "Hoàn tác".into(), sub: "Ctrl+Z".into(), icon: "undo".into(), accent: "edit".into(), action: "undo".into() },
         DeckButton { label: "Về màn phụ".into(), sub: "Monitor".into(), icon: "monitor".into(), accent: "media".into(), action: "switch_monitor_tab".into() },
+    ]
+}
+
+pub fn default_macro_page_buttons() -> Vec<DeckButton> {
+    vec![
+        DeckButton { label: "Tắt Micro".into(), sub: "Mic Mute".into(), icon: "mic_mute".into(), accent: "rose".into(), action: "mic_mute".into() },
+        DeckButton { label: "Màn 3 ảo".into(), sub: "VDD ON/OFF".into(), icon: "monitor".into(), accent: "sys".into(), action: "vdd:toggle".into() },
+        DeckButton { label: "Khóa PC".into(), sub: "Win+L".into(), icon: "lock".into(), accent: "rose".into(), action: "lock_pc".into() },
+        DeckButton { label: "Task Mgr".into(), sub: "Ctrl+Shift+Esc".into(), icon: "terminal".into(), accent: "sys".into(), action: "open_taskmgr".into() },
+
+        DeckButton { label: "Explorer".into(), sub: "Tệp tin".into(), icon: "folder".into(), accent: "edit".into(), action: "open:explorer.exe".into() },
+        DeckButton { label: "Terminal".into(), sub: "wt.exe".into(), icon: "terminal".into(), accent: "neutral".into(), action: "open:wt.exe".into() },
+        DeckButton { label: "Máy tính".into(), sub: "Calc".into(), icon: "grid".into(), accent: "neutral".into(), action: "open:calc.exe".into() },
+        DeckButton { label: "Ghi chú".into(), sub: "Notepad".into(), icon: "book".into(), accent: "edit".into(), action: "open:notepad.exe".into() },
+
+        DeckButton { label: "Lưu tệp".into(), sub: "Ctrl+S".into(), icon: "save".into(), accent: "audio".into(), action: "save".into() },
+        DeckButton { label: "Làm lại".into(), sub: "Ctrl+Y".into(), icon: "redo".into(), accent: "edit".into(), action: "redo".into() },
+        DeckButton { label: "Chọn hết".into(), sub: "Ctrl+A".into(), icon: "grid".into(), accent: "edit".into(), action: "select_all".into() },
+        DeckButton { label: "Mở lại Tab".into(), sub: "Ctrl+Shift+T".into(), icon: "browser".into(), accent: "media".into(), action: "hotkey:CTRL+SHIFT+T".into() },
+
+        DeckButton { label: "Đóng App".into(), sub: "Alt+F4".into(), icon: "lock".into(), accent: "rose".into(), action: "hotkey:ALT+F4".into() },
+        DeckButton { label: "Chào nhanh".into(), sub: "Text Macro".into(), icon: "chat".into(), accent: "audio".into(), action: "text:Xin chào! ".into() },
+        DeckButton { label: "Chép & Dán".into(), sub: "Macro chuỗi".into(), icon: "sparkle".into(), accent: "sys".into(), action: "macro:copy;wait:120;alt_tab;wait:180;paste".into() },
+        DeckButton { label: "Về màn phụ".into(), sub: "Monitor".into(), icon: "monitor".into(), accent: "media".into(), action: "switch_monitor_tab".into() },
+    ]
+}
+
+pub fn default_deck_pages() -> Vec<DeckPage> {
+    vec![
+        DeckPage {
+            name: "Trang chính".into(),
+            buttons: default_deck_buttons(),
+        },
+        DeckPage {
+            name: "Công cụ & Macro".into(),
+            buttons: default_macro_page_buttons(),
+        },
     ]
 }
 
@@ -155,6 +200,8 @@ pub struct AppConfig {
     pub sync_desktop_theme: bool,
     #[serde(default = "default_deck_buttons")]
     pub deck_buttons: Vec<DeckButton>,
+    #[serde(default)]
+    pub deck_pages: Vec<DeckPage>,
     #[serde(default = "default_saved_websites")]
     pub saved_websites: Vec<SavedWebsite>,
     #[serde(default)]
@@ -174,10 +221,65 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    pub fn normalize_deck_pages(&mut self) {
+        let base_defaults = default_deck_buttons();
+        if self.deck_buttons.len() != 16 {
+            while self.deck_buttons.len() < 16 {
+                self.deck_buttons.push(base_defaults[self.deck_buttons.len()].clone());
+            }
+            self.deck_buttons.truncate(16);
+        }
+
+        if self.deck_pages.is_empty() {
+            self.deck_pages = vec![
+                DeckPage {
+                    name: "Trang chính".into(),
+                    buttons: self.deck_buttons.clone(),
+                },
+                DeckPage {
+                    name: "Công cụ & Macro".into(),
+                    buttons: default_macro_page_buttons(),
+                },
+            ];
+        } else {
+            if self.deck_pages.len() > 8 {
+                self.deck_pages.truncate(8);
+            }
+            let macro_defaults = default_macro_page_buttons();
+            for (pi, page) in self.deck_pages.iter_mut().enumerate() {
+                let trimmed = page.name.trim().to_string();
+                page.name = if trimmed.is_empty() {
+                    format!("Trang {}", pi + 1)
+                } else {
+                    trimmed.chars().take(32).collect()
+                };
+                let fallback = if pi == 1 { &macro_defaults } else { &base_defaults };
+                while page.buttons.len() < 16 {
+                    page.buttons.push(fallback[page.buttons.len()].clone());
+                }
+                page.buttons.truncate(16);
+            }
+            self.deck_buttons = self.deck_pages[0].buttons.clone();
+        }
+    }
+
     pub fn mobile_ui_config(&self) -> MobileUiConfig {
+        let pages = if self.deck_pages.is_empty() {
+            vec![DeckPage {
+                name: "Trang chính".into(),
+                buttons: self.deck_buttons.clone(),
+            }]
+        } else {
+            self.deck_pages.clone()
+        };
+        let primary_buttons = pages
+            .first()
+            .map(|p| p.buttons.clone())
+            .unwrap_or_else(|| self.deck_buttons.clone());
         MobileUiConfig {
             theme: self.theme.clone(),
-            buttons: self.deck_buttons.clone(),
+            buttons: primary_buttons,
+            deck_pages: pages,
             dashboard: self.dashboard.clone(),
         }
     }
@@ -197,6 +299,7 @@ impl Default for AppConfig {
             theme: default_theme(),
             sync_desktop_theme: true,
             deck_buttons: default_deck_buttons(),
+            deck_pages: default_deck_pages(),
             saved_websites: default_saved_websites(),
             dashboard: DashboardConfig::default(),
             usb_video_profile: default_usb_video_profile(),
@@ -253,13 +356,7 @@ pub fn load_or_create_config(root: &Path) -> AppConfig {
             if cfg.theme.trim().is_empty() {
                 cfg.theme = default_theme();
             }
-            if cfg.deck_buttons.len() != 16 {
-                let defaults = default_deck_buttons();
-                while cfg.deck_buttons.len() < 16 {
-                    cfg.deck_buttons.push(defaults[cfg.deck_buttons.len()].clone());
-                }
-                cfg.deck_buttons.truncate(16);
-            }
+            cfg.normalize_deck_pages();
             return cfg;
         }
     }

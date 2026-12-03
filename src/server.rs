@@ -1,15 +1,15 @@
 use crate::audio::{apply_audio_control, list_audio_mixer, toggle_mic_mute, AudioControlReq};
 use crate::clipboard::{get_clipboard_snapshot, is_valid_http_url, set_clipboard_text};
-use crate::config::MobileUiConfig;
+use crate::config::{app_root_dir, load_or_create_config, save_config, DeckPage, MobileUiConfig};
 use crate::telemetry::{
     execute_media_command, is_media_action, read_system_snapshot, CpuSampler, GpuSampler,
     MediaCmd, MediaInfo, MediaThumbnail, MediaWatcher, SystemTelemetry,
 };
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
-    check_vdd_health, get_vdd_display_state, handle_deck_action, handle_touch_input,
-    list_monitors, preset_for, shell_execute, GdiCapturer, HighResTimerGuard, MonitorDesc,
-    VddDisplayState, VddHealth,
+    attach_vdd_display, check_vdd_health, detach_vdd_display, ensure_vdd_display_60hz,
+    get_vdd_display_state, handle_deck_action, handle_touch_input, list_monitors, preset_for,
+    shell_execute, GdiCapturer, HighResTimerGuard, MonitorDesc, VddDisplayState, VddHealth,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -306,6 +306,7 @@ pub struct SharedEngine {
     pub vdd_health: RwLock<VddHealth>,
     pub vdd_display_state: RwLock<Option<VddDisplayState>>,
     pub ui_config: RwLock<MobileUiConfig>,
+    pub ui_config_rev: AtomicU64,
     pub telemetry: RwLock<SystemTelemetry>,
     pub media_slot: Arc<RwLock<MediaInfo>>,
     pub media_thumb: Arc<RwLock<MediaThumbnail>>,
@@ -361,6 +362,7 @@ impl SharedEngine {
             vdd_health: RwLock::new(init_vdd),
             vdd_display_state: RwLock::new(init_vdd_disp),
             ui_config: RwLock::new(ui_config),
+            ui_config_rev: AtomicU64::new(0),
             telemetry: RwLock::new(init_tele),
             media_slot: Arc::new(RwLock::new(MediaInfo::default())),
             media_thumb: Arc::new(RwLock::new(MediaThumbnail::default())),
@@ -393,7 +395,17 @@ impl SharedEngine {
                         }
                         InputJob::Deck { action } => {
                             if let Some(strong) = weak_eng.upgrade() {
-                                strong.dispatch_deck_action(&action);
+                                if let Some(steps) = action.strip_prefix("macro:") {
+                                    let steps_owned = steps.to_string();
+                                    let eng_m = Arc::clone(&strong);
+                                    let _ = std::thread::Builder::new()
+                                        .name("sd-macro".to_string())
+                                        .spawn(move || {
+                                            eng_m.run_macro(&steps_owned);
+                                        });
+                                } else {
+                                    strong.dispatch_deck_action(&action);
+                                }
                             } else {
                                 handle_deck_action(&action);
                             }
@@ -531,7 +543,12 @@ impl SharedEngine {
 
     pub fn set_ui_config(&self, ui: MobileUiConfig) {
         *self.ui_config.write().unwrap() = ui.clone();
+        self.ui_config_rev.fetch_add(1, Ordering::Relaxed);
         self.broadcast_json(&serde_json::json!({"type": "ui_config", "data": ui}));
+    }
+
+    pub fn ui_config_rev(&self) -> u64 {
+        self.ui_config_rev.load(Ordering::Relaxed)
     }
 
     pub fn get_ui_config(&self) -> MobileUiConfig {
@@ -663,10 +680,116 @@ impl SharedEngine {
         }
     }
 
+    pub fn toggle_vdd_display(&self, target_on: Option<bool>) -> (bool, String) {
+        let Some(cur) = self.refresh_vdd_display_state() else {
+            return (false, "Chưa phát hiện driver Màn 3 ảo (VDD).".to_string());
+        };
+        let want_on = target_on.unwrap_or(!cur.attached);
+        let root = app_root_dir();
+        let mut cfg = load_or_create_config(&root);
+        if !want_on {
+            match detach_vdd_display() {
+                Ok(prev) => {
+                    if prev.width >= 1280 && prev.height >= 900 {
+                        cfg.vdd_saved_x = prev.pos_x;
+                        cfg.vdd_saved_y = prev.pos_y;
+                        cfg.vdd_saved_w = prev.width;
+                        cfg.vdd_saved_h = prev.height;
+                        save_config(&root, &cfg);
+                    }
+                    std::thread::sleep(Duration::from_millis(120));
+                    self.refresh_monitors();
+                    self.refresh_vdd_display_state();
+                    self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
+                    (false, "Đã tắt Màn 3 ảo (gọn còn 2 màn hình).".to_string())
+                }
+                Err(e) => (cur.attached, format!("Không thể tắt Màn 3 ảo: {}", e)),
+            }
+        } else {
+            match attach_vdd_display(
+                cfg.vdd_saved_x,
+                cfg.vdd_saved_y,
+                cfg.vdd_saved_w,
+                cfg.vdd_saved_h,
+            ) {
+                Ok(msg) => {
+                    std::thread::sleep(Duration::from_millis(200));
+                    let _ = ensure_vdd_display_60hz();
+                    let mons = self.refresh_monitors();
+                    if mons.len() >= 3 {
+                        let m3 = mons.len() - 1;
+                        self.set_monitor(m3);
+                    }
+                    self.refresh_vdd_display_state();
+                    self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
+                    (true, msg)
+                }
+                Err(e) => (cur.attached, format!("Không thể bật Màn 3 ảo: {}", e)),
+            }
+        }
+    }
+
+    pub fn run_macro(&self, steps_raw: &str) {
+        let mut total_wait_ms: u64 = 0;
+        for (idx, part) in steps_raw.split(';').enumerate() {
+            if idx >= 12 {
+                break;
+            }
+            let step = part.trim();
+            if step.is_empty() || step.starts_with("macro:") {
+                continue;
+            }
+            if let Some(ms_str) = step.strip_prefix("wait:") {
+                if let Ok(ms) = ms_str.trim().parse::<u64>() {
+                    let clamped = ms.min(2000).min(5000u64.saturating_sub(total_wait_ms));
+                    if clamped > 0 {
+                        std::thread::sleep(Duration::from_millis(clamped));
+                        total_wait_ms = total_wait_ms.saturating_add(clamped);
+                    }
+                }
+            } else {
+                self.dispatch_deck_action(step);
+            }
+        }
+    }
+
     pub fn dispatch_deck_action(&self, act: &str) {
         if act == "mic_mute" {
             let st = toggle_mic_mute();
             self.sync_audio_telemetry(st.master_vol, st.master_muted, st.mic_muted, st.mic_available);
+            return;
+        }
+        if act == "vdd:toggle" {
+            let _ = self.toggle_vdd_display(None);
+            return;
+        }
+        if act == "vdd:on" {
+            let _ = self.toggle_vdd_display(Some(true));
+            return;
+        }
+        if act == "vdd:off" {
+            let _ = self.toggle_vdd_display(Some(false));
+            return;
+        }
+        if let Some(txt) = act.strip_prefix("text:") {
+            if !txt.is_empty() {
+                let mon = self
+                    .active_monitor()
+                    .map(|(m, _, _)| m)
+                    .unwrap_or(MonitorDesc {
+                        index: 0,
+                        x: 0,
+                        y: 0,
+                        width: 1920,
+                        height: 1080,
+                        primary: true,
+                    });
+                handle_touch_input(&mon, &serde_json::json!({"type": "text", "text": txt}));
+            }
+            return;
+        }
+        if let Some(steps) = act.strip_prefix("macro:") {
+            self.run_macro(steps);
             return;
         }
         if is_media_action(act) {
@@ -950,6 +1073,8 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/usb", get(route_usb))
         .route("/api/vdd", get(route_vdd))
         .route("/api/config", get(route_config))
+        .route("/api/deck-pages", post(route_deck_pages_post))
+        .route("/api/dashboard-style", post(route_dashboard_style_post))
         .route("/api/input", post(route_input))
         .route("/api/deck", post(route_deck))
         .route("/ws", get(route_ws))
@@ -1340,6 +1465,132 @@ async fn route_input(
 #[derive(Deserialize)]
 struct DeckReq {
     action: String,
+}
+
+#[derive(Deserialize)]
+struct DeckPagesReq {
+    pages: Vec<DeckPage>,
+}
+
+#[derive(Deserialize)]
+struct DashboardStyleReq {
+    #[serde(default)]
+    theme: Option<String>,
+    #[serde(default)]
+    layout: Option<String>,
+    #[serde(default)]
+    clock_style: Option<String>,
+    #[serde(default)]
+    show_media_backdrop: Option<bool>,
+    #[serde(default)]
+    show_media_timeline: Option<bool>,
+    #[serde(default)]
+    show_quick_dock: Option<bool>,
+    #[serde(default)]
+    pinned_indices: Option<Vec<usize>>,
+}
+
+async fn route_deck_pages_post(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<DeckPagesReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    if body.pages.is_empty() || body.pages.len() > 8 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"ok": false, "error": "Số trang phải từ 1 đến 8."})),
+        )
+            .into_response();
+    }
+    let pages = body.pages;
+    let ui_cfg = tokio::task::spawn_blocking(move || {
+        let root = app_root_dir();
+        let mut cfg = load_or_create_config(&root);
+        cfg.deck_pages = pages;
+        cfg.normalize_deck_pages();
+        save_config(&root, &cfg);
+        cfg.mobile_ui_config()
+    })
+    .await;
+
+    match ui_cfg {
+        Ok(ui) => {
+            eng.set_ui_config(ui.clone());
+            Json(serde_json::json!({"ok": true, "ui_config": ui})).into_response()
+        }
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": "Không lưu được danh sách trang."})),
+        )
+            .into_response(),
+    }
+}
+
+async fn route_dashboard_style_post(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<DashboardStyleReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let ui_cfg = tokio::task::spawn_blocking(move || {
+        let root = app_root_dir();
+        let mut cfg = load_or_create_config(&root);
+        if let Some(t) = body.theme.as_deref() {
+            if matches!(t, "obsidian" | "midnight" | "paper" | "matcha" | "sakura" | "cyber") {
+                cfg.theme = t.to_string();
+            }
+        }
+        if let Some(l) = body.layout.as_deref() {
+            if matches!(l, "studio" | "media_focus" | "command") {
+                cfg.dashboard.layout = l.to_string();
+            }
+        }
+        if let Some(c) = body.clock_style.as_deref() {
+            if matches!(c, "24h_sec" | "24h" | "12h") {
+                cfg.dashboard.clock_style = c.to_string();
+            }
+        }
+        if let Some(v) = body.show_media_backdrop {
+            cfg.dashboard.show_media_backdrop = v;
+        }
+        if let Some(v) = body.show_media_timeline {
+            cfg.dashboard.show_media_timeline = v;
+        }
+        if let Some(v) = body.show_quick_dock {
+            cfg.dashboard.show_quick_dock = v;
+        }
+        if let Some(pins) = body.pinned_indices {
+            let clean: Vec<usize> = pins.into_iter().filter(|&i| i < 16).take(8).collect();
+            if !clean.is_empty() {
+                cfg.dashboard.pinned_indices = clean;
+            }
+        }
+        cfg.normalize_deck_pages();
+        save_config(&root, &cfg);
+        cfg.mobile_ui_config()
+    })
+    .await;
+
+    match ui_cfg {
+        Ok(ui) => {
+            eng.set_ui_config(ui.clone());
+            Json(serde_json::json!({"ok": true, "ui_config": ui})).into_response()
+        }
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": "Không lưu được giao diện."})),
+        )
+            .into_response(),
+    }
 }
 
 async fn route_deck(

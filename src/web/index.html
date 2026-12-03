@@ -2902,6 +2902,213 @@
         padding-bottom: var(--sab);
       }
     }
+
+    /* ================= MULTI-PAGE STREAM DECK, STATEFUL KEYS & STYLE SHEET ================= */
+    #page-keys .page-inner {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+    }
+    .deck-pages-bar {
+      height: 36px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      margin-bottom: 8px;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .deck-pages-bar::-webkit-scrollbar { display: none; }
+    .deck-pages-bar.hidden-el { display: none; }
+    .deck-page-pill {
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      height: 32px;
+      padding: 0 13px;
+      margin-right: 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      -webkit-transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .deck-page-pill:last-child { margin-right: 0; }
+    .deck-page-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    #page-keys .deck-frame {
+      -webkit-flex: 1;
+      flex: 1;
+      height: auto;
+      min-height: 0;
+    }
+    .deck-key {
+      position: relative;
+    }
+    .deck-key.repeating {
+      -webkit-transform: scale(0.94);
+      transform: scale(0.94);
+      border-color: var(--accent);
+    }
+    .deck-key.state-on {
+      border-color: var(--ok);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.36), var(--key-shadow);
+    }
+    .deck-key.state-on::after,
+    .deck-key.state-danger::after {
+      content: '';
+      position: absolute;
+      top: 9px;
+      right: 10px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+    .deck-key.state-on::after {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+    }
+    .deck-key.state-danger {
+      border-color: rgba(244, 63, 94, 0.72);
+      background: -webkit-linear-gradient(top, rgba(244, 63, 94, 0.22) 0%, var(--key-bot) 100%);
+      background: linear-gradient(180deg, rgba(244, 63, 94, 0.22) 0%, var(--key-bot) 100%);
+      box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.36), var(--key-shadow);
+    }
+    .deck-key.state-danger::after {
+      background: #f43f5e;
+      box-shadow: 0 0 8px #f43f5e;
+    }
+    .dock-btn.state-on,
+    .cmd-key.state-on {
+      border-color: var(--ok);
+    }
+    .dock-btn.state-danger,
+    .cmd-key.state-danger {
+      border-color: rgba(244, 63, 94, 0.72);
+      background: rgba(244, 63, 94, 0.16);
+      color: #fda4af;
+    }
+
+    /* In-Web Theme & Layout Customizer Sheet */
+    .style-theme-row {
+      display: -webkit-flex;
+      display: flex;
+      margin-bottom: 8px;
+    }
+    .style-theme-row:last-child { margin-bottom: 0; }
+    .style-theme-btn {
+      -webkit-flex: 1;
+      flex: 1;
+      margin-right: 8px;
+      padding: 10px 9px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      cursor: pointer;
+      min-width: 0;
+    }
+    .style-theme-btn:last-child { margin-right: 0; }
+    .style-theme-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .style-swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      margin-right: 8px;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+    }
+    .style-theme-name {
+      font-size: 12.2px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .style-seg-row {
+      display: -webkit-flex;
+      display: flex;
+      margin-bottom: 4px;
+    }
+    .style-seg-btn {
+      -webkit-flex: 1;
+      flex: 1;
+      margin-right: 7px;
+      height: 38px;
+      padding: 0 8px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .style-seg-btn:last-child { margin-right: 0; }
+    .style-seg-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .style-toggle-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      padding: 9px 12px;
+      margin-bottom: 7px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .style-toggle-row:last-child { margin-bottom: 0; }
+    .style-toggle-lbl {
+      font-size: 12.8px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .style-pill-switch {
+      min-width: 54px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink-2);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .style-pill-switch.on {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
@@ -3117,6 +3324,62 @@
     </div>
   </div>
 
+  <!-- In-Web Theme & Dashboard Layout Switcher Drawer -->
+  <div id="style-modal" class="sd-sheet">
+    <div class="sd-sheet-card" id="style-card">
+      <div class="sd-sheet-head">
+        <div class="sd-sheet-title-wrap">
+          <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.2"/><circle cx="17.5" cy="10.5" r="1.2"/><circle cx="8.5" cy="7.5" r="1.2"/><circle cx="6.5" cy="12.5" r="1.2"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+          <span class="sd-sheet-title">Giao diện &amp; Bố cục</span>
+        </div>
+        <div class="sd-sheet-actions">
+          <button class="sd-sheet-icon-btn" onclick="closeStyleDrawer()" title="Đóng">✕</button>
+        </div>
+      </div>
+      <div class="sd-sheet-body">
+        <div class="mixer-sec-lbl">Chủ đề màu (Đồng bộ trực tiếp với Windows Studio)</div>
+        <div class="style-theme-row">
+          <button class="style-theme-btn" id="st-th-obsidian" onclick="pickStyleTheme('obsidian')"><span class="style-swatch" style="background:#f97316;"></span><span class="style-theme-name">Obsidian</span></button>
+          <button class="style-theme-btn" id="st-th-midnight" onclick="pickStyleTheme('midnight')"><span class="style-swatch" style="background:#38bdf8;"></span><span class="style-theme-name">Midnight</span></button>
+          <button class="style-theme-btn" id="st-th-paper" onclick="pickStyleTheme('paper')"><span class="style-swatch" style="background:#f2efe9;border-color:#94a3b8;"></span><span class="style-theme-name">Paper</span></button>
+        </div>
+        <div class="style-theme-row">
+          <button class="style-theme-btn" id="st-th-matcha" onclick="pickStyleTheme('matcha')"><span class="style-swatch" style="background:#22c55e;"></span><span class="style-theme-name">Matcha</span></button>
+          <button class="style-theme-btn" id="st-th-sakura" onclick="pickStyleTheme('sakura')"><span class="style-swatch" style="background:#f43f5e;"></span><span class="style-theme-name">Sakura</span></button>
+          <button class="style-theme-btn" id="st-th-cyber" onclick="pickStyleTheme('cyber')"><span class="style-swatch" style="background:#f59e0b;"></span><span class="style-theme-name">Cyber</span></button>
+        </div>
+
+        <div class="mixer-sec-lbl">Bố cục Dashboard</div>
+        <div class="style-seg-row">
+          <button class="style-seg-btn" id="st-lay-studio" onclick="pickStyleLayout('studio')">Studio 4:3</button>
+          <button class="style-seg-btn" id="st-lay-media_focus" onclick="pickStyleLayout('media_focus')">Tập trung Video</button>
+          <button class="style-seg-btn" id="st-lay-command" onclick="pickStyleLayout('command')">Trạm 8 phím</button>
+        </div>
+
+        <div class="mixer-sec-lbl">Kiểu đồng hồ</div>
+        <div class="style-seg-row">
+          <button class="style-seg-btn" id="st-clk-24h_sec" onclick="pickStyleClock('24h_sec')">24h + giây</button>
+          <button class="style-seg-btn" id="st-clk-24h" onclick="pickStyleClock('24h')">24h gọn</button>
+          <button class="style-seg-btn" id="st-clk-12h" onclick="pickStyleClock('12h')">12h AM/PM</button>
+        </div>
+
+        <div class="mixer-sec-lbl">Tùy chọn hiển thị</div>
+        <div class="style-toggle-row">
+          <span class="style-toggle-lbl">Ảnh nền video mờ (Media Backdrop)</span>
+          <button class="style-pill-switch" id="st-flg-backdrop" onclick="toggleStyleFlag('show_media_backdrop')">Bật</button>
+        </div>
+        <div class="style-toggle-row">
+          <span class="style-toggle-lbl">Thanh tua thời gian video</span>
+          <button class="style-pill-switch" id="st-flg-timeline" onclick="toggleStyleFlag('show_media_timeline')">Bật</button>
+        </div>
+        <div class="style-toggle-row">
+          <span class="style-toggle-lbl">Thanh phím nhanh ở cạnh đáy</span>
+          <button class="style-pill-switch" id="st-flg-dock" onclick="toggleStyleFlag('show_quick_dock')">Bật</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 2-Page Swipeable Stream Desk Console -->
   <div id="deck-view">
     <div id="deck-topbar">
@@ -3143,6 +3406,9 @@
         </button>
         <button class="top-icon-btn" id="deck-clip-btn" onclick="openClipDrawer()" title="Clipboard 2 chiều">
           <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="top-btn-txt">Clipboard</span>
+        </button>
+        <button class="top-icon-btn" id="deck-style-btn" onclick="openStyleDrawer()" title="Đổi giao diện &amp; bố cục">
+          <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.2"/><circle cx="17.5" cy="10.5" r="1.2"/><circle cx="8.5" cy="7.5" r="1.2"/><circle cx="6.5" cy="12.5" r="1.2"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg><span class="top-btn-txt">Giao diện</span>
         </button>
         <button class="top-icon-btn hidden-el" id="deck-fs-btn" onclick="toggleFullscreen()" title="Toàn màn hình">
           <svg id="deck-fs-svg" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -3312,15 +3578,15 @@
               <!-- Bottom Control Dock (Compact 56px Audio + 4 Pinned Quick Shortcuts) -->
               <div class="dash-dock" id="dash-bottom-dock">
                 <div class="dock-audio-group">
-                  <button class="dock-btn" onclick="quickAudio(this, 'vol_mute')" title="Tắt / Mở tiếng">
+                  <button class="dock-btn" data-action="vol_mute" onclick="quickAudio(this, 'vol_mute')" title="Tắt / Mở tiếng">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
                     <span class="dock-btn-txt">Tắt tiếng</span>
                   </button>
-                  <button class="dock-btn" onclick="quickAudio(this, 'vol_down')" title="Giảm âm lượng">
+                  <button class="dock-btn" data-action="vol_down" onclick="quickAudio(this, 'vol_down')" title="Giảm âm lượng">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                     <span class="dock-btn-txt">Giảm</span>
                   </button>
-                  <button class="dock-btn" onclick="quickAudio(this, 'vol_up')" title="Tăng âm lượng">
+                  <button class="dock-btn" data-action="vol_up" onclick="quickAudio(this, 'vol_up')" title="Tăng âm lượng">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                     <span class="dock-btn-txt">Tăng</span>
                   </button>
@@ -3334,9 +3600,10 @@
           </div>
         </div>
 
-        <!-- PAGE 2: CUSTOMIZABLE 16-KEY STREAM DECK -->
+        <!-- PAGE 2: CUSTOMIZABLE MULTI-PAGE 16-KEY STREAM DECK -->
         <div class="deck-page" id="page-keys">
           <div class="page-inner">
+            <div class="deck-pages-bar hidden-el" id="deck-pages-bar"></div>
             <div class="deck-frame" id="deck-grid"></div>
           </div>
         </div>
@@ -3443,6 +3710,17 @@
     ];
 
     var currentButtons = DEFAULT_BUTTONS;
+    var deckPages = [{ name: 'Trang chính', buttons: DEFAULT_BUTTONS }];
+    var activeDeckPageIdx = 0;
+    var currentThemeName = 'obsidian';
+    var sysControlState = { vdd_enabled: false, caffeine: false };
+
+    (function () {
+      try {
+        var sp = parseInt(localStorage.getItem('streamdesk_deck_page'), 10);
+        if (!isNaN(sp) && sp >= 0) activeDeckPageIdx = sp;
+      } catch (e) {}
+    })();
 
     (function () {
       var m = /[?&]pin=([^&]+)/.exec(window.location.search);
@@ -3464,7 +3742,10 @@
       }
       try {
         var savedTheme = localStorage.getItem('streamdesk_theme');
-        if (savedTheme) document.body.setAttribute('data-theme', savedTheme);
+        if (savedTheme) {
+          currentThemeName = savedTheme;
+          document.body.setAttribute('data-theme', savedTheme);
+        }
         var savedLayout = localStorage.getItem('streamdesk_layout');
         if (savedLayout) {
           dashConfig.layout = savedLayout;
@@ -3571,9 +3852,47 @@
       }
     }
 
+    function getActivePageButtons() {
+      if (deckPages && deckPages.length) {
+        if (activeDeckPageIdx < 0 || activeDeckPageIdx >= deckPages.length) {
+          activeDeckPageIdx = 0;
+        }
+        var pg = deckPages[activeDeckPageIdx];
+        if (pg && pg.buttons && pg.buttons.length) return pg.buttons;
+      }
+      return currentButtons;
+    }
+
+    function selectDeckPage(idx) {
+      if (!deckPages || idx < 0 || idx >= deckPages.length) return;
+      activeDeckPageIdx = idx;
+      try { localStorage.setItem('streamdesk_deck_page', String(idx)); } catch (e) {}
+      renderDeckPagesBar();
+      renderDeckGrid();
+    }
+
+    function renderDeckPagesBar() {
+      var bar = document.getElementById('deck-pages-bar');
+      if (!bar) return;
+      if (!deckPages || deckPages.length <= 1) {
+        bar.className = 'deck-pages-bar hidden-el';
+        bar.innerHTML = '';
+        return;
+      }
+      bar.className = 'deck-pages-bar';
+      var html = '';
+      for (var i = 0; i < deckPages.length; i++) {
+        var pg = deckPages[i];
+        var cls = (i === activeDeckPageIdx) ? 'deck-page-pill active' : 'deck-page-pill';
+        html += '<button class="' + cls + '" onclick="selectDeckPage(' + i + ')">' + (i + 1) + '. ' + escapeHtml(pg.name || ('Trang ' + (i + 1))) + '</button>';
+      }
+      bar.innerHTML = html;
+    }
+
     function applyUiConfig(cfg) {
       if (!cfg) return;
       if (cfg.theme) {
+        currentThemeName = cfg.theme;
         document.body.setAttribute('data-theme', cfg.theme);
         syncThemeColorMeta(cfg.theme);
         try { localStorage.setItem('streamdesk_theme', cfg.theme); } catch (e) {}
@@ -3581,8 +3900,21 @@
       if (cfg.buttons && cfg.buttons.length) {
         currentButtons = cfg.buttons;
       }
+      if (cfg.deck_pages && cfg.deck_pages.length) {
+        deckPages = cfg.deck_pages;
+        if (deckPages[0] && deckPages[0].buttons && deckPages[0].buttons.length) {
+          currentButtons = deckPages[0].buttons;
+        }
+      } else {
+        deckPages = [{ name: 'Trang chính', buttons: currentButtons }];
+      }
+      if (activeDeckPageIdx >= deckPages.length) {
+        activeDeckPageIdx = 0;
+      }
+      renderDeckPagesBar();
       renderDeckGrid();
       applyDashboardConfig(cfg.dashboard || dashConfig);
+      if (styleOpen) renderStyleSheetState();
     }
 
     function getPinnedList(count) {
@@ -3615,12 +3947,13 @@
         var btn = currentButtons[idx] || DEFAULT_BUTTONS[idx];
         var svgInner = ICONS[btn.icon] || ICONS.star;
         var acc = 'accent-' + (btn.accent || 'sys');
-        html += '<button class="dock-btn" onclick="triggerPinnedIndex(this,' + idx + ')">';
+        html += '<button class="dock-btn" data-action="' + escapeHtml(btn.action) + '" onclick="triggerPinnedIndex(this,' + idx + ')">';
         html += '<span class="dock-btn-badge ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></span>';
         html += '<span class="dock-btn-txt">' + escapeHtml(btn.label) + '</span>';
         html += '</button>';
       }
       row.innerHTML = html;
+      syncStatefulDeckKeys();
     }
 
     function renderCommandGrid() {
@@ -3635,7 +3968,7 @@
           var btn = currentButtons[idx] || DEFAULT_BUTTONS[idx];
           var svgInner = ICONS[btn.icon] || ICONS.star;
           var acc = 'accent-' + (btn.accent || 'sys');
-          html += '<button class="cmd-key" onclick="triggerPinnedIndex(this,' + idx + ')">';
+          html += '<button class="cmd-key" data-action="' + escapeHtml(btn.action) + '" onclick="triggerPinnedIndex(this,' + idx + ')">';
           html += '<div class="cmd-key-icon ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
           html += '<div class="cmd-key-meta"><div class="cmd-key-lbl">' + escapeHtml(btn.label) + '</div>';
           if (btn.sub) {
@@ -3646,20 +3979,22 @@
         html += '</div>';
       }
       box.innerHTML = html;
+      syncStatefulDeckKeys();
     }
 
     function renderDeckGrid() {
       var grid = document.getElementById('deck-grid');
       if (!grid) return;
+      var list = getActivePageButtons();
       var html = '';
       for (var r = 0; r < 4; r++) {
         html += '<div class="deck-row">';
         for (var c = 0; c < 4; c++) {
           var idx = r * 4 + c;
-          var btn = currentButtons[idx] || DEFAULT_BUTTONS[idx];
+          var btn = list[idx] || DEFAULT_BUTTONS[idx];
           var svgInner = ICONS[btn.icon] || ICONS.star;
           var acc = 'accent-' + (btn.accent || 'sys');
-          html += '<button class="deck-key" onclick="triggerDeckIndex(this,' + idx + ')">';
+          html += '<button class="deck-key" data-idx="' + idx + '" data-action="' + escapeHtml(btn.action) + '" onclick="triggerDeckIndex(this,' + idx + ')">';
           html += '<div class="key-icon-wrap ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
           html += '<div class="key-label">' + escapeHtml(btn.label) + '</div>';
           if (btn.sub) {
@@ -3670,13 +4005,66 @@
         html += '</div>';
       }
       grid.innerHTML = html;
+      syncStatefulDeckKeys();
     }
+
+    function computeActionStateClass(act) {
+      if (!act) return '';
+      if (act === 'vol_mute') {
+        return (typeof audioState !== 'undefined' && audioState && audioState.master_muted) ? 'state-danger' : '';
+      }
+      if (act === 'mic_mute') {
+        return (typeof audioState !== 'undefined' && audioState && audioState.mic_available && audioState.mic_muted) ? 'state-danger' : '';
+      }
+      if (act === 'play_pause' || act === 'media_play') {
+        return (mediaState && mediaState.playing) ? 'state-on' : '';
+      }
+      if (act === 'vdd:toggle') {
+        return (sysControlState && sysControlState.vdd_enabled) ? 'state-on' : '';
+      }
+      return '';
+    }
+
+    function applyStateClassOnBtn(el, baseCls) {
+      if (!el) return;
+      var act = el.getAttribute('data-action') || '';
+      var st = computeActionStateClass(act);
+      var keepPressed = (el.className.indexOf('pressed') >= 0) ? ' pressed' : '';
+      var keepRepeat = (el.className.indexOf('repeating') >= 0) ? ' repeating' : '';
+      var nextCls = baseCls + (st ? (' ' + st) : '') + keepPressed + keepRepeat;
+      if (el.className !== nextCls) el.className = nextCls;
+    }
+
+    function syncStatefulDeckKeys() {
+      var i, list;
+      var grid = document.getElementById('deck-grid');
+      if (grid) {
+        list = grid.querySelectorAll('.deck-key');
+        for (i = 0; i < list.length; i++) applyStateClassOnBtn(list[i], 'deck-key');
+      }
+      var dock = document.getElementById('dash-bottom-dock');
+      if (dock) {
+        list = dock.querySelectorAll('.dock-btn');
+        for (i = 0; i < list.length; i++) applyStateClassOnBtn(list[i], 'dock-btn');
+      }
+      var cmd = document.getElementById('dash-cmd-grid');
+      if (cmd) {
+        list = cmd.querySelectorAll('.cmd-key');
+        for (i = 0; i < list.length; i++) applyStateClassOnBtn(list[i], 'cmd-key');
+      }
+    }
+
+    renderDeckPagesBar();
     renderDeckGrid();
     renderPinnedDock();
     renderCommandGrid();
 
+    var suppressDeckClickUntil = 0;
+
     function triggerDeckIndex(btnEl, idx) {
-      var btn = currentButtons[idx];
+      if (new Date().getTime() < suppressDeckClickUntil) return;
+      var list = getActivePageButtons();
+      var btn = list[idx];
       if (!btn) return;
       if (btn.action === 'switch_monitor_tab') {
         switchTab('mon');
@@ -3696,6 +4084,108 @@
       mediaTransport(btnEl, btn.action);
       showToast(btn.label, 'ok');
     }
+
+    function isRepeatableDeckAction(act) {
+      if (!act) return false;
+      return act === 'vol_up' || act === 'vol_down' ||
+        act === 'next_track' || act === 'prev_track' ||
+        act === 'media_next' || act === 'media_prev' ||
+        act.indexOf('media_seek_rel:') === 0;
+    }
+
+    // Hold-to-Repeat on Stream Deck & Bottom Dock repeatable keys (iOS 12 ES5 safe)
+    (function () {
+      var holdDelayTimer = null;
+      var holdIntTimer = null;
+      var holdEl = null;
+      var holdAct = '';
+      var holdDidRepeat = false;
+      var holdStartX = 0;
+      var holdStartY = 0;
+
+      function findKeyBtn(node) {
+        var cur = node;
+        while (cur && cur !== document.body) {
+          if (cur.getAttribute && cur.getAttribute('data-action')) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      }
+
+      function stopHoldRepeat() {
+        if (holdDelayTimer) { clearTimeout(holdDelayTimer); holdDelayTimer = null; }
+        if (holdIntTimer) { clearInterval(holdIntTimer); holdIntTimer = null; }
+        if (holdEl) {
+          holdEl.className = holdEl.className.replace(/\s*repeating/g, '');
+        }
+        if (holdDidRepeat) {
+          suppressDeckClickUntil = new Date().getTime() + 380;
+        }
+        holdEl = null;
+        holdAct = '';
+        holdDidRepeat = false;
+      }
+
+      function startHoldRepeat(btn, cx, cy) {
+        stopHoldRepeat();
+        var act = btn.getAttribute('data-action') || '';
+        if (!isRepeatableDeckAction(act)) return;
+        holdEl = btn;
+        holdAct = act;
+        holdStartX = cx;
+        holdStartY = cy;
+        holdDelayTimer = setTimeout(function () {
+          holdDelayTimer = null;
+          if (!holdEl) return;
+          holdDidRepeat = true;
+          if (holdEl.className.indexOf('repeating') < 0) {
+            holdEl.className += ' repeating';
+          }
+          if (!sendWsJson({ cmd: 'deck', action: holdAct })) {
+            xhrPost('/api/deck', { action: holdAct });
+          }
+          holdIntTimer = setInterval(function () {
+            if (!holdEl) { stopHoldRepeat(); return; }
+            if (!sendWsJson({ cmd: 'deck', action: holdAct })) {
+              xhrPost('/api/deck', { action: holdAct });
+            }
+          }, 115);
+        }, 340);
+      }
+
+      var grid = document.getElementById('deck-grid');
+      if (grid) {
+        grid.addEventListener('touchstart', function (e) {
+          if (!e.touches || e.touches.length !== 1) { stopHoldRepeat(); return; }
+          var btn = findKeyBtn(e.target);
+          if (btn) startHoldRepeat(btn, e.touches[0].clientX, e.touches[0].clientY);
+        }, false);
+        grid.addEventListener('touchmove', function (e) {
+          if (!holdEl || !e.touches || !e.touches.length) return;
+          var dx = Math.abs(e.touches[0].clientX - holdStartX);
+          var dy = Math.abs(e.touches[0].clientY - holdStartY);
+          if (dx > 12 || dy > 12) stopHoldRepeat();
+        }, false);
+        grid.addEventListener('touchend', stopHoldRepeat, false);
+        grid.addEventListener('touchcancel', stopHoldRepeat, false);
+        grid.addEventListener('mousedown', function (e) {
+          var btn = findKeyBtn(e.target);
+          if (btn) startHoldRepeat(btn, e.clientX, e.clientY);
+        }, false);
+        grid.addEventListener('mouseup', stopHoldRepeat, false);
+        grid.addEventListener('mouseleave', stopHoldRepeat, false);
+      }
+
+      var bar = document.getElementById('deck-pages-bar');
+      if (bar) {
+        bar.addEventListener('touchstart', function (e) {
+          if (bar.scrollWidth > bar.clientWidth + 4) e.stopPropagation();
+        }, false);
+        bar.addEventListener('touchmove', function (e) {
+          if (bar.scrollWidth > bar.clientWidth + 4) e.stopPropagation();
+        }, false);
+      }
+    })();
 
     // ================= Clock & Vietnamese Date + Smooth Timeline Tick =================
     var VN_DAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
@@ -3881,6 +4371,12 @@
       if (typeof t.mic_available === 'boolean' || typeof t.vol === 'number') {
         syncAudioStateFromTelemetry(t);
       }
+      if (typeof t.vdd_enabled === 'boolean') {
+        sysControlState.vdd_enabled = t.vdd_enabled;
+      }
+      if (typeof t.caffeine === 'boolean') {
+        sysControlState.caffeine = t.caffeine;
+      }
 
       updateConnPill();
 
@@ -3936,6 +4432,7 @@
       loadMediaArtwork(!!media.has_thumb, media.thumb_rev || 0);
       updateMediaCardClasses();
       renderTimelineProgress();
+      syncStatefulDeckKeys();
     }
 
     function mediaTransport(el, act) {
@@ -4085,6 +4582,7 @@
         audioState.sessions = data.sessions;
       }
       renderMicIndicators();
+      syncStatefulDeckKeys();
       if (mixerOpen) {
         renderMasterControls();
         if (!mixerDragging) {
@@ -4217,6 +4715,7 @@
     function openMixerDrawer() {
       if (!isDeckTab && toolbarExpanded) hideBar();
       if (clipOpen) closeClipDrawer();
+      if (styleOpen) closeStyleDrawer();
       mixerOpen = true;
       var modal = document.getElementById('mixer-modal');
       if (modal) modal.className = 'sd-sheet open';
@@ -4483,6 +4982,7 @@
     function openClipDrawer() {
       if (!isDeckTab && toolbarExpanded) hideBar();
       if (mixerOpen) closeMixerDrawer();
+      if (styleOpen) closeStyleDrawer();
       clipOpen = true;
       var modal = document.getElementById('clip-modal');
       if (modal) modal.className = 'sd-sheet open';
@@ -4514,6 +5014,120 @@
       window.addEventListener('keydown', function (e) {
         if (e.keyCode === 27 && clipOpen) {
           closeClipDrawer();
+        }
+      }, false);
+    })();
+
+    // ================= In-Web Theme & Dashboard Layout Switcher (iOS 12 ES5 Safe) =================
+    var styleOpen = false;
+    var STYLE_THEMES = ['obsidian', 'midnight', 'paper', 'matcha', 'sakura', 'cyber'];
+    var STYLE_LAYOUTS = ['studio', 'media_focus', 'command'];
+    var STYLE_CLOCKS = ['24h_sec', '24h', '12h'];
+
+    function renderStyleSheetState() {
+      var i, id, el;
+      var curTheme = document.body.getAttribute('data-theme') || currentThemeName || 'obsidian';
+      for (i = 0; i < STYLE_THEMES.length; i++) {
+        id = STYLE_THEMES[i];
+        el = document.getElementById('st-th-' + id);
+        if (el) el.className = (id === curTheme) ? 'style-theme-btn active' : 'style-theme-btn';
+      }
+      var curLay = dashConfig.layout || 'studio';
+      for (i = 0; i < STYLE_LAYOUTS.length; i++) {
+        id = STYLE_LAYOUTS[i];
+        el = document.getElementById('st-lay-' + id);
+        if (el) el.className = (id === curLay) ? 'style-seg-btn active' : 'style-seg-btn';
+      }
+      var curClk = dashConfig.clock_style || '24h_sec';
+      for (i = 0; i < STYLE_CLOCKS.length; i++) {
+        id = STYLE_CLOCKS[i];
+        el = document.getElementById('st-clk-' + id);
+        if (el) el.className = (id === curClk) ? 'style-seg-btn active' : 'style-seg-btn';
+      }
+      var flgs = [
+        ['st-flg-backdrop', !!dashConfig.show_media_backdrop],
+        ['st-flg-timeline', !!dashConfig.show_media_timeline],
+        ['st-flg-dock', !!dashConfig.show_quick_dock]
+      ];
+      for (i = 0; i < flgs.length; i++) {
+        el = document.getElementById(flgs[i][0]);
+        if (el) {
+          el.className = flgs[i][1] ? 'style-pill-switch on' : 'style-pill-switch';
+          setText(el, flgs[i][1] ? 'Bật' : 'Tắt');
+        }
+      }
+    }
+
+    function openStyleDrawer() {
+      if (!isDeckTab && toolbarExpanded) hideBar();
+      if (mixerOpen) closeMixerDrawer();
+      if (clipOpen) closeClipDrawer();
+      styleOpen = true;
+      var modal = document.getElementById('style-modal');
+      if (modal) modal.className = 'sd-sheet open';
+      renderStyleSheetState();
+    }
+
+    function closeStyleDrawer() {
+      styleOpen = false;
+      var modal = document.getElementById('style-modal');
+      if (modal) modal.className = 'sd-sheet';
+    }
+
+    function sendDashboardStyleUpdate(payload, toastText) {
+      xhrJson('POST', '/api/dashboard-style', payload, function (err, data) {
+        if (err || !data || !data.ok) {
+          showToast('Không lưu được lên PC', 'err');
+        } else if (toastText) {
+          showToast(toastText, 'ok');
+        }
+      });
+    }
+
+    function pickStyleTheme(themeId) {
+      currentThemeName = themeId;
+      document.body.setAttribute('data-theme', themeId);
+      syncThemeColorMeta(themeId);
+      try { localStorage.setItem('streamdesk_theme', themeId); } catch (e) {}
+      renderStyleSheetState();
+      sendDashboardStyleUpdate({ theme: themeId }, 'Đã đổi chủ đề: ' + themeId);
+    }
+
+    function pickStyleLayout(layoutId) {
+      dashConfig.layout = layoutId;
+      applyDashboardConfig(dashConfig);
+      renderStyleSheetState();
+      var lbl = layoutId === 'media_focus' ? 'Tập trung Video' : (layoutId === 'command' ? 'Trạm 8 phím' : 'Studio 4:3');
+      sendDashboardStyleUpdate({ layout: layoutId }, 'Bố cục: ' + lbl);
+    }
+
+    function pickStyleClock(clockId) {
+      dashConfig.clock_style = clockId;
+      applyDashboardConfig(dashConfig);
+      renderStyleSheetState();
+      sendDashboardStyleUpdate({ clock_style: clockId }, 'Đã cập nhật kiểu đồng hồ');
+    }
+
+    function toggleStyleFlag(key) {
+      var nextVal = !dashConfig[key];
+      dashConfig[key] = nextVal;
+      applyDashboardConfig(dashConfig);
+      renderStyleSheetState();
+      var payload = {};
+      payload[key] = nextVal;
+      sendDashboardStyleUpdate(payload, nextVal ? 'Đã bật hiển thị' : 'Đã ẩn mục này');
+    }
+
+    (function () {
+      var modal = document.getElementById('style-modal');
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeStyleDrawer();
+        }, false);
+      }
+      window.addEventListener('keydown', function (e) {
+        if (e.keyCode === 27 && styleOpen) {
+          closeStyleDrawer();
         }
       }, false);
     })();
@@ -5760,8 +6374,13 @@
 
     function deckAction(btnEl, act) {
       if (btnEl) {
-        btnEl.className = 'deck-key pressed';
-        setTimeout(function () { btnEl.className = 'deck-key'; }, 140);
+        if (btnEl.className.indexOf('pressed') < 0) {
+          btnEl.className += ' pressed';
+        }
+        setTimeout(function () {
+          btnEl.className = btnEl.className.replace(/\s*pressed/g, '');
+          applyStateClassOnBtn(btnEl, 'deck-key');
+        }, 140);
       }
       if (!sendWsJson({ cmd: 'deck', action: act })) {
         xhrPost('/api/deck', { action: act });
