@@ -7,9 +7,11 @@ use crate::telemetry::{
 };
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::win_capture::{
-    attach_vdd_display, check_vdd_health, detach_vdd_display, ensure_vdd_display_60hz,
-    get_vdd_display_state, handle_deck_action, handle_touch_input, list_monitors, preset_for,
-    shell_execute, GdiCapturer, HighResTimerGuard, MonitorDesc, VddDisplayState, VddHealth,
+    apply_caffeine_on_current_thread, attach_vdd_display, check_vdd_health, detach_vdd_display,
+    ensure_vdd_display_60hz, get_vdd_display_state, handle_deck_action, handle_touch_input,
+    list_monitors, list_open_windows, lock_workstation, perform_window_action, preset_for,
+    shell_execute, sleep_pc, turn_off_monitors, GdiCapturer, HighResTimerGuard, MonitorDesc,
+    VddDisplayState, VddHealth,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -284,6 +286,7 @@ enum InputJob {
     Deck {
         action: String,
     },
+    SetCaffeine(bool),
 }
 
 pub struct SharedEngine {
@@ -305,6 +308,7 @@ pub struct SharedEngine {
     pub monitors_cache: RwLock<Vec<MonitorDesc>>,
     pub vdd_health: RwLock<VddHealth>,
     pub vdd_display_state: RwLock<Option<VddDisplayState>>,
+    pub caffeine_enabled: AtomicBool,
     pub ui_config: RwLock<MobileUiConfig>,
     pub ui_config_rev: AtomicU64,
     pub telemetry: RwLock<SystemTelemetry>,
@@ -336,9 +340,11 @@ impl SharedEngine {
         let (event_tx, _) = broadcast::channel(48);
         let mut init_cpu = CpuSampler::new();
         let mut init_gpu = GpuSampler::new();
-        let init_tele = read_system_snapshot(&mut init_cpu, &mut init_gpu, MediaInfo::default());
+        let mut init_tele = read_system_snapshot(&mut init_cpu, &mut init_gpu, MediaInfo::default());
         let init_vdd = check_vdd_health();
         let init_vdd_disp = get_vdd_display_state();
+        init_tele.vdd_enabled = init_vdd_disp.map(|s| s.attached).unwrap_or(false);
+        init_tele.caffeine = false;
 
         let (input_tx, input_rx) = std::sync::mpsc::channel::<InputJob>();
 
@@ -361,6 +367,7 @@ impl SharedEngine {
             monitors_cache: RwLock::new(mons),
             vdd_health: RwLock::new(init_vdd),
             vdd_display_state: RwLock::new(init_vdd_disp),
+            caffeine_enabled: AtomicBool::new(false),
             ui_config: RwLock::new(ui_config),
             ui_config_rev: AtomicU64::new(0),
             telemetry: RwLock::new(init_tele),
@@ -409,6 +416,9 @@ impl SharedEngine {
                             } else {
                                 handle_deck_action(&action);
                             }
+                        }
+                        InputJob::SetCaffeine(enable) => {
+                            apply_caffeine_on_current_thread(enable);
                         }
                     }
                 }
@@ -680,6 +690,36 @@ impl SharedEngine {
         }
     }
 
+    pub fn sync_system_control_telemetry(&self) {
+        let caff = self.caffeine_enabled.load(Ordering::Relaxed);
+        let vdd_on = self
+            .vdd_display_state
+            .read()
+            .unwrap()
+            .map(|s| s.attached)
+            .unwrap_or(false);
+        let updated = {
+            let mut tele = self.telemetry.write().unwrap();
+            tele.caffeine = caff;
+            tele.vdd_enabled = vdd_on;
+            tele.clone()
+        };
+        if self.active_clients.load(Ordering::Relaxed) > 0 {
+            self.broadcast_json(&serde_json::json!({"type": "telemetry", "data": updated}));
+        }
+    }
+
+    pub fn set_caffeine(&self, enable: bool) -> bool {
+        self.caffeine_enabled.store(enable, Ordering::Relaxed);
+        if let Ok(guard) = self.input_tx.lock() {
+            if let Some(tx) = guard.as_ref() {
+                let _ = tx.send(InputJob::SetCaffeine(enable));
+            }
+        }
+        self.sync_system_control_telemetry();
+        enable
+    }
+
     pub fn toggle_vdd_display(&self, target_on: Option<bool>) -> (bool, String) {
         let Some(cur) = self.refresh_vdd_display_state() else {
             return (false, "Chưa phát hiện driver Màn 3 ảo (VDD).".to_string());
@@ -700,6 +740,7 @@ impl SharedEngine {
                     std::thread::sleep(Duration::from_millis(120));
                     self.refresh_monitors();
                     self.refresh_vdd_display_state();
+                    self.sync_system_control_telemetry();
                     self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
                     (false, "Đã tắt Màn 3 ảo (gọn còn 2 màn hình).".to_string())
                 }
@@ -721,6 +762,7 @@ impl SharedEngine {
                         self.set_monitor(m3);
                     }
                     self.refresh_vdd_display_state();
+                    self.sync_system_control_telemetry();
                     self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
                     (true, msg)
                 }
@@ -860,7 +902,14 @@ impl SharedEngine {
                 }
 
                 let media = eng.media_slot.read().unwrap().clone();
-                let snap = read_system_snapshot(&mut cpu, &mut gpu, media);
+                let mut snap = read_system_snapshot(&mut cpu, &mut gpu, media);
+                snap.caffeine = eng.caffeine_enabled.load(Ordering::Relaxed);
+                snap.vdd_enabled = eng
+                    .vdd_display_state
+                    .read()
+                    .unwrap()
+                    .map(|s| s.attached)
+                    .unwrap_or(false);
                 let prev = eng.telemetry.read().unwrap().clone();
                 *eng.telemetry.write().unwrap() = snap.clone();
 
@@ -1075,6 +1124,9 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/config", get(route_config))
         .route("/api/deck-pages", post(route_deck_pages_post))
         .route("/api/dashboard-style", post(route_dashboard_style_post))
+        .route("/api/system/quick", post(route_system_quick))
+        .route("/api/windows", get(route_windows_get))
+        .route("/api/windows/action", post(route_windows_action))
         .route("/api/input", post(route_input))
         .route("/api/deck", post(route_deck))
         .route("/ws", get(route_ws))
@@ -1593,6 +1645,132 @@ async fn route_dashboard_style_post(
     }
 }
 
+#[derive(Deserialize)]
+struct SystemQuickReq {
+    action: String,
+}
+
+#[derive(Deserialize)]
+struct WindowActionReq {
+    hwnd: isize,
+    action: String,
+    #[serde(default)]
+    display_idx: Option<usize>,
+}
+
+async fn route_system_quick(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<SystemQuickReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let act = body.action.trim().to_string();
+    let (ok, message) = match act.as_str() {
+        "lock" => {
+            let res = tokio::task::spawn_blocking(lock_workstation).await.unwrap_or(false);
+            (res, if res { "Đã khóa màn hình Windows." } else { "Không thể khóa màn hình." }.to_string())
+        }
+        "screen_off" => {
+            let res = tokio::task::spawn_blocking(turn_off_monitors).await.unwrap_or(false);
+            (res, if res { "Đã tắt màn hình PC." } else { "Không thể tắt màn hình." }.to_string())
+        }
+        "sleep" => {
+            let res = tokio::task::spawn_blocking(sleep_pc).await.unwrap_or(false);
+            (res, if res { "Đang đưa PC vào chế độ Ngủ (Sleep)..." } else { "Không thể đưa PC vào chế độ Ngủ." }.to_string())
+        }
+        "vdd_toggle" => {
+            let eng_c = Arc::clone(&eng);
+            let (on, msg) = tokio::task::spawn_blocking(move || eng_c.toggle_vdd_display(None))
+                .await
+                .unwrap_or((false, "Lỗi chuyển trạng thái Màn 3 ảo.".to_string()));
+            let _ = on;
+            (true, msg)
+        }
+        "caffeine_toggle" => {
+            let next = !eng.caffeine_enabled.load(Ordering::Relaxed);
+            eng.set_caffeine(next);
+            (
+                true,
+                if next {
+                    "Đã bật Chống ngủ (PC luôn thức)."
+                } else {
+                    "Đã tắt Chống ngủ (PC ngủ theo cài đặt Windows)."
+                }
+                .to_string(),
+            )
+        }
+        _ => (false, "Hành động hệ thống không hợp lệ.".to_string()),
+    };
+
+    let caff = eng.caffeine_enabled.load(Ordering::Relaxed);
+    let vdd_on = eng
+        .get_vdd_display_state()
+        .map(|s| s.attached)
+        .unwrap_or(false);
+    Json(serde_json::json!({
+        "ok": ok,
+        "caffeine": caff,
+        "vdd_enabled": vdd_on,
+        "message": message
+    }))
+    .into_response()
+}
+
+async fn route_windows_get(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let eng_c = Arc::clone(&eng);
+    let (windows, monitors, active_monitor) = tokio::task::spawn_blocking(move || {
+        let mons = eng_c.refresh_monitors();
+        let active = if mons.is_empty() {
+            0
+        } else {
+            eng_c.monitor_index.load(Ordering::Relaxed).min(mons.len() - 1)
+        };
+        let wins = list_open_windows(&mons);
+        (wins, mons, active)
+    })
+    .await
+    .unwrap_or_else(|_| (Vec::new(), Vec::new(), 0));
+
+    Json(serde_json::json!({
+        "ok": true,
+        "windows": windows,
+        "monitors": monitors,
+        "active_monitor": active_monitor
+    }))
+    .into_response()
+}
+
+async fn route_windows_action(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<WindowActionReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let mons = eng.monitors_cache.read().unwrap().clone();
+    let ok = tokio::task::spawn_blocking(move || {
+        perform_window_action(body.hwnd, &body.action, body.display_idx, &mons)
+    })
+    .await
+    .unwrap_or(false);
+    Json(serde_json::json!({"ok": ok})).into_response()
+}
+
 async fn route_deck(
     State(eng): State<Arc<SharedEngine>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -1746,6 +1924,10 @@ async fn handle_ws_client(
                             eng_recv.request_keyframe();
                             let st = serde_json::json!({"type": "status", "data": eng_recv.get_status()}).to_string();
                             let _ = direct_tx.send((st, true));
+                        }
+                        "keyframe" => {
+                            eng_recv.request_keyframe();
+                            eng_recv.frame_notify.notify_waiters();
                         }
                         "status" => {
                             eng_recv.refresh_monitors();

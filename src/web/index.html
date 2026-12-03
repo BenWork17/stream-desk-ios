@@ -3109,6 +3109,214 @@
       border-color: var(--accent);
       color: var(--accent-ink);
     }
+
+    /* ================= PC QUICK CONTROLS, WINDOW SWITCHER & DIAGNOSTICS HUD ================= */
+    #fps-badge,
+    .deck-conn-pill {
+      cursor: pointer;
+    }
+    .pc-quick-row {
+      display: -webkit-flex;
+      display: flex;
+      margin-bottom: 7px;
+    }
+    .pc-quick-row:last-child { margin-bottom: 0; }
+    .pc-quick-btn {
+      -webkit-flex: 1;
+      flex: 1;
+      margin-right: 7px;
+      padding: 10px 9px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      cursor: pointer;
+      min-width: 0;
+      text-align: center;
+    }
+    .pc-quick-btn:last-child { margin-right: 0; }
+    .pc-quick-btn:active {
+      -webkit-transform: scale(0.96);
+      transform: scale(0.96);
+    }
+    .pc-quick-btn svg {
+      width: 19px;
+      height: 19px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      margin-bottom: 5px;
+    }
+    .pc-quick-lbl {
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .pc-quick-sub {
+      font-size: 10px;
+      color: var(--ink-3);
+      margin-top: 2px;
+    }
+    .pc-quick-btn.active-on {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.58);
+      color: #34d399;
+    }
+    .pc-quick-btn.active-on .pc-quick-sub { color: #6ee7b7; }
+    .pc-quick-btn.warn-arm {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(245, 158, 11, 0.72);
+      color: #fbbf24;
+    }
+    .pc-quick-btn.warn-arm .pc-quick-sub { color: #fde68a; }
+    .win-head-bar {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: 10px;
+      margin-bottom: 7px;
+    }
+    .win-head-bar .mixer-sec-lbl {
+      margin: 0;
+    }
+    .win-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 9px 11px;
+      margin-bottom: 7px;
+    }
+    .win-item:last-child { margin-bottom: 0; }
+    .win-top {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-bottom: 7px;
+    }
+    .win-info {
+      min-width: 0;
+      margin-right: 8px;
+    }
+    .win-title {
+      font-size: 12.8px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .win-exe {
+      font-size: 10.8px;
+      color: var(--ink-3);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .win-mon-badge {
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--well);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-2);
+      white-space: nowrap;
+    }
+    .win-actions {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+    }
+    .win-btn {
+      height: 30px;
+      padding: 0 9px;
+      margin-right: 5px;
+      margin-bottom: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 11.2px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .win-btn:last-child { margin-right: 0; }
+    .win-btn:active { opacity: 0.8; }
+    .win-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .win-btn.danger {
+      border-color: rgba(244, 63, 94, 0.45);
+      color: #fb7185;
+    }
+
+    .hud-grid-row {
+      display: -webkit-flex;
+      display: flex;
+      margin-bottom: 8px;
+    }
+    .hud-grid-row:last-child { margin-bottom: 0; }
+    .hud-card {
+      -webkit-flex: 1;
+      flex: 1;
+      margin-right: 8px;
+      padding: 10px 12px;
+      border-radius: 13px;
+      background: var(--well);
+      border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .hud-card:last-child { margin-right: 0; }
+    .hud-lbl {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--ink-3);
+    }
+    .hud-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hud-val.ok { color: #34d399; }
+    .hud-val.warn { color: #fbbf24; }
+    .hud-val.danger { color: #fb7185; }
+    .hud-sub {
+      font-size: 11px;
+      color: var(--ink-2);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
@@ -3116,7 +3324,7 @@
   <div id="toolbar-backdrop"></div>
   <div id="toolbar">
     <div class="tb-head">
-      <span id="fps-badge">Kết nối...</span>
+      <span id="fps-badge" onclick="openHudDrawer()" title="Xem chẩn đoán kết nối &amp; độ trễ">Kết nối...</span>
       <button class="tb-close-btn" onclick="hideBar()" title="Thu gọn">✕</button>
     </div>
     <div class="tb-body">
@@ -3164,6 +3372,9 @@
           </button>
           <button class="btn" id="tb-clip-btn" onclick="openClipDrawer()" title="Clipboard 2 chiều">
             <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Clipboard
+          </button>
+          <button class="btn" id="tb-pc-btn" onclick="openPcDrawer()" title="Điều khiển PC &amp; Cửa sổ">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg>PC &amp; Cửa sổ
           </button>
           <button class="btn" id="btn-fitmode" onclick="toggleFitMode()" title="Vừa khung / Tràn màn hình">
             <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 3 9 9 3 9"/><polyline points="15 21 15 15 21 15"/></svg><span id="btn-fitmode-lbl">Vừa khung</span>
@@ -3380,6 +3591,117 @@
     </div>
   </div>
 
+  <!-- Windows Quick Controls & Live Window Switcher Drawer -->
+  <div id="pc-modal" class="sd-sheet">
+    <div class="sd-sheet-card" id="pc-card">
+      <div class="sd-sheet-head">
+        <div class="sd-sheet-title-wrap">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
+          <span class="sd-sheet-title">Điều khiển PC &amp; Cửa sổ</span>
+        </div>
+        <div class="sd-sheet-actions">
+          <button class="sd-sheet-icon-btn" onclick="refreshOpenWindows(true)" title="Quét lại cửa sổ">↻</button>
+          <button class="sd-sheet-icon-btn" onclick="closePcDrawer()" title="Đóng">✕</button>
+        </div>
+      </div>
+      <div class="sd-sheet-body">
+        <div class="mixer-sec-lbl">Điều khiển nhanh Windows</div>
+        <div class="pc-quick-row">
+          <button class="pc-quick-btn" id="pc-q-vdd" onclick="runSystemQuick('vdd_toggle')">
+            <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <span class="pc-quick-lbl">Màn 3 ảo</span>
+            <span class="pc-quick-sub" id="pc-q-vdd-sub">VDD ON/OFF</span>
+          </button>
+          <button class="pc-quick-btn" id="pc-q-caffeine" onclick="runSystemQuick('caffeine_toggle')">
+            <svg viewBox="0 0 24 24"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
+            <span class="pc-quick-lbl">Chống ngủ</span>
+            <span class="pc-quick-sub" id="pc-q-caffeine-sub">Đang tắt</span>
+          </button>
+        </div>
+        <div class="pc-quick-row">
+          <button class="pc-quick-btn" onclick="runSystemQuick('lock')">
+            <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span class="pc-quick-lbl">Khóa PC</span>
+            <span class="pc-quick-sub">Win+L</span>
+          </button>
+          <button class="pc-quick-btn" onclick="runSystemQuick('screen_off')">
+            <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+            <span class="pc-quick-lbl">Tắt màn PC</span>
+            <span class="pc-quick-sub">Tiết kiệm điện</span>
+          </button>
+          <button class="pc-quick-btn" id="pc-q-sleep" onclick="runSystemQuick('sleep')">
+            <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span class="pc-quick-lbl">Ngủ máy</span>
+            <span class="pc-quick-sub" id="pc-q-sleep-sub">Chạm 2 lần</span>
+          </button>
+        </div>
+
+        <div class="win-head-bar">
+          <div class="mixer-sec-lbl" id="pc-win-head">Cửa sổ đang mở</div>
+          <button class="clip-mini-btn" onclick="refreshOpenWindows(true)">Làm mới</button>
+        </div>
+        <div id="pc-win-list">
+          <div class="mixer-empty">Đang quét danh sách cửa sổ trên Windows...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connection & Stream Diagnostics HUD Drawer -->
+  <div id="hud-modal" class="sd-sheet">
+    <div class="sd-sheet-card" id="hud-card">
+      <div class="sd-sheet-head">
+        <div class="sd-sheet-title-wrap">
+          <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span class="sd-sheet-title">Chẩn đoán kết nối</span>
+        </div>
+        <div class="sd-sheet-actions">
+          <button class="sd-sheet-icon-btn" onclick="closeHudDrawer()" title="Đóng">✕</button>
+        </div>
+      </div>
+      <div class="sd-sheet-body">
+        <div class="hud-grid-row">
+          <div class="hud-card">
+            <div class="hud-lbl">Đường truyền</div>
+            <div class="hud-val" id="hud-transport">--</div>
+            <div class="hud-sub" id="hud-ws-state">--</div>
+          </div>
+          <div class="hud-card">
+            <div class="hud-lbl">Độ trễ (RTT)</div>
+            <div class="hud-val" id="hud-rtt">-- ms</div>
+            <div class="hud-sub" id="hud-clients">Khách kết nối: --</div>
+          </div>
+        </div>
+        <div class="hud-grid-row">
+          <div class="hud-card">
+            <div class="hud-lbl">Tốc độ khung hình</div>
+            <div class="hud-val" id="hud-fps">-- FPS</div>
+            <div class="hud-sub" id="hud-engine">Engine: --</div>
+          </div>
+          <div class="hud-card">
+            <div class="hud-lbl">Màn hình phát</div>
+            <div class="hud-val" id="hud-mon">--</div>
+            <div class="hud-sub" id="hud-res">--</div>
+          </div>
+        </div>
+        <div class="hud-grid-row">
+          <div class="hud-card">
+            <div class="hud-lbl">Hiệu năng PC</div>
+            <div class="hud-val" id="hud-sys-load">CPU --% · GPU --%</div>
+            <div class="hud-sub" id="hud-sys-flags">Màn 3: -- · Chống ngủ: --</div>
+          </div>
+        </div>
+
+        <div class="mixer-sec-lbl">Khắc phục nhanh 1 chạm</div>
+        <div class="clip-btn-row">
+          <button class="clip-act-btn primary" onclick="hudRefreshKeyframe()">Làm mới khung hình</button>
+          <button class="clip-act-btn" onclick="hudRescanMonitors()">Quét màn hình PC</button>
+          <button class="clip-act-btn" onclick="hudReconnectWs()">Kết nối lại WS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 2-Page Swipeable Stream Desk Console -->
   <div id="deck-view">
     <div id="deck-topbar">
@@ -3387,7 +3709,7 @@
         <span class="deck-brand-dot"></span>
         <span class="deck-brand-title">StreamDesk Studio</span>
         <span class="deck-host-tag" id="dash-host">Windows PC</span>
-        <span class="deck-conn-pill" id="dash-conn-state">Trực tuyến</span>
+        <span class="deck-conn-pill" id="dash-conn-state" onclick="openHudDrawer()" title="Xem chẩn đoán kết nối &amp; độ trễ">Trực tuyến</span>
       </div>
       <div class="deck-top-right">
         <div class="seg-switcher">
@@ -3406,6 +3728,9 @@
         </button>
         <button class="top-icon-btn" id="deck-clip-btn" onclick="openClipDrawer()" title="Clipboard 2 chiều">
           <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="top-btn-txt">Clipboard</span>
+        </button>
+        <button class="top-icon-btn" id="deck-pc-btn" onclick="openPcDrawer()" title="Điều khiển PC &amp; Cửa sổ">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg><span class="top-btn-txt">PC</span>
         </button>
         <button class="top-icon-btn" id="deck-style-btn" onclick="openStyleDrawer()" title="Đổi giao diện &amp; bố cục">
           <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.2"/><circle cx="17.5" cy="10.5" r="1.2"/><circle cx="8.5" cy="7.5" r="1.2"/><circle cx="6.5" cy="12.5" r="1.2"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg><span class="top-btn-txt">Giao diện</span>
@@ -3714,6 +4039,9 @@
     var activeDeckPageIdx = 0;
     var currentThemeName = 'obsidian';
     var sysControlState = { vdd_enabled: false, caffeine: false };
+    var lastStatusData = null;
+    var lastTelemetryData = null;
+    var lastMeasuredFps = 0;
 
     (function () {
       try {
@@ -4333,6 +4661,7 @@
 
     function renderTelemetry(t) {
       if (!t) return;
+      lastTelemetryData = t;
       if (t.hostname) setText(document.getElementById('dash-host'), t.hostname);
 
       var cpuPct = t.cpu_percent || 0;
@@ -4433,6 +4762,8 @@
       updateMediaCardClasses();
       renderTimelineProgress();
       syncStatefulDeckKeys();
+      if (pcOpen) renderPcQuickStates();
+      if (hudOpen) renderHudStats();
     }
 
     function mediaTransport(el, act) {
@@ -4712,10 +5043,17 @@
       sendAudioControl({ target: 'app', pid: pid, volume: v }, true);
     }
 
+    function closeAllSheets(exceptName) {
+      if (exceptName !== 'mixer' && mixerOpen) closeMixerDrawer();
+      if (exceptName !== 'clip' && clipOpen) closeClipDrawer();
+      if (exceptName !== 'style' && styleOpen) closeStyleDrawer();
+      if (exceptName !== 'pc' && pcOpen) closePcDrawer();
+      if (exceptName !== 'hud' && hudOpen) closeHudDrawer();
+    }
+
     function openMixerDrawer() {
       if (!isDeckTab && toolbarExpanded) hideBar();
-      if (clipOpen) closeClipDrawer();
-      if (styleOpen) closeStyleDrawer();
+      closeAllSheets('mixer');
       mixerOpen = true;
       var modal = document.getElementById('mixer-modal');
       if (modal) modal.className = 'sd-sheet open';
@@ -4981,8 +5319,7 @@
 
     function openClipDrawer() {
       if (!isDeckTab && toolbarExpanded) hideBar();
-      if (mixerOpen) closeMixerDrawer();
-      if (styleOpen) closeStyleDrawer();
+      closeAllSheets('clip');
       clipOpen = true;
       var modal = document.getElementById('clip-modal');
       if (modal) modal.className = 'sd-sheet open';
@@ -5060,8 +5397,7 @@
 
     function openStyleDrawer() {
       if (!isDeckTab && toolbarExpanded) hideBar();
-      if (mixerOpen) closeMixerDrawer();
-      if (clipOpen) closeClipDrawer();
+      closeAllSheets('style');
       styleOpen = true;
       var modal = document.getElementById('style-modal');
       if (modal) modal.className = 'sd-sheet open';
@@ -5129,6 +5465,329 @@
         if (e.keyCode === 27 && styleOpen) {
           closeStyleDrawer();
         }
+      }, false);
+    })();
+
+    // ================= Windows Quick Controls & Live Window Switcher (iOS 12 ES5 Safe) =================
+    var pcOpen = false;
+    var pcWindows = [];
+    var pcMonitors = [];
+    var pcActiveMonitor = 0;
+    var sleepConfirmUntil = 0;
+    var sleepConfirmTimer = null;
+
+    function resetSleepConfirm() {
+      sleepConfirmUntil = 0;
+      if (sleepConfirmTimer) {
+        clearTimeout(sleepConfirmTimer);
+        sleepConfirmTimer = null;
+      }
+      var btn = document.getElementById('pc-q-sleep');
+      var sub = document.getElementById('pc-q-sleep-sub');
+      if (btn) btn.className = 'pc-quick-btn';
+      if (sub) setText(sub, 'Chạm 2 lần');
+    }
+
+    function renderPcQuickStates() {
+      var vddBtn = document.getElementById('pc-q-vdd');
+      var vddSub = document.getElementById('pc-q-vdd-sub');
+      var vddOn = !!(sysControlState && sysControlState.vdd_enabled);
+      if (vddBtn) vddBtn.className = vddOn ? 'pc-quick-btn active-on' : 'pc-quick-btn';
+      if (vddSub) setText(vddSub, vddOn ? 'Đang bật' : 'Đang tắt');
+
+      var cafBtn = document.getElementById('pc-q-caffeine');
+      var cafSub = document.getElementById('pc-q-caffeine-sub');
+      var cafOn = !!(sysControlState && sysControlState.caffeine);
+      if (cafBtn) cafBtn.className = cafOn ? 'pc-quick-btn active-on' : 'pc-quick-btn';
+      if (cafSub) setText(cafSub, cafOn ? 'PC luôn thức' : 'Đang tắt');
+    }
+
+    function runSystemQuick(action) {
+      if (action === 'sleep') {
+        var now = new Date().getTime();
+        if (now > sleepConfirmUntil) {
+          sleepConfirmUntil = now + 3500;
+          var sBtn = document.getElementById('pc-q-sleep');
+          var sSub = document.getElementById('pc-q-sleep-sub');
+          if (sBtn) sBtn.className = 'pc-quick-btn warn-arm';
+          if (sSub) setText(sSub, 'Chạm lại để ngủ!');
+          if (sleepConfirmTimer) clearTimeout(sleepConfirmTimer);
+          sleepConfirmTimer = setTimeout(resetSleepConfirm, 3550);
+          showToast('Chạm lại nút Ngủ máy trong 3 giây để xác nhận', 'warn');
+          return;
+        }
+        resetSleepConfirm();
+      }
+      xhrJson('POST', '/api/system/quick', { action: action }, function (err, data) {
+        if (err || !data) {
+          showToast('Không gửi được lệnh tới PC', 'err');
+          return;
+        }
+        if (typeof data.caffeine === 'boolean') sysControlState.caffeine = data.caffeine;
+        if (typeof data.vdd_enabled === 'boolean') sysControlState.vdd_enabled = data.vdd_enabled;
+        renderPcQuickStates();
+        syncStatefulDeckKeys();
+        if (hudOpen) renderHudStats();
+        showToast(data.message || (data.ok ? 'Đã thực hiện lệnh' : 'Không thực hiện được'), data.ok ? 'ok' : 'err');
+        if (action === 'vdd_toggle' && pcOpen) {
+          setTimeout(function () { refreshOpenWindows(false); }, 450);
+        }
+      });
+    }
+
+    function renderWindowsList() {
+      var listEl = document.getElementById('pc-win-list');
+      var headEl = document.getElementById('pc-win-head');
+      if (!listEl) return;
+      var wins = pcWindows || [];
+      var mons = pcMonitors || [];
+      if (headEl) setText(headEl, 'Cửa sổ đang mở (' + wins.length + ')');
+      if (!wins.length) {
+        listEl.innerHTML = '<div class="mixer-empty">Không tìm thấy cửa sổ ứng dụng nào đang mở trên Windows.</div>';
+        return;
+      }
+
+      var ipadMonIdx = mons.length >= 2 ? (pcActiveMonitor >= 0 && pcActiveMonitor < mons.length ? pcActiveMonitor : (mons.length - 1)) : 0;
+      if (mons.length >= 3 && ipadMonIdx === 0) {
+        ipadMonIdx = mons.length - 1;
+      }
+      var html = '';
+      for (var i = 0; i < wins.length; i++) {
+        var w = wins[i];
+        var monNum = (w.monitor_idx || 0) + 1;
+        var monBadge = w.minimized ? 'Thu nhỏ' : ('Màn ' + monNum);
+        var targetDisp = ipadMonIdx;
+        var moveLabel = '↗ Màn ' + (targetDisp + 1);
+        if (mons.length >= 2 && w.monitor_idx === ipadMonIdx) {
+          targetDisp = 0;
+          moveLabel = '↙ Màn 1';
+        }
+
+        html += '<div class="win-item">';
+        html += '<div class="win-top">';
+        html += '<div class="win-info"><div class="win-title">' + escapeHtml(w.title || 'Cửa sổ') + '</div>';
+        html += '<div class="win-exe">' + escapeHtml(w.exe || 'Windows App') + '</div></div>';
+        html += '<span class="win-mon-badge">' + escapeHtml(monBadge) + '</span>';
+        html += '</div>';
+        html += '<div class="win-actions">';
+        html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'focus\', null)">Mở</button>';
+        html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'snap_left\', null)">◧ Trái</button>';
+        html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'snap_right\', null)">◨ Phải</button>';
+        if (mons.length >= 2) {
+          html += '<button class="win-btn primary" onclick="runWindowAction(' + w.hwnd + ', \'move_to_display\', ' + targetDisp + ')">' + escapeHtml(moveLabel) + '</button>';
+        } else {
+          html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'maximize\', null)">Phóng to</button>';
+        }
+        html += '<button class="win-btn danger" onclick="runWindowAction(' + w.hwnd + ', \'close\', null)" title="Đóng cửa sổ">✕</button>';
+        html += '</div></div>';
+      }
+      listEl.innerHTML = html;
+    }
+
+    function refreshOpenWindows(showLoading) {
+      var listEl = document.getElementById('pc-win-list');
+      if (showLoading && listEl && !pcWindows.length) {
+        listEl.innerHTML = '<div class="mixer-empty">Đang quét danh sách cửa sổ trên Windows...</div>';
+      }
+      xhrJson('GET', '/api/windows', null, function (err, data) {
+        if (err || !data || !data.ok) {
+          if (listEl) listEl.innerHTML = '<div class="mixer-empty">Không đọc được danh sách cửa sổ từ PC.</div>';
+          return;
+        }
+        pcWindows = data.windows || [];
+        pcMonitors = data.monitors || [];
+        pcActiveMonitor = (typeof data.active_monitor === 'number') ? data.active_monitor : 0;
+        renderWindowsList();
+      });
+    }
+
+    function runWindowAction(hwnd, action, displayIdx) {
+      var payload = { hwnd: hwnd, action: action };
+      if (displayIdx !== null && displayIdx !== undefined) {
+        payload.display_idx = displayIdx;
+      }
+      xhrJson('POST', '/api/windows/action', payload, function (err, data) {
+        if (err || !data || !data.ok) {
+          showToast('Không điều khiển được cửa sổ này', 'err');
+          return;
+        }
+        var lbl = action === 'move_to_display'
+          ? ('Đã chuyển sang Màn ' + ((displayIdx || 0) + 1))
+          : (action === 'snap_left' ? 'Đã gắn nửa trái'
+            : (action === 'snap_right' ? 'Đã gắn nửa phải'
+              : (action === 'close' ? 'Đã gửi lệnh đóng cửa sổ' : 'Đã kích hoạt cửa sổ')));
+        showToast(lbl, 'ok');
+        setTimeout(function () {
+          if (pcOpen) refreshOpenWindows(false);
+        }, 280);
+      });
+    }
+
+    function openPcDrawer() {
+      if (!isDeckTab && toolbarExpanded) hideBar();
+      closeAllSheets('pc');
+      pcOpen = true;
+      resetSleepConfirm();
+      var modal = document.getElementById('pc-modal');
+      if (modal) modal.className = 'sd-sheet open';
+      renderPcQuickStates();
+      refreshOpenWindows(true);
+    }
+
+    function closePcDrawer() {
+      pcOpen = false;
+      resetSleepConfirm();
+      var modal = document.getElementById('pc-modal');
+      if (modal) modal.className = 'sd-sheet';
+    }
+
+    (function () {
+      var modal = document.getElementById('pc-modal');
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closePcDrawer();
+        }, false);
+      }
+      window.addEventListener('keydown', function (e) {
+        if (e.keyCode === 27 && pcOpen) closePcDrawer();
+      }, false);
+    })();
+
+    // ================= Connection & Stream Diagnostics HUD (iOS 12 ES5 Safe) =================
+    var hudOpen = false;
+    var hudTimer = null;
+
+    function detectTransportLabel() {
+      var h = (window.location.hostname || '').toLowerCase();
+      var p = (window.location.protocol || '').toLowerCase();
+      if (h === '127.0.0.1' || h === 'localhost' || isNativeApp) {
+        return isNativeApp ? 'USB Cáp Trực tiếp' : 'USB / Loopback';
+      }
+      if (p === 'https:') {
+        return 'HTTPS Tunnel';
+      }
+      return 'LAN Wi-Fi Nội bộ';
+    }
+
+    function renderHudStats() {
+      if (!hudOpen) return;
+      var trEl = document.getElementById('hud-transport');
+      var wsEl = document.getElementById('hud-ws-state');
+      var rttEl = document.getElementById('hud-rtt');
+      var cliEl = document.getElementById('hud-clients');
+      var fpsEl = document.getElementById('hud-fps');
+      var engEl = document.getElementById('hud-engine');
+      var monEl = document.getElementById('hud-mon');
+      var resEl = document.getElementById('hud-res');
+      var loadEl = document.getElementById('hud-sys-load');
+      var flgEl = document.getElementById('hud-sys-flags');
+
+      setText(trEl, detectTransportLabel());
+      setText(wsEl, wsConnected ? ('WebSocket mở · ' + window.location.host) : 'Đang mất kết nối / Nối lại...');
+      if (trEl) trEl.className = wsConnected ? 'hud-val ok' : 'hud-val danger';
+
+      if (wsConnected && wsRttMs >= 0) {
+        setText(rttEl, wsRttMs + ' ms');
+        if (rttEl) rttEl.className = 'hud-val ' + (wsRttMs <= 25 ? 'ok' : (wsRttMs <= 80 ? 'warn' : 'danger'));
+      } else {
+        setText(rttEl, '-- ms');
+        if (rttEl) rttEl.className = 'hud-val';
+      }
+
+      var st = lastStatusData;
+      setText(cliEl, 'Thiết bị kết nối: ' + (st && typeof st.clients === 'number' ? st.clients : '--'));
+
+      var srvFps = (st && typeof st.capture_fps === 'number') ? Math.round(st.capture_fps) : 0;
+      var showFps = isDeckTab ? srvFps : (lastMeasuredFps || srvFps);
+      setText(fpsEl, isDeckTab ? 'Deck Mode (0% video)' : (showFps > 0 ? (showFps + ' FPS') : 'Tĩnh (Tiết kiệm CPU)'));
+      var qLabel = st && st.quality ? st.quality.toUpperCase() : 'HD';
+      var engineName = (st && st.video_engine) ? st.video_engine : ('WS Delta JPEG · ' + qLabel);
+      setText(engEl, engineName);
+
+      if (st) {
+        var mi = st.monitor || 0;
+        setText(monEl, 'Màn ' + (mi + 1) + ' / ' + (st.count || 1));
+        var scr = (st.screens && st.screens[mi]) ? st.screens[mi] : null;
+        if (scr) {
+          setText(resEl, scr.width + '×' + scr.height + (scr.primary ? ' (Chính)' : ' (Phụ)'));
+        } else {
+          setText(resEl, canvas ? (canvas.width + '×' + canvas.height) : '--');
+        }
+      } else {
+        setText(monEl, '--');
+        setText(resEl, '--');
+      }
+
+      var t = lastTelemetryData;
+      if (t) {
+        setText(loadEl, 'CPU ' + (t.cpu_percent || 0) + '% · RAM ' + (t.ram_percent || 0) + '% · GPU ' + (t.gpu_percent || 0) + '%');
+      } else {
+        setText(loadEl, 'Đang chờ telemetry...');
+      }
+      setText(
+        flgEl,
+        'Màn 3 ảo: ' + (sysControlState.vdd_enabled ? 'Bật' : 'Tắt') +
+        ' · Chống ngủ: ' + (sysControlState.caffeine ? 'Bật' : 'Tắt')
+      );
+    }
+
+    function openHudDrawer() {
+      if (!isDeckTab && toolbarExpanded) hideBar();
+      closeAllSheets('hud');
+      hudOpen = true;
+      var modal = document.getElementById('hud-modal');
+      if (modal) modal.className = 'sd-sheet open';
+      sendWsJson({ cmd: 'status' });
+      sendWsPing(3000);
+      renderHudStats();
+      if (hudTimer) clearInterval(hudTimer);
+      hudTimer = setInterval(function () {
+        if (hudOpen) renderHudStats();
+      }, 1000);
+    }
+
+    function closeHudDrawer() {
+      hudOpen = false;
+      var modal = document.getElementById('hud-modal');
+      if (modal) modal.className = 'sd-sheet';
+      if (hudTimer) {
+        clearInterval(hudTimer);
+        hudTimer = null;
+      }
+    }
+
+    function hudRefreshKeyframe() {
+      if (sendWsJson({ cmd: 'keyframe' })) {
+        showToast('Đã yêu cầu làm mới khung hình 100%!', 'ok');
+      } else {
+        showToast('WebSocket chưa sẵn sàng', 'err');
+      }
+    }
+
+    function hudRescanMonitors() {
+      if (sendWsJson({ cmd: 'status' })) {
+        showToast('Đang quét lại màn hình trên Windows...', 'ok');
+      } else {
+        showToast('WebSocket chưa sẵn sàng', 'err');
+      }
+    }
+
+    function hudReconnectWs() {
+      showToast('Đang kết nối lại WebSocket...', 'ok');
+      wsReconnectDelay = 300;
+      connectWebSocket();
+      setTimeout(renderHudStats, 350);
+    }
+
+    (function () {
+      var modal = document.getElementById('hud-modal');
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeHudDrawer();
+        }, false);
+      }
+      window.addEventListener('keydown', function (e) {
+        if (e.keyCode === 27 && hudOpen) closeHudDrawer();
       }, false);
     })();
 
@@ -5512,6 +6171,7 @@
 
     function renderMonitorButtons(data) {
       if (!data) return;
+      lastStatusData = data;
       var container = document.getElementById('monitors');
       var html = '';
       for (var i = 0; i < data.count; i++) {
@@ -5532,6 +6192,7 @@
         monInfo.innerHTML = 'Màn ' + ((data.monitor || 0) + 1) + ' • ' + pLabel;
       }
       if (!isDeckTab) positionToolbarNearGear();
+      if (hudOpen) renderHudStats();
     }
 
     var hasImageBitmap = (typeof window.createImageBitmap === 'function');
@@ -5817,12 +6478,14 @@
       var dt = (now - lastFpsCheck) / 1000;
       if (dt >= 1.0) {
         var fps = Math.round(renderedFrames / dt);
+        lastMeasuredFps = fps;
         renderedFrames = 0;
         lastFpsCheck = now;
         if (wsConnected) {
           var rttTxt = wsRttMs >= 0 ? (' · ' + wsRttMs + 'ms') : '';
           updateBadge(isDeckTab ? ('Stream Deck' + rttTxt) : (fps > 0 ? (fps + ' FPS' + rttTxt) : ('Nét (Tĩnh)' + rttTxt)), false);
         }
+        if (hudOpen) renderHudStats();
       }
     }, 1000);
 

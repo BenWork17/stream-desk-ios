@@ -97,6 +97,10 @@ pub struct SystemTelemetry {
     pub mic_muted: bool,
     #[serde(default)]
     pub mic_available: bool,
+    #[serde(default)]
+    pub caffeine: bool,
+    #[serde(default)]
+    pub vdd_enabled: bool,
     pub media: MediaInfo,
 }
 
@@ -117,6 +121,8 @@ impl Default for SystemTelemetry {
             muted: false,
             mic_muted: false,
             mic_available: false,
+            caffeine: false,
+            vdd_enabled: false,
             media: MediaInfo::default(),
         }
     }
@@ -376,6 +382,8 @@ pub fn read_system_snapshot(
         muted: audio.master_muted,
         mic_muted: audio.mic_muted,
         mic_available: audio.mic_available,
+        caffeine: false,
+        vdd_enabled: false,
         media,
     }
 }
