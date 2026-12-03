@@ -2387,6 +2387,311 @@
       color: var(--accent-ink);
       cursor: pointer;
     }
+
+    /* ================= Studio Slide-Up Drawer & Audio Mixer ================= */
+    .top-icon-btn.mic-muted,
+    .btn.mic-muted {
+      background: #dc2626;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+    .top-icon-btn.mic-disabled,
+    .btn.mic-disabled {
+      opacity: 0.48;
+    }
+    .top-icon-btn .top-btn-txt {
+      margin-left: 5px;
+      white-space: nowrap;
+    }
+    @media (max-width: 720px) {
+      .top-icon-btn .top-btn-txt { display: none; }
+    }
+    .sd-sheet {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 220;
+      background: rgba(8, 10, 14, 0.72);
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      padding: 16px;
+      padding-top: calc(16px + var(--sat));
+      padding-bottom: calc(16px + var(--sab));
+      padding-left: calc(16px + var(--sal));
+      padding-right: calc(16px + var(--sar));
+    }
+    .sd-sheet.open {
+      display: -webkit-flex;
+      display: flex;
+    }
+    .sd-sheet-card {
+      width: 100%;
+      max-width: 500px;
+      max-height: 86vh;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sd-sheet-head {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .sd-sheet-title-wrap {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      min-width: 0;
+    }
+    .sd-sheet-title-wrap svg {
+      width: 18px;
+      height: 18px;
+      stroke: var(--accent);
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      margin-right: 9px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .sd-sheet-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sd-sheet-actions {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .sd-sheet-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 700;
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      cursor: pointer;
+      margin-left: 7px;
+    }
+    .sd-sheet-icon-btn:active { opacity: 0.8; }
+    .sd-sheet-body {
+      padding: 14px 16px 16px 16px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      -webkit-flex: 1;
+      flex: 1;
+    }
+    .mixer-sec-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      margin: 12px 0 8px 2px;
+    }
+    .mixer-sec-lbl:first-child { margin-top: 0; }
+    .mixer-row {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .mixer-row:last-child { margin-bottom: 0; }
+    .mixer-row-top {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .mixer-row-left {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      min-width: 0;
+      -webkit-flex: 1;
+      flex: 1;
+    }
+    .mixer-mute-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
+      display: -webkit-inline-flex;
+      display: inline-flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      margin-right: 10px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .mixer-mute-btn svg {
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .mixer-mute-btn.muted {
+      background: #dc2626;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+    .mixer-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mixer-sub {
+      font-size: 11.5px;
+      color: var(--ink-2);
+      margin-top: 2px;
+    }
+    .mixer-pct {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      min-width: 40px;
+      text-align: right;
+      margin-left: 8px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .mixer-slider {
+      width: 100%;
+      height: 28px;
+      margin: 0;
+      background: transparent;
+      -webkit-appearance: none;
+      appearance: none;
+      cursor: pointer;
+    }
+    .mixer-slider:focus { outline: none; }
+    .mixer-slider::-webkit-slider-runnable-track {
+      height: 7px;
+      border-radius: 4px;
+      background: var(--well);
+      border: 1px solid var(--border);
+    }
+    .mixer-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 11px;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      margin-top: -8px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+    .mixer-mic-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .mixer-mic-pill {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      margin-left: 10px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .mixer-mic-pill.muted {
+      background: #dc2626;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+    .mixer-mic-pill:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .mixer-empty {
+      text-align: center;
+      padding: 20px 12px;
+      font-size: 13px;
+      color: var(--ink-2);
+      background: var(--well);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+    }
+    @media (max-width: 560px) {
+      .sd-sheet {
+        -webkit-align-items: flex-end;
+        align-items: flex-end;
+        padding: 0;
+      }
+      .sd-sheet-card {
+        max-width: 100%;
+        max-height: 84vh;
+        border-radius: 22px 22px 0 0;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        padding-bottom: var(--sab);
+      }
+    }
   </style>
 </head>
 <body data-theme="obsidian" data-layout="studio">
@@ -2430,6 +2735,12 @@
           <button class="btn" id="btn-drag" onclick="toggleDragMode()">Kéo thả</button>
           <button class="btn" onclick="toggleKbd()" title="Bàn phím">
             <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="7" y1="16" x2="17" y2="16"/></svg>Bàn phím
+          </button>
+          <button class="btn" id="tb-mic-btn" onclick="toggleMicMuteAction()" title="Tắt / Mở micro">
+            <svg id="tb-mic-svg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg><span id="tb-mic-lbl">Micro</span>
+          </button>
+          <button class="btn" id="tb-mixer-btn" onclick="openMixerDrawer()" title="Bộ trộn âm lượng">
+            <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Mixer
           </button>
           <button class="btn" id="btn-fitmode" onclick="toggleFitMode()" title="Vừa khung / Tràn màn hình">
             <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 3 9 9 3 9"/><polyline points="15 21 15 15 21 15"/></svg><span id="btn-fitmode-lbl">Vừa khung</span>
@@ -2493,6 +2804,58 @@
     </div>
   </div>
 
+  <!-- Audio Mixer & Per-App Volume Drawer -->
+  <div id="mixer-modal" class="sd-sheet">
+    <div class="sd-sheet-card" id="mixer-card">
+      <div class="sd-sheet-head">
+        <div class="sd-sheet-title-wrap">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span class="sd-sheet-title">Bộ trộn âm lượng</span>
+        </div>
+        <div class="sd-sheet-actions">
+          <button class="sd-sheet-icon-btn" onclick="refreshAudioMixer(true)" title="Làm mới">↻</button>
+          <button class="sd-sheet-icon-btn" onclick="closeMixerDrawer()" title="Đóng">✕</button>
+        </div>
+      </div>
+      <div class="sd-sheet-body">
+        <div class="mixer-sec-lbl">Thiết bị chính</div>
+        <div class="mixer-row">
+          <div class="mixer-row-top">
+            <div class="mixer-row-left">
+              <button class="mixer-mute-btn" id="mix-master-mute" onclick="toggleMasterMuteFromMixer()" title="Tắt / Mở loa">
+                <svg id="mix-master-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+              <div>
+                <div class="mixer-name">Âm lượng chính</div>
+                <div class="mixer-sub" id="mix-master-sub">Loa mặc định Windows</div>
+              </div>
+            </div>
+            <span class="mixer-pct" id="mix-master-pct">--%</span>
+          </div>
+          <input class="mixer-slider" id="mix-master-slider" type="range" min="0" max="100" value="50">
+        </div>
+
+        <div class="mixer-mic-row">
+          <div class="mixer-row-left">
+            <button class="mixer-mute-btn" id="mix-mic-icon-btn" onclick="toggleMicMuteAction()" title="Tắt / Mở micro">
+              <svg id="mix-mic-svg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <div>
+              <div class="mixer-name">Micro mặc định</div>
+              <div class="mixer-sub" id="mix-mic-sub">Đang kiểm tra...</div>
+            </div>
+          </div>
+          <button class="mixer-mic-pill" id="mix-mic-pill" onclick="toggleMicMuteAction()">Tắt Mic</button>
+        </div>
+
+        <div class="mixer-sec-lbl">Ứng dụng đang phát</div>
+        <div id="mix-sessions-list">
+          <div class="mixer-empty">Đang tải danh sách ứng dụng...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 2-Page Swipeable Stream Desk Console -->
   <div id="deck-view">
     <div id="deck-topbar">
@@ -2511,6 +2874,12 @@
             <span class="seg-dot"></span><span class="seg-lbl-full">16 phím</span><span class="seg-lbl-short">16 phím</span>
           </button>
         </div>
+        <button class="top-icon-btn" id="deck-mic-btn" onclick="toggleMicMuteAction()" title="Tắt / Mở micro">
+          <svg id="deck-mic-svg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg><span class="top-btn-txt" id="deck-mic-lbl">Mic</span>
+        </button>
+        <button class="top-icon-btn" id="deck-mixer-btn" onclick="openMixerDrawer()" title="Bộ trộn âm lượng">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span class="top-btn-txt">Mixer</span>
+        </button>
         <button class="top-icon-btn hidden-el" id="deck-fs-btn" onclick="toggleFullscreen()" title="Toàn màn hình">
           <svg id="deck-fs-svg" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
         </button>
@@ -2759,6 +3128,7 @@
     // Unified 2px-stroke SVG icon set (iOS 12 Safari safe)
     var ICONS = {
       mute: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+      mic_mute: '<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
       vol_down: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
       vol_up: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
       play: '<polygon points="5 4 14 12 5 20 5 4"/><line x1="18" y1="5" x2="18" y2="19"/>',
@@ -3244,6 +3614,10 @@
       var m = mins % 60;
       setText(document.getElementById('dash-uptime'), h > 0 ? (h + 'g ' + m + 'p') : (m + ' phút'));
 
+      if (typeof t.mic_available === 'boolean' || typeof t.vol === 'number') {
+        syncAudioStateFromTelemetry(t);
+      }
+
       updateConnPill();
 
       // Media Now Playing + Artwork + Timeline
@@ -3331,6 +3705,315 @@
       var lbl = act === 'vol_mute' ? 'Tắt / Mở tiếng' : (act === 'vol_down' ? 'Giảm âm lượng' : 'Tăng âm lượng');
       showToast(lbl, 'ok');
     }
+
+    // ================= Windows WASAPI Audio Mixer & Mic Mute (iOS 12 ES5 Safe) =================
+    var audioState = {
+      master_vol: 50,
+      master_muted: false,
+      mic_muted: false,
+      mic_available: false,
+      sessions: []
+    };
+    var mixerOpen = false;
+    var mixerRefreshTimer = null;
+    var mixerDragging = false;
+    var mixerThrottleTimer = null;
+    var mixerPendingPayload = null;
+
+    var SVG_MIC_ON = '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>';
+    var SVG_MIC_OFF = '<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2"/><path d="M19 10v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>';
+    var SVG_SPK_ON = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
+    var SVG_SPK_OFF = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
+
+    function renderMicIndicators() {
+      var avail = !!audioState.mic_available;
+      var muted = avail && !!audioState.mic_muted;
+      var iconHtml = muted ? SVG_MIC_OFF : SVG_MIC_ON;
+
+      var dBtn = document.getElementById('deck-mic-btn');
+      var dSvg = document.getElementById('deck-mic-svg');
+      var dLbl = document.getElementById('deck-mic-lbl');
+      if (dBtn) {
+        dBtn.className = 'top-icon-btn' + (muted ? ' mic-muted' : (!avail ? ' mic-disabled' : ''));
+        dBtn.title = !avail ? 'Không tìm thấy micro' : (muted ? 'Micro đang tắt — chạm để bật' : 'Micro đang bật — chạm để tắt');
+      }
+      if (dSvg) dSvg.innerHTML = iconHtml;
+      if (dLbl) setText(dLbl, muted ? 'Mic tắt' : 'Mic');
+
+      var tBtn = document.getElementById('tb-mic-btn');
+      var tSvg = document.getElementById('tb-mic-svg');
+      var tLbl = document.getElementById('tb-mic-lbl');
+      if (tBtn) {
+        tBtn.className = 'btn' + (muted ? ' mic-muted' : (!avail ? ' mic-disabled' : ''));
+      }
+      if (tSvg) tSvg.innerHTML = iconHtml;
+      if (tLbl) setText(tLbl, muted ? 'Mic tắt' : 'Micro');
+
+      var mIconBtn = document.getElementById('mix-mic-icon-btn');
+      var mSvg = document.getElementById('mix-mic-svg');
+      var mSub = document.getElementById('mix-mic-sub');
+      var mPill = document.getElementById('mix-mic-pill');
+      if (mIconBtn) mIconBtn.className = muted ? 'mixer-mute-btn muted' : 'mixer-mute-btn';
+      if (mSvg) mSvg.innerHTML = iconHtml;
+      if (mSub) setText(mSub, !avail ? 'Không tìm thấy micro' : (muted ? 'Đã tắt tiếng micro' : 'Micro đang hoạt động'));
+      if (mPill) {
+        mPill.disabled = !avail;
+        mPill.className = muted ? 'mixer-mic-pill muted' : 'mixer-mic-pill';
+        setText(mPill, !avail ? 'Không có' : (muted ? 'Mở Mic' : 'Tắt Mic'));
+      }
+    }
+
+    function renderMasterControls() {
+      var vol = audioState.master_vol || 0;
+      var muted = !!audioState.master_muted;
+      var mBtn = document.getElementById('mix-master-mute');
+      var mSvg = document.getElementById('mix-master-svg');
+      var mSub = document.getElementById('mix-master-sub');
+      var mPct = document.getElementById('mix-master-pct');
+      var mSlider = document.getElementById('mix-master-slider');
+      if (mBtn) mBtn.className = muted ? 'mixer-mute-btn muted' : 'mixer-mute-btn';
+      if (mSvg) mSvg.innerHTML = muted ? SVG_SPK_OFF : SVG_SPK_ON;
+      if (mSub) setText(mSub, muted ? 'Đã tắt tiếng loa' : 'Loa mặc định Windows');
+      if (mPct) setText(mPct, muted ? 'Tắt' : (vol + '%'));
+      if (mSlider && !mixerDragging) mSlider.value = vol;
+    }
+
+    function renderMixerSessions() {
+      var listEl = document.getElementById('mix-sessions-list');
+      if (!listEl) return;
+      var sessions = audioState.sessions || [];
+      if (!sessions.length) {
+        listEl.innerHTML = '<div class="mixer-empty">Chưa có ứng dụng nào đang phát âm thanh trên PC.</div>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < sessions.length; i++) {
+        var s = sessions[i];
+        var muted = !!s.muted;
+        var vol = (typeof s.volume === 'number') ? s.volume : 100;
+        html += '<div class="mixer-row">';
+        html += '<div class="mixer-row-top">';
+        html += '<div class="mixer-row-left">';
+        html += '<button class="mixer-mute-btn' + (muted ? ' muted' : '') + '" onclick="toggleAppMute(' + s.pid + ')" title="Tắt / Mở tiếng ứng dụng">';
+        html += '<svg viewBox="0 0 24 24">' + (muted ? SVG_SPK_OFF : SVG_SPK_ON) + '</svg>';
+        html += '</button>';
+        html += '<div style="min-width:0;"><div class="mixer-name">' + escapeHtml(s.name || ('App #' + s.pid)) + '</div>';
+        html += '<div class="mixer-sub">' + (muted ? 'Đã tắt tiếng' : (s.pid === 0 ? 'Hệ thống Windows' : ('PID ' + s.pid))) + '</div></div>';
+        html += '</div>';
+        html += '<span class="mixer-pct" id="mix-app-pct-' + s.pid + '">' + (muted ? 'Tắt' : (vol + '%')) + '</span>';
+        html += '</div>';
+        html += '<input class="mixer-slider" type="range" min="0" max="100" value="' + vol + '" data-pid="' + s.pid + '"';
+        html += ' onmousedown="mixerDragging=true" ontouchstart="mixerDragging=true"';
+        html += ' oninput="onAppSliderInput(' + s.pid + ', this.value)"';
+        html += ' onchange="onAppSliderCommit(' + s.pid + ', this.value)">';
+        html += '</div>';
+      }
+      listEl.innerHTML = html;
+    }
+
+    function applyAudioSnapshot(data) {
+      if (!data) return;
+      if (typeof data.master_vol === 'number') audioState.master_vol = data.master_vol;
+      if (typeof data.master_muted === 'boolean') audioState.master_muted = data.master_muted;
+      if (typeof data.mic_muted === 'boolean') audioState.mic_muted = data.mic_muted;
+      if (typeof data.mic_available === 'boolean') audioState.mic_available = data.mic_available;
+      if (data.sessions && data.sessions.length !== undefined) {
+        audioState.sessions = data.sessions;
+      }
+      renderMicIndicators();
+      if (mixerOpen) {
+        renderMasterControls();
+        if (!mixerDragging) {
+          renderMixerSessions();
+        }
+      }
+    }
+
+    function syncAudioStateFromTelemetry(t) {
+      if (typeof t.vol === 'number') audioState.master_vol = t.vol;
+      if (typeof t.muted === 'boolean') audioState.master_muted = t.muted;
+      if (typeof t.mic_muted === 'boolean') audioState.mic_muted = t.mic_muted;
+      if (typeof t.mic_available === 'boolean') audioState.mic_available = t.mic_available;
+      renderMicIndicators();
+      if (mixerOpen && !mixerDragging) {
+        renderMasterControls();
+      }
+    }
+
+    function xhrJson(method, url, payload, cb) {
+      var xhr = new XMLHttpRequest();
+      xhr.open(method, withPin(url), true);
+      if (payload !== null && payload !== undefined) {
+        xhr.setRequestHeader('Content-Type', 'application/json');
+      }
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status === 403) {
+          openPinModal('Phiên đăng nhập đã hết hạn. Vui lòng nhập mã PIN mới.');
+          return;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          var parsed = null;
+          try { parsed = JSON.parse(xhr.responseText); } catch (e) {}
+          if (cb) cb(null, parsed);
+        } else {
+          if (cb) cb(xhr.status || -1, null);
+        }
+      };
+      xhr.onerror = function () {
+        if (cb) cb(-1, null);
+      };
+      xhr.send(payload !== null && payload !== undefined ? JSON.stringify(payload) : null);
+    }
+
+    function refreshAudioMixer(forceRender) {
+      if (mixerDragging && !forceRender) return;
+      xhrJson('GET', '/api/audio/sessions', null, function (err, data) {
+        if (!err && data) {
+          applyAudioSnapshot(data);
+        }
+      });
+    }
+
+    function sendAudioControl(payload, immediate) {
+      if (immediate) {
+        if (mixerThrottleTimer) {
+          clearTimeout(mixerThrottleTimer);
+          mixerThrottleTimer = null;
+        }
+        mixerPendingPayload = null;
+        xhrJson('POST', '/api/audio/control', payload, function (err, data) {
+          if (!err && data) applyAudioSnapshot(data);
+        });
+        return;
+      }
+      mixerPendingPayload = payload;
+      if (!mixerThrottleTimer) {
+        mixerThrottleTimer = setTimeout(function () {
+          mixerThrottleTimer = null;
+          var next = mixerPendingPayload;
+          mixerPendingPayload = null;
+          if (next) {
+            xhrJson('POST', '/api/audio/control', next, function (err, data) {
+              if (!err && data) applyAudioSnapshot(data);
+            });
+          }
+        }, 65);
+      }
+    }
+
+    function toggleMicMuteAction() {
+      if (!audioState.mic_available) {
+        xhrJson('POST', '/api/audio/control', { target: 'mic', toggle_mute: true }, function (err, data) {
+          if (!err && data) {
+            applyAudioSnapshot(data);
+            if (!data.mic_available) {
+              showToast('PC chưa kết nối micro', 'err');
+            } else {
+              showToast(data.mic_muted ? 'Đã tắt tiếng Micro' : 'Đã mở lại Micro', 'ok');
+            }
+          }
+        });
+        return;
+      }
+      var nextMuted = !audioState.mic_muted;
+      audioState.mic_muted = nextMuted;
+      renderMicIndicators();
+      showToast(nextMuted ? 'Đã tắt tiếng Micro' : 'Đã mở lại Micro', 'ok');
+      xhrJson('POST', '/api/audio/control', { target: 'mic', mute: nextMuted }, function (err, data) {
+        if (!err && data) applyAudioSnapshot(data);
+      });
+    }
+
+    function toggleMasterMuteFromMixer() {
+      var nextMuted = !audioState.master_muted;
+      audioState.master_muted = nextMuted;
+      renderMasterControls();
+      sendAudioControl({ target: 'master', mute: nextMuted }, true);
+    }
+
+    function toggleAppMute(pid) {
+      sendAudioControl({ target: 'app', pid: pid, toggle_mute: true }, true);
+    }
+
+    function onAppSliderInput(pid, val) {
+      var v = parseInt(val, 10) || 0;
+      mixerDragging = true;
+      setText(document.getElementById('mix-app-pct-' + pid), v + '%');
+      sendAudioControl({ target: 'app', pid: pid, volume: v }, false);
+    }
+
+    function onAppSliderCommit(pid, val) {
+      var v = parseInt(val, 10) || 0;
+      mixerDragging = false;
+      setText(document.getElementById('mix-app-pct-' + pid), v + '%');
+      sendAudioControl({ target: 'app', pid: pid, volume: v }, true);
+    }
+
+    function openMixerDrawer() {
+      if (!isDeckTab && toolbarExpanded) hideBar();
+      mixerOpen = true;
+      var modal = document.getElementById('mixer-modal');
+      if (modal) modal.className = 'sd-sheet open';
+      renderMasterControls();
+      renderMicIndicators();
+      refreshAudioMixer(true);
+      if (mixerRefreshTimer) clearInterval(mixerRefreshTimer);
+      mixerRefreshTimer = setInterval(function () {
+        if (mixerOpen && !mixerDragging) {
+          refreshAudioMixer(false);
+        }
+      }, 2500);
+    }
+
+    function closeMixerDrawer() {
+      mixerOpen = false;
+      mixerDragging = false;
+      var modal = document.getElementById('mixer-modal');
+      if (modal) modal.className = 'sd-sheet';
+      if (mixerRefreshTimer) {
+        clearInterval(mixerRefreshTimer);
+        mixerRefreshTimer = null;
+      }
+    }
+
+    (function () {
+      var modal = document.getElementById('mixer-modal');
+      var slider = document.getElementById('mix-master-slider');
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeMixerDrawer();
+        }, false);
+      }
+      if (slider) {
+        slider.addEventListener('mousedown', function () { mixerDragging = true; }, false);
+        slider.addEventListener('touchstart', function () { mixerDragging = true; }, false);
+        slider.addEventListener('input', function () {
+          var v = parseInt(slider.value, 10) || 0;
+          mixerDragging = true;
+          audioState.master_vol = v;
+          if (v > 0) audioState.master_muted = false;
+          setText(document.getElementById('mix-master-pct'), v + '%');
+          sendAudioControl({ target: 'master', volume: v }, false);
+        }, false);
+        slider.addEventListener('change', function () {
+          var v = parseInt(slider.value, 10) || 0;
+          mixerDragging = false;
+          audioState.master_vol = v;
+          if (v > 0) audioState.master_muted = false;
+          renderMasterControls();
+          sendAudioControl({ target: 'master', volume: v }, true);
+        }, false);
+        slider.addEventListener('touchend', function () {
+          mixerDragging = false;
+        }, false);
+      }
+      window.addEventListener('keydown', function (e) {
+        if (e.keyCode === 27 && mixerOpen) {
+          closeMixerDrawer();
+        }
+      }, false);
+    })();
 
     // Scrubbable Timeline Touch + Mouse Handler (live drag preview, isolated from 2-page swipe, zero double-seek!)
     (function () {

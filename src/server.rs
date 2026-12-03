@@ -1,3 +1,4 @@
+use crate::audio::{apply_audio_control, list_audio_mixer, toggle_mic_mute, AudioControlReq};
 use crate::config::MobileUiConfig;
 use crate::telemetry::{
     execute_media_command, is_media_action, read_system_snapshot, CpuSampler, GpuSampler,
@@ -641,7 +642,32 @@ impl SharedEngine {
         }
     }
 
+    pub fn sync_audio_telemetry(
+        &self,
+        master_vol: u8,
+        master_muted: bool,
+        mic_muted: bool,
+        mic_available: bool,
+    ) {
+        let updated = {
+            let mut tele = self.telemetry.write().unwrap();
+            tele.vol = master_vol;
+            tele.muted = master_muted;
+            tele.mic_muted = mic_muted;
+            tele.mic_available = mic_available;
+            tele.clone()
+        };
+        if self.active_clients.load(Ordering::Relaxed) > 0 {
+            self.broadcast_json(&serde_json::json!({"type": "telemetry", "data": updated}));
+        }
+    }
+
     pub fn dispatch_deck_action(&self, act: &str) {
+        if act == "mic_mute" {
+            let st = toggle_mic_mute();
+            self.sync_audio_telemetry(st.master_vol, st.master_muted, st.mic_muted, st.mic_available);
+            return;
+        }
         if is_media_action(act) {
             let sent = {
                 let guard = self.media_cmd_tx.read().unwrap();
@@ -916,6 +942,8 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/status", get(route_status))
         .route("/api/ui-config", get(route_ui_config))
         .route("/api/telemetry", get(route_telemetry))
+        .route("/api/audio/sessions", get(route_audio_sessions))
+        .route("/api/audio/control", post(route_audio_control))
         .route("/api/media/thumbnail", get(route_media_thumbnail))
         .route("/api/usb", get(route_usb))
         .route("/api/vdd", get(route_vdd))
@@ -1060,6 +1088,49 @@ async fn route_telemetry(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     Json(eng.get_telemetry()).into_response()
+}
+
+async fn route_audio_sessions(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let snap = tokio::task::spawn_blocking(list_audio_mixer)
+        .await
+        .unwrap_or_default();
+    eng.sync_audio_telemetry(
+        snap.master_vol,
+        snap.master_muted,
+        snap.mic_muted,
+        snap.mic_available,
+    );
+    Json(snap).into_response()
+}
+
+async fn route_audio_control(
+    State(eng): State<Arc<SharedEngine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<AudioControlReq>,
+) -> Response {
+    if !check_auth(&eng, addr, &headers, &query) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    let snap = tokio::task::spawn_blocking(move || apply_audio_control(body))
+        .await
+        .unwrap_or_default();
+    eng.sync_audio_telemetry(
+        snap.master_vol,
+        snap.master_muted,
+        snap.mic_muted,
+        snap.mic_available,
+    );
+    Json(snap).into_response()
 }
 
 async fn route_media_thumbnail(

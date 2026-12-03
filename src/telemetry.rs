@@ -89,6 +89,14 @@ pub struct SystemTelemetry {
     pub battery_charging: bool,
     pub ac_plugged: bool,
     pub uptime_mins: u64,
+    #[serde(default)]
+    pub vol: u8,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub mic_muted: bool,
+    #[serde(default)]
+    pub mic_available: bool,
     pub media: MediaInfo,
 }
 
@@ -105,6 +113,10 @@ impl Default for SystemTelemetry {
             battery_charging: false,
             ac_plugged: true,
             uptime_mins: 0,
+            vol: 0,
+            muted: false,
+            mic_muted: false,
+            mic_available: false,
             media: MediaInfo::default(),
         }
     }
@@ -347,6 +359,7 @@ pub fn read_system_snapshot(
     };
 
     let uptime_mins = unsafe { GetTickCount64() / 60_000 };
+    let audio = crate::audio::read_quick_audio();
 
     SystemTelemetry {
         hostname: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".to_string()),
@@ -359,6 +372,10 @@ pub fn read_system_snapshot(
         battery_charging,
         ac_plugged,
         uptime_mins,
+        vol: audio.master_vol,
+        muted: audio.master_muted,
+        mic_muted: audio.mic_muted,
+        mic_available: audio.mic_available,
         media,
     }
 }
