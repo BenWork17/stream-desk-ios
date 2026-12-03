@@ -74,6 +74,7 @@ pub struct EngineStatus {
 struct FrameStore {
     latest_packet: Option<Bytes>,
     latest_keyframe: Option<Bytes>,
+    keyframe_seq: u64,
     seq: u64,
     capture_fps: f32,
 }
@@ -148,6 +149,7 @@ impl SharedEngine {
             frames: RwLock::new(FrameStore {
                 latest_packet: None,
                 latest_keyframe: None,
+                keyframe_seq: 0,
                 seq: 0,
                 capture_fps: 0.0,
             }),
@@ -191,6 +193,7 @@ impl SharedEngine {
         let mut fs = self.frames.write().unwrap();
         fs.latest_packet = None;
         fs.latest_keyframe = None;
+        fs.keyframe_seq = 0;
         drop(fs);
         self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
@@ -388,15 +391,17 @@ impl SharedEngine {
                 }
 
                 if let Some((mon, _, _)) = eng.active_monitor() {
-                    if let Some((pkt, is_key)) = capturer.capture_smart_packet(&mon, preset) {
+                    if let Some((pkt, is_sharp_keyframe)) = capturer.capture_smart_packet(&mon, preset) {
                         let shared_pkt = Bytes::from(pkt);
                         {
                             let mut fs = eng.frames.write().unwrap();
-                            fs.latest_packet = Some(shared_pkt.clone());
-                            if is_key {
-                                fs.latest_keyframe = Some(shared_pkt);
-                            }
                             fs.seq = fs.seq.wrapping_add(1);
+                            fs.latest_packet = Some(shared_pkt.clone());
+                            // Only store crisp 4:4:4 keyframes / static snap-ins (never blurry motion_q Q=72 frames!)
+                            if is_sharp_keyframe {
+                                fs.latest_keyframe = Some(shared_pkt);
+                                fs.keyframe_seq = fs.seq;
+                            }
                         }
                         eng.frame_notify.notify_waiters();
                         fps_frames += 1;
@@ -814,7 +819,12 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
                             return;
                         }
                         if is_status {
-                            sent_first = false;
+                            // Only force a keyframe resend if the cached crisp keyframe is actually newer
+                            // (or cleared on monitor switch), preventing status broadcasts from flashing older frames!
+                            let fs = eng_send.frames.read().unwrap();
+                            if fs.latest_keyframe.is_none() || fs.keyframe_seq > last_seq {
+                                sent_first = false;
+                            }
                         }
                     }
                     Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
@@ -856,7 +866,7 @@ async fn handle_ws_client(socket: WebSocket, eng: Arc<SharedEngine>, is_local_us
             let maybe_pkt: Option<(Bytes, u64)> = {
                 let fs = eng_send.frames.read().unwrap();
                 if !sent_first {
-                    fs.latest_keyframe.clone().map(|p| (p, fs.seq))
+                    fs.latest_keyframe.clone().map(|p| (p, fs.keyframe_seq))
                 } else if fs.seq != last_seq {
                     fs.latest_packet.clone().map(|p| (p, fs.seq))
                 } else {

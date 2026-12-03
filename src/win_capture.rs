@@ -422,35 +422,56 @@ impl GdiCapturer {
             }
         }
 
-        // 3. Static screen: snap to razor-sharp 4:4:4 Q=95 once 140ms after motion stops
-        if dirty_tile_count == 0 {
-            if self.needs_sharp_refresh && self.last_motion.elapsed().as_millis() >= 140 {
-                self.jpg_scratch.clear();
-                let mut enc = Encoder::new(&mut self.jpg_scratch, preset.sharp_q);
-                if preset.chroma_444 {
-                    enc.set_sampling_factor(SamplingFactor::F_1_1);
-                }
-                enc.encode(&self.work_bgra, out_w as u16, out_h as u16, ColorType::Bgra)
-                    .ok()?;
-                self.needs_sharp_refresh = false;
-                let pkt = pack_tiles(out_w as u16, out_h as u16, &[(0, 0, out_w as u16, out_h as u16, self.jpg_scratch.as_slice())]);
-                return Some((pkt, true));
+        // 3. Static / near-static screen (<= 2 dirty tiles, e.g. blinking cursor):
+        //    snap to razor-sharp 4:4:4 Q=95 once 140ms after real motion (> 2 tiles) stops!
+        if dirty_tile_count <= 2
+            && self.needs_sharp_refresh
+            && self.last_motion.elapsed().as_millis() >= 140
+        {
+            if dirty_tile_count > 0 {
+                self.prev_bgra.copy_from_slice(&self.work_bgra);
             }
+            self.jpg_scratch.clear();
+            let mut enc = Encoder::new(&mut self.jpg_scratch, preset.sharp_q);
+            if preset.chroma_444 {
+                enc.set_sampling_factor(SamplingFactor::F_1_1);
+            }
+            enc.encode(&self.work_bgra, out_w as u16, out_h as u16, ColorType::Bgra)
+                .ok()?;
+            self.needs_sharp_refresh = false;
+            let pkt = pack_tiles(
+                out_w as u16,
+                out_h as u16,
+                &[(0, 0, out_w as u16, out_h as u16, self.jpg_scratch.as_slice())],
+            );
+            return Some((pkt, true));
+        }
+
+        if dirty_tile_count == 0 {
             return None;
         }
 
         self.prev_bgra.copy_from_slice(&self.work_bgra);
-        self.last_motion = Instant::now();
+        // Only real motion (> 2 dirty tiles) resets the 140ms static snap-in timer so
+        // tiny 1-2 tile cursor blinks never starve surrounding text sharpness!
+        if dirty_tile_count > 2 {
+            self.last_motion = Instant::now();
+        }
 
-        // 4. Heavy motion (>= 45% screen changed): keep sharp native resolution (cap 1440px only for >1440px Wi-Fi JPEG)
+        // 4. Heavy motion (>= 45% screen changed): encode fast 4:2:0 motion_q frame,
+        //    returning `is_sharp_keyframe = false` so server.rs NEVER overwrites `latest_keyframe` with Q=72!
         if dirty_tile_count * 100 >= (GRID_COLS * GRID_ROWS) * 45 {
             self.jpg_scratch.clear();
             Encoder::new(&mut self.jpg_scratch, preset.motion_q)
                 .encode(&self.work_bgra, out_w as u16, out_h as u16, ColorType::Bgra)
                 .ok()?;
             self.needs_sharp_refresh = true;
-            let pkt = pack_tiles(out_w as u16, out_h as u16, &[(0, 0, out_w as u16, out_h as u16, self.jpg_scratch.as_slice())]);
-            return Some((pkt, true));
+            let pkt = pack_tiles(
+                out_w as u16,
+                out_h as u16,
+                &[(0, 0, out_w as u16, out_h as u16, self.jpg_scratch.as_slice())],
+            );
+            return Some((pkt, false));
         }
 
         // 5. Smart Bounding-Box Strip Merge: collapse multi-row dirty strips into 1 JPEG decode on iPad
@@ -476,9 +497,12 @@ impl GdiCapturer {
             }
         }
 
-        // 6. Encode dirty strips with hardware-accelerated 4:2:0 for ultra-smooth 60 FPS motion,
-        // and schedule 4:4:4 Q=95 static snap-in 140ms after motion stops!
-        if preset.chroma_444 {
+        // 6. Encode dirty strips:
+        //    - Tiny 1-2 tile updates on an already-crisp screen encode directly at 4:4:4 sharp_q
+        //      (zero full-screen re-encode spam on cursor blinks!).
+        //    - Larger motion (> 2 tiles) uses fast 4:2:0 tile_q and schedules 140ms 4:4:4 snap-in.
+        let encode_tiny_sharp = preset.chroma_444 && dirty_tile_count <= 2 && !self.needs_sharp_refresh;
+        if preset.chroma_444 && dirty_tile_count > 2 {
             self.needs_sharp_refresh = true;
         }
         let mut out_pkt = Vec::with_capacity(6 + merged_strips.len() * 12288);
@@ -497,7 +521,13 @@ impl GdiCapturer {
                     .copy_from_slice(&self.work_bgra[src_start..src_start + row_bytes]);
             }
             self.jpg_scratch.clear();
-            let enc = Encoder::new(&mut self.jpg_scratch, preset.tile_q);
+            let mut enc = Encoder::new(
+                &mut self.jpg_scratch,
+                if encode_tiny_sharp { preset.sharp_q } else { preset.tile_q },
+            );
+            if encode_tiny_sharp {
+                enc.set_sampling_factor(SamplingFactor::F_1_1);
+            }
             if enc
                 .encode(&self.tile_bgra_scratch, tw as u16, th as u16, ColorType::Bgra)
                 .is_ok()
