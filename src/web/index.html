@@ -209,9 +209,76 @@
       display: block;
       pointer-events: none;
       image-rendering: -webkit-optimize-contrast;
+      -webkit-transform-origin: center center;
+      transform-origin: center center;
       -webkit-transform: translateZ(0);
       transform: translateZ(0);
     }
+    #tp-bar {
+      display: none;
+      position: fixed;
+      right: 12px;
+      right: calc(12px + var(--sar));
+      bottom: 12px;
+      bottom: calc(12px + var(--sab));
+      z-index: 65;
+      background: var(--toolbar-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 5px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      -webkit-align-items: center;
+      align-items: center;
+    }
+    #tp-bar.show {
+      display: -webkit-flex;
+      display: flex;
+    }
+    .tp-btn {
+      min-height: 40px;
+      min-width: 54px;
+      padding: 0 11px;
+      margin: 0 3px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tp-btn:first-child { margin-left: 0; }
+    .tp-btn:last-child { margin-right: 0; }
+    .tp-btn:active, .tp-btn.pressed {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .tp-btn.active {
+      background: var(--warn);
+      border-color: var(--warn);
+      color: #111214;
+    }
+    #zoom-pill {
+      display: none;
+      position: fixed;
+      left: 12px;
+      left: calc(12px + var(--sal));
+      bottom: 12px;
+      bottom: calc(12px + var(--sab));
+      z-index: 65;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 99px;
+      border: 1px solid var(--accent);
+      background: var(--toolbar-bg);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    }
+    #zoom-pill.show { display: inline-block; }
     #screen.fill-mode {
       max-width: none;
       max-height: none;
@@ -2874,6 +2941,9 @@
       <div class="tb-group">
         <div class="tb-group-lbl">Công cụ</div>
         <div class="tb-row">
+          <button class="btn" id="btn-trackpad" onclick="toggleTrackpadMode()" title="Chế độ Trackpad di chuột tương đối">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="15" x2="12" y2="20"/></svg>Trackpad
+          </button>
           <button class="btn" id="btn-rclick" onclick="toggleRightClick()">Chuột phải</button>
           <button class="btn" id="btn-drag" onclick="toggleDragMode()">Kéo thả</button>
           <button class="btn" onclick="toggleKbd()" title="Bàn phím">
@@ -2909,6 +2979,13 @@
   </div>
   <div id="viewer-status">Đang kết nối lại tới PC...</div>
   <div id="touch-layer"></div>
+  <button id="zoom-pill" onclick="resetZoom()" title="Đặt lại tỷ lệ 1x">1.0x · Đặt lại</button>
+  <div id="tp-bar">
+    <button class="tp-btn" onclick="sendTrackpadBtn(this, 'click')">Trái</button>
+    <button class="tp-btn" onclick="sendTrackpadBtn(this, 'middleclick')">Giữa</button>
+    <button class="tp-btn" onclick="sendTrackpadBtn(this, 'rightclick')">Phải</button>
+    <button class="tp-btn" id="tp-drag-btn" onclick="toggleTpDragLock()">Kéo</button>
+  </div>
 
   <!-- Top-Docked PC Keyboard + Hotkey Strip -->
   <div id="kbd-box">
@@ -2920,17 +2997,20 @@
       <button class="kbd-act-btn" onclick="closeKbd()">✕</button>
     </div>
     <div class="kbd-keys-row">
-      <button class="kbd-chip" onclick="sendKey('esc')">Esc</button>
-      <button class="kbd-chip" onclick="sendKey('tab')">Tab</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:WIN', 'Win')">Win</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('alt_tab', 'Alt+Tab')">Alt+Tab</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('copy', 'Ctrl+C')">Ctrl+C</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('paste', 'Ctrl+V')">Ctrl+V</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('undo', 'Ctrl+Z')">Ctrl+Z</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:UP', '↑')">↑</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:DOWN', '↓')">↓</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:LEFT', '←')">←</button>
-      <button class="kbd-chip" onclick="sendKbdDeck('hotkey:RIGHT', '→')">→</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('ESC', 'Esc')">Esc</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('TAB', 'Tab')">Tab</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('DEL', 'Del')">Del</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('WIN', 'Win')">Win</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('ALT+TAB', 'Alt+Tab')">Alt+Tab</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('WIN+D', 'Win+D')">Win+D</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('CTRL+C', 'Ctrl+C')">Ctrl+C</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('CTRL+V', 'Ctrl+V')">Ctrl+V</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('CTRL+Z', 'Ctrl+Z')">Ctrl+Z</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('CTRL+SHIFT+ESC', 'TaskMgr')">TaskMgr</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('UP', '↑')">↑</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('DOWN', '↓')">↓</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('LEFT', '←')">←</button>
+      <button class="kbd-chip" onclick="sendKeyCombo('RIGHT', '→')">→</button>
     </div>
   </div>
 
@@ -4745,18 +4825,68 @@
       showToast(screenScaleMode === 'fill' ? 'Chế độ: Tràn màn hình (Fill)' : 'Chế độ: Vừa khung (Fit)', 'ok');
     }
 
+    var screenBaseW = 1440;
+    var screenBaseH = 1080;
+    var zoomScale = 1.0;
+    var zoomPanX = 0;
+    var zoomPanY = 0;
+
+    function applyZoomTransform() {
+      var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+      if (zoomScale <= 1.01) {
+        zoomScale = 1.0;
+        zoomPanX = 0;
+        zoomPanY = 0;
+      } else {
+        if (zoomScale > 4.0) zoomScale = 4.0;
+        var maxPanX = Math.max(0, (screenBaseW * zoomScale - vw) * 0.5 + 24);
+        var maxPanY = Math.max(0, (screenBaseH * zoomScale - vh) * 0.5 + 24);
+        if (zoomPanX > maxPanX) zoomPanX = maxPanX;
+        if (zoomPanX < -maxPanX) zoomPanX = -maxPanX;
+        if (zoomPanY > maxPanY) zoomPanY = maxPanY;
+        if (zoomPanY < -maxPanY) zoomPanY = -maxPanY;
+      }
+      if (canvas) {
+        var tf = zoomScale <= 1.01
+          ? 'translateZ(0)'
+          : ('translate3d(' + Math.round(zoomPanX) + 'px, ' + Math.round(zoomPanY) + 'px, 0) scale(' + zoomScale.toFixed(3) + ')');
+        canvas.style.webkitTransform = tf;
+        canvas.style.transform = tf;
+      }
+      var pill = document.getElementById('zoom-pill');
+      if (pill) {
+        var showPill = (!isDeckTab && zoomScale > 1.05);
+        pill.className = showPill ? 'show' : '';
+        if (showPill) {
+          setText(pill, zoomScale.toFixed(1) + 'x · Đặt lại 1x');
+        }
+      }
+    }
+
+    function resetZoom() {
+      zoomScale = 1.0;
+      zoomPanX = 0;
+      zoomPanY = 0;
+      applyZoomTransform();
+      showToast('Đã đặt lại tỷ lệ 1.0x', 'ok');
+    }
+
     function fitCanvasToViewport() {
       var vw = window.innerWidth || document.documentElement.clientWidth;
       var vh = window.innerHeight || document.documentElement.clientHeight;
       var ratio = canvas.width / (canvas.height || 1);
       var useFill = (screenScaleMode === 'fill');
       if (useFill ? (vw / vh < ratio) : (vw / vh > ratio)) {
-        canvas.style.height = vh + 'px';
-        canvas.style.width = Math.round(vh * ratio) + 'px';
+        screenBaseH = vh;
+        screenBaseW = Math.round(vh * ratio);
       } else {
-        canvas.style.width = vw + 'px';
-        canvas.style.height = Math.round(vw / ratio) + 'px';
+        screenBaseW = vw;
+        screenBaseH = Math.round(vw / ratio);
       }
+      canvas.style.width = screenBaseW + 'px';
+      canvas.style.height = screenBaseH + 'px';
+      applyZoomTransform();
       if (isDeckTab) {
         applyDeckOffset(0);
       } else {
@@ -5228,13 +5358,77 @@
     }
 
     var layer = document.getElementById('touch-layer');
+    var trackpadMode = false;
+    var tpDragLocked = false;
+    var tpRemX = 0;
+    var tpRemY = 0;
+    var touchLastX = 0;
     var lastTouchEndTs = 0;
     var twoFingerActive = false;
     var twoFingerMoved = false;
+    var twoFingerMode = 0; // 0=undecided, 1=scroll, 2=pinch_pan
     var twoFingerStartX = 0;
     var twoFingerStartY = 0;
+    var twoFingerLastX = 0;
     var twoFingerLastY = 0;
+    var twoFingerStartDist = 0;
+    var twoFingerStartScale = 1.0;
+    var twoFingerStartPanX = 0;
+    var twoFingerStartPanY = 0;
     var twoFingerStartTime = 0;
+
+    (function () {
+      try {
+        trackpadMode = (localStorage.getItem('streamdesk_trackpad_mode') === '1');
+      } catch (e) {}
+    })();
+
+    function syncTrackpadUi() {
+      var btn = document.getElementById('btn-trackpad');
+      if (btn) btn.className = trackpadMode ? 'btn active' : 'btn';
+      var bar = document.getElementById('tp-bar');
+      if (bar) bar.className = (!isDeckTab && trackpadMode) ? 'show' : '';
+      var dbtn = document.getElementById('tp-drag-btn');
+      if (dbtn) dbtn.className = tpDragLocked ? 'tp-btn active' : 'tp-btn';
+    }
+
+    function toggleTrackpadMode() {
+      trackpadMode = !trackpadMode;
+      try { localStorage.setItem('streamdesk_trackpad_mode', trackpadMode ? '1' : '0'); } catch (e) {}
+      if (!trackpadMode && tpDragLocked) {
+        tpDragLocked = false;
+        sendInput({ type: 'mouseup' });
+      }
+      syncTrackpadUi();
+      showToast(trackpadMode ? 'Chế độ Trackpad: Di chuột tương đối' : 'Chế độ Chạm trực tiếp', 'ok');
+    }
+
+    function sendTrackpadBtn(el, kind) {
+      if (el) {
+        el.className = 'tp-btn pressed';
+        setTimeout(function () { el.className = 'tp-btn'; }, 120);
+      }
+      if (tpDragLocked && kind === 'click') {
+        tpDragLocked = false;
+        syncTrackpadUi();
+        sendInput({ type: 'mouseup' });
+        return;
+      }
+      sendInput({ type: kind });
+    }
+
+    function toggleTpDragLock() {
+      tpDragLocked = !tpDragLocked;
+      syncTrackpadUi();
+      sendInput({ type: tpDragLocked ? 'mousedown' : 'mouseup' });
+      showToast(tpDragLocked ? 'Đang giữ chuột trái để kéo' : 'Đã thả chuột trái', tpDragLocked ? 'warn' : '');
+    }
+
+    function touchDistance(t0, t1) {
+      var dx = t1.clientX - t0.clientX;
+      var dy = t1.clientY - t0.clientY;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
 
     layer.addEventListener('touchstart', function (e) {
       e.preventDefault();
@@ -5248,9 +5442,15 @@
         var t1 = e.touches[1];
         twoFingerActive = true;
         twoFingerMoved = false;
+        twoFingerMode = 0;
         twoFingerStartX = (t0.clientX + t1.clientX) * 0.5;
         twoFingerStartY = (t0.clientY + t1.clientY) * 0.5;
+        twoFingerLastX = twoFingerStartX;
         twoFingerLastY = twoFingerStartY;
+        twoFingerStartDist = Math.max(10, touchDistance(t0, t1));
+        twoFingerStartScale = zoomScale;
+        twoFingerStartPanX = zoomPanX;
+        twoFingerStartPanY = zoomPanY;
         twoFingerStartTime = new Date().getTime();
         touchMoved = true;
         return;
@@ -5264,10 +5464,13 @@
       var t = e.touches[0];
       touchStartX = t.clientX;
       touchStartY = t.clientY;
+      touchLastX = t.clientX;
       touchLastY = t.clientY;
+      tpRemX = 0;
+      tpRemY = 0;
       touchMoved = false;
 
-      if (dragMode) {
+      if (!trackpadMode && dragMode) {
         isDragging = true;
         var pt = mapToNormalized(t.clientX, t.clientY);
         sendInput({ type: 'mousedown', x: pt.x, y: pt.y });
@@ -5283,16 +5486,60 @@
         var t1 = e.touches[1];
         var mx = (t0.clientX + t1.clientX) * 0.5;
         var my = (t0.clientY + t1.clientY) * 0.5;
-        if (Math.abs(mx - twoFingerStartX) > 10 || Math.abs(my - twoFingerStartY) > 10) {
+        var curDist = Math.max(10, touchDistance(t0, t1));
+        var distDiff = Math.abs(curDist - twoFingerStartDist);
+        var moveDiff = Math.abs(mx - twoFingerStartX) + Math.abs(my - twoFingerStartY);
+
+        if (distDiff > 14 || moveDiff > 14) {
           twoFingerMoved = true;
         }
-        if (twoFingerMoved && (now - lastMoveSend >= 25)) {
+        if (twoFingerMode === 0 && twoFingerMoved) {
+          if (distDiff > 18) {
+            twoFingerMode = 2; // Pinch-to-Zoom + Pan
+          } else if (!trackpadMode && zoomScale > 1.05) {
+            twoFingerMode = 2; // 2-Finger Pan while zoomed in Direct Touch mode
+          } else {
+            twoFingerMode = 1; // 2-Finger Scroll / HScroll
+          }
+        }
+
+        if (twoFingerMode === 2) {
+          var nextScale = twoFingerStartScale * (curDist / twoFingerStartDist);
+          if (nextScale < 1.0) nextScale = 1.0;
+          if (nextScale > 4.0) nextScale = 4.0;
+          zoomScale = nextScale;
+          zoomPanX = twoFingerStartPanX + (mx - twoFingerStartX);
+          zoomPanY = twoFingerStartPanY + (my - twoFingerStartY);
+          applyZoomTransform();
+          twoFingerLastX = mx;
+          twoFingerLastY = my;
+          return;
+        }
+
+        if (twoFingerMode === 1 && (now - lastMoveSend >= 25)) {
+          var dx2 = mx - twoFingerLastX;
           var dy2 = my - twoFingerLastY;
-          if (Math.abs(dy2) >= 2) {
+          if (Math.abs(dx2) >= 3 || Math.abs(dy2) >= 3) {
             lastMoveSend = now;
+            twoFingerLastX = mx;
             twoFingerLastY = my;
-            var pt2 = mapToNormalized(mx, my);
-            sendInput({ type: 'scroll', x: pt2.x, y: pt2.y, delta: Math.round(dy2 * 5) });
+            if (Math.abs(dx2) > Math.abs(dy2) * 1.25) {
+              var hDelta = Math.round(-dx2 * 5);
+              if (trackpadMode) {
+                sendInput({ type: 'hscroll', delta: hDelta });
+              } else {
+                var pth = mapToNormalized(mx, my);
+                sendInput({ type: 'hscroll', x: pth.x, y: pth.y, delta: hDelta });
+              }
+            } else {
+              var vDelta = Math.round(dy2 * 5);
+              if (trackpadMode) {
+                sendInput({ type: 'scroll', delta: vDelta });
+              } else {
+                var pt2 = mapToNormalized(mx, my);
+                sendInput({ type: 'scroll', x: pt2.x, y: pt2.y, delta: vDelta });
+              }
+            }
           }
         }
         return;
@@ -5302,8 +5549,29 @@
       var t = e.touches[0];
       var dx = t.clientX - touchStartX;
       var dy = t.clientY - touchStartY;
-      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
         touchMoved = true;
+      }
+
+      if (trackpadMode) {
+        var stepX = t.clientX - touchLastX;
+        var stepY = t.clientY - touchLastY;
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+        var speed = Math.sqrt(stepX * stepX + stepY * stepY);
+        var gain = 1.35 + Math.min(2.2, speed * 0.065);
+        tpRemX += stepX * gain;
+        tpRemY += stepY * gain;
+        if (now - lastMoveSend < 16) return;
+        var sendDx = Math.round(tpRemX);
+        var sendDy = Math.round(tpRemY);
+        if (sendDx !== 0 || sendDy !== 0) {
+          lastMoveSend = now;
+          tpRemX -= sendDx;
+          tpRemY -= sendDy;
+          sendInput({ type: 'rel_move', dx: sendDx, dy: sendDy });
+        }
+        return;
       }
 
       if (now - lastMoveSend < 30) return;
@@ -5328,12 +5596,17 @@
       if (twoFingerActive) {
         if (e.touches.length === 0) {
           if (!twoFingerMoved && (now - twoFingerStartTime) < 420) {
-            var rpt = mapToNormalized(twoFingerStartX, twoFingerStartY);
             flashDot(twoFingerStartX, twoFingerStartY);
-            sendInput({ type: 'rightclick', x: rpt.x, y: rpt.y });
+            if (trackpadMode) {
+              sendInput({ type: 'rightclick' });
+            } else {
+              var rpt = mapToNormalized(twoFingerStartX, twoFingerStartY);
+              sendInput({ type: 'rightclick', x: rpt.x, y: rpt.y });
+            }
           }
           twoFingerActive = false;
           twoFingerMoved = false;
+          twoFingerMode = 0;
           touchMoved = true;
         }
         return;
@@ -5341,6 +5614,26 @@
 
       if (!e.changedTouches || !e.changedTouches.length) return;
       var t = e.changedTouches[0];
+
+      if (trackpadMode) {
+        if (!touchMoved) {
+          flashDot(t.clientX, t.clientY);
+          if (tpDragLocked) {
+            tpDragLocked = false;
+            syncTrackpadUi();
+            sendInput({ type: 'mouseup' });
+          } else if (rightClickNext) {
+            rightClickNext = false;
+            document.getElementById('btn-rclick').className = 'btn';
+            sendInput({ type: 'rightclick' });
+          } else {
+            lastTapTime = now;
+            sendInput({ type: 'click' });
+          }
+        }
+        return;
+      }
+
       var pt = mapToNormalized(t.clientX, t.clientY);
 
       if (dragMode && isDragging) {
@@ -5372,6 +5665,7 @@
       }
       twoFingerActive = false;
       twoFingerMoved = false;
+      twoFingerMode = 0;
       touchMoved = true;
     }, false);
 
@@ -5450,6 +5744,11 @@
 
     function sendKey(k) {
       sendInput({ type: 'key', key: k });
+    }
+
+    function sendKeyCombo(combo, label) {
+      sendInput({ type: 'key_combo', combo: combo });
+      if (label) showToast('Phím: ' + label, '');
     }
 
     function sendKbdDeck(act, label) {
@@ -5787,6 +6086,8 @@
       document.getElementById('touch-layer').style.display = isDeckTab ? 'none' : 'block';
       syncToolbarBackdrop();
       updateViewerStatus();
+      syncTrackpadUi();
+      applyZoomTransform();
       if (isDeckTab) {
         updateClock(true);
         goDeckPage(0);
@@ -5810,6 +6111,7 @@
     }
 
     applyFitModeUi();
+    syncTrackpadUi();
     applyGearPosFromRel();
     fitCanvasToViewport();
     updateFullscreenUi();

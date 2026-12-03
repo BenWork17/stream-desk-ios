@@ -18,7 +18,8 @@ use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwareness, PROCESS_PER_MONITOR_DPI_AWARE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
     MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VK_A, VK_BACK, VK_C, VK_CONTROL, VK_D,
     VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN,
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT, VK_PRIOR,
@@ -722,6 +723,28 @@ fn send_mouse_flags(flags: u32, wheel: i32) {
     }
 }
 
+fn send_mouse_rel(dx: i32, dy: i32) {
+    if dx == 0 && dy == 0 {
+        return;
+    }
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx,
+                dy,
+                mouseData: 0,
+                dwFlags: MOUSEEVENTF_MOVE,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    unsafe {
+        SendInput(1, &input, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 fn send_vk(vk: u16, up: bool) {
     let input = INPUT {
         r#type: INPUT_KEYBOARD,
@@ -795,6 +818,8 @@ fn type_unicode_text(text: &str) {
 
 pub fn handle_touch_input(mon: &MonitorDesc, data: &serde_json::Value) {
     let ev_type = data.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let has_xy = data.get("x").and_then(|v| v.as_f64()).is_some()
+        && data.get("y").and_then(|v| v.as_f64()).is_some();
     let nx = data.get("x").and_then(|v| v.as_f64()).unwrap_or(0.5).clamp(0.0, 1.0);
     let ny = data.get("y").and_then(|v| v.as_f64()).unwrap_or(0.5).clamp(0.0, 1.0);
     let tx = mon.x + (nx * mon.width as f64) as i32;
@@ -802,48 +827,103 @@ pub fn handle_touch_input(mon: &MonitorDesc, data: &serde_json::Value) {
 
     match ev_type {
         "click" => {
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
             send_mouse_flags(MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_LEFTUP, 0);
         }
         "dblclick" => {
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
             send_mouse_flags(MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_LEFTUP, 0);
             std::thread::sleep(std::time::Duration::from_millis(40));
             send_mouse_flags(MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_LEFTUP, 0);
         }
         "rightclick" => {
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
             send_mouse_flags(MOUSEEVENTF_RIGHTDOWN | MOUSEEVENTF_RIGHTUP, 0);
         }
+        "middleclick" | "midclick" => {
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
+            send_mouse_flags(MOUSEEVENTF_MIDDLEDOWN | MOUSEEVENTF_MIDDLEUP, 0);
+        }
         "mousedown" => {
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
             send_mouse_flags(MOUSEEVENTF_LEFTDOWN, 0);
         }
         "move" => {
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
+        }
+        "rel_move" => {
+            let dx = data
+                .get("dx")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+                .round()
+                .clamp(-2000.0, 2000.0) as i32;
+            let dy = data
+                .get("dy")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+                .round()
+                .clamp(-2000.0, 2000.0) as i32;
+            send_mouse_rel(dx, dy);
         }
         "mouseup" => {
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
             send_mouse_flags(MOUSEEVENTF_LEFTUP, 0);
         }
         "scroll" => {
             let delta = data.get("delta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            unsafe { SetCursorPos(tx, ty); }
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
             send_mouse_flags(MOUSEEVENTF_WHEEL, delta);
+        }
+        "hscroll" => {
+            let delta = data.get("delta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            if has_xy {
+                unsafe { SetCursorPos(tx, ty); }
+            }
+            send_mouse_flags(MOUSEEVENTF_HWHEEL, delta);
         }
         "text" => {
             if let Some(txt) = data.get("text").and_then(|v| v.as_str()) {
                 type_unicode_text(txt);
             }
         }
+        "key_combo" | "hotkey" => {
+            if let Some(combo) = data.get("combo").and_then(|v| v.as_str()) {
+                let vks: Vec<u16> = combo.split('+').filter_map(parse_vk_token).collect();
+                if !vks.is_empty() {
+                    press_hotkey(&vks);
+                }
+            }
+        }
         "key" => {
-            match data.get("key").and_then(|v| v.as_str()).unwrap_or("") {
+            let k = data.get("key").and_then(|v| v.as_str()).unwrap_or("");
+            match k {
                 "enter" => press_vk(VK_RETURN),
                 "backspace" => press_vk(VK_BACK),
                 "esc" => press_vk(VK_ESCAPE),
                 "tab" => press_vk(VK_TAB),
                 "space" => press_vk(VK_SPACE),
-                _ => {}
+                _ => {
+                    if let Some(vk) = parse_vk_token(k) {
+                        press_vk(vk);
+                    }
+                }
             }
         }
         _ => {}

@@ -1322,9 +1322,18 @@ async fn route_input(
     if !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
-    if let Some((mon, _, _)) = eng.active_monitor() {
-        eng.enqueue_touch(mon, body);
-    }
+    let mon = eng
+        .active_monitor()
+        .map(|(m, _, _)| m)
+        .unwrap_or(MonitorDesc {
+            index: 0,
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            primary: true,
+        });
+    eng.enqueue_touch(mon, body);
     Json(serde_json::json!({"ok": true})).into_response()
 }
 
@@ -1457,9 +1466,18 @@ async fn handle_ws_client(
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(s) {
                     match val.get("cmd").and_then(|v| v.as_str()).unwrap_or("") {
                         "input" => {
-                            if let Some((mon, _, _)) = eng_recv.active_monitor() {
-                                eng_recv.enqueue_touch(mon, val);
-                            }
+                            let mon = eng_recv
+                                .active_monitor()
+                                .map(|(m, _, _)| m)
+                                .unwrap_or(MonitorDesc {
+                                    index: 0,
+                                    x: 0,
+                                    y: 0,
+                                    width: 1920,
+                                    height: 1080,
+                                    primary: true,
+                                });
+                            eng_recv.enqueue_touch(mon, val);
                         }
                         "deck" => {
                             if let Some(act) = val.get("action").and_then(|v| v.as_str()) {
