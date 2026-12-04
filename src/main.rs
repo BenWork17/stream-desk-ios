@@ -8,6 +8,7 @@ mod gui;
 mod server;
 mod telemetry;
 mod tray;
+mod ui_theme;
 mod usb_mux;
 mod usb_video;
 mod wgc_capture;
@@ -415,10 +416,22 @@ fn main() -> eframe::Result<()> {
     enable_dpi_awareness();
     let root_dir = app_root_dir();
 
+    let screenshot_dir = args
+        .iter()
+        .position(|a| a == "--screenshot-tabs")
+        .and_then(|idx| args.get(idx + 1))
+        .map(std::path::PathBuf::from);
+
+    let init_size = if screenshot_dir.is_some() {
+        [1280.0, 800.0]
+    } else {
+        [1240.0, 780.0]
+    };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1160.0, 740.0])
-            .with_min_inner_size([860.0, 560.0])
+            .with_inner_size(init_size)
+            .with_min_inner_size([900.0, 580.0])
             .with_title(tray::MAIN_WINDOW_TITLE),
         ..Default::default()
     };
@@ -426,6 +439,12 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "StreamDesk iOS",
         options,
-        Box::new(move |cc| Ok(Box::new(StreamDeskGui::new(cc, root_dir)))),
+        Box::new(move |cc| {
+            Ok(Box::new(StreamDeskGui::new_with_screenshot_dir(
+                cc,
+                root_dir,
+                screenshot_dir,
+            )))
+        }),
     )
 }
