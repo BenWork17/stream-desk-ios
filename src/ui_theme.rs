@@ -430,8 +430,601 @@ pub fn apply_desktop_theme(ctx: &egui::Context, pal: &ThemePalette) {
 }
 
 // =============================================================================
-// GPU Mesh Gradient & Radial Bloom Primitives
+// GPU Mesh Gradient, Unified Smooth Rounded Corners & Soft Shadows
 // =============================================================================
+
+#[inline]
+fn scale_premul_alpha(c: egui::Color32, factor: f32) -> egui::Color32 {
+    let f = factor.clamp(0.0, 1.0);
+    if f <= 0.0 || c.a() == 0 {
+        return egui::Color32::TRANSPARENT;
+    }
+    let [r, g, b, a] = c.to_array();
+    egui::Color32::from_rgba_premultiplied(
+        (r as f32 * f).round().clamp(0.0, 255.0) as u8,
+        (g as f32 * f).round().clamp(0.0, 255.0) as u8,
+        (b as f32 * f).round().clamp(0.0, 255.0) as u8,
+        (a as f32 * f).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+#[inline]
+fn premul_over(fg: egui::Color32, bg: egui::Color32) -> egui::Color32 {
+    if fg.a() == 0 {
+        return bg;
+    }
+    if fg.a() == 255 || bg.a() == 0 {
+        return fg;
+    }
+    let [fr, fg_, fb, fa] = fg.to_array();
+    let [br, bg_, bb, ba] = bg.to_array();
+    let inv_a = 1.0 - (fa as f32 / 255.0);
+    egui::Color32::from_rgba_premultiplied(
+        (fr as f32 + br as f32 * inv_a).round().clamp(0.0, 255.0) as u8,
+        (fg_ as f32 + bg_ as f32 * inv_a).round().clamp(0.0, 255.0) as u8,
+        (fb as f32 + bb as f32 * inv_a).round().clamp(0.0, 255.0) as u8,
+        (fa as f32 + ba as f32 * inv_a).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+/// Evaluates vertical gradient + optional radial corner glow at `pos` inside `rect`.
+#[inline]
+fn eval_rect_fill(
+    rect: egui::Rect,
+    pos: egui::Pos2,
+    top: egui::Color32,
+    bottom: egui::Color32,
+    glow: Option<(egui::Pos2, f32, egui::Color32, f32)>,
+) -> egui::Color32 {
+    let inv_h = 1.0 / rect.height().max(1.0);
+    let vy = ((pos.y - rect.min.y) * inv_h).clamp(0.0, 1.0);
+    let base_c = lerp_color(top, bottom, vy);
+    if let Some((g_pos, g_rad, g_col, g_strength)) = glow {
+        let d = pos.distance(g_pos);
+        let atten = (1.0 - (d / g_rad.max(1.0)).min(1.0)).powi(2) * g_strength;
+        lerp_color(base_c, g_col, atten)
+    } else {
+        base_c
+    }
+}
+
+/// Builds a clockwise rounded-rectangle perimeter `(pos, outward_unit_normal)`
+/// with adaptive DPI-aware corner subdivision (`16..=36` segments per 90° arc).
+fn build_rounded_perimeter(
+    rect: egui::Rect,
+    radius: f32,
+    ppp: f32,
+    subdivide_edges: bool,
+) -> Vec<(egui::Pos2, egui::Vec2)> {
+    let r = radius
+        .min(rect.width() * 0.499)
+        .min(rect.height() * 0.499)
+        .max(0.0);
+    let r_px = r * ppp.max(1.0);
+    let arc_steps = if r <= 0.05 {
+        0usize
+    } else {
+        ((r_px * 1.15).ceil() as usize).clamp(16, 36)
+    };
+
+    if arc_steps == 0 {
+        let mut pts = Vec::with_capacity(if subdivide_edges { 24 } else { 4 });
+        let corners = [
+            (rect.min, egui::vec2(-0.70710677, -0.70710677), egui::vec2(0.0, -1.0)),
+            (egui::pos2(rect.max.x, rect.min.y), egui::vec2(0.70710677, -0.70710677), egui::vec2(1.0, 0.0)),
+            (rect.max, egui::vec2(0.70710677, 0.70710677), egui::vec2(0.0, 1.0)),
+            (egui::pos2(rect.min.x, rect.max.y), egui::vec2(-0.70710677, 0.70710677), egui::vec2(-1.0, 0.0)),
+        ];
+        for i in 0..4 {
+            let (p0, n0, edge_n) = corners[i];
+            let (p1, _, _) = corners[(i + 1) % 4];
+            pts.push((p0, n0));
+            if subdivide_edges && p0.distance(p1) > 20.0 {
+                for s in 1..6 {
+                    let t = s as f32 / 6.0;
+                    pts.push((p0.lerp(p1, t), edge_n));
+                }
+            }
+        }
+        return pts;
+    }
+
+    let flat_w = rect.width() - 2.0 * r;
+    let flat_h = rect.height() - 2.0 * r;
+    let skip_nw_first = flat_h <= 1e-3;
+    let skip_ne_first = flat_w <= 1e-3;
+    let skip_se_first = flat_h <= 1e-3;
+    let skip_sw_first = flat_w <= 1e-3;
+
+    let quads = [
+        (
+            egui::pos2(rect.min.x + r, rect.min.y + r),
+            std::f32::consts::PI,
+            1.5 * std::f32::consts::PI,
+            skip_nw_first,
+            egui::vec2(0.0, -1.0),
+            egui::pos2(rect.min.x + r, rect.min.y),
+            egui::pos2(rect.max.x - r, rect.min.y),
+            flat_w,
+        ),
+        (
+            egui::pos2(rect.max.x - r, rect.min.y + r),
+            1.5 * std::f32::consts::PI,
+            std::f32::consts::TAU,
+            skip_ne_first,
+            egui::vec2(1.0, 0.0),
+            egui::pos2(rect.max.x, rect.min.y + r),
+            egui::pos2(rect.max.x, rect.max.y - r),
+            flat_h,
+        ),
+        (
+            egui::pos2(rect.max.x - r, rect.max.y - r),
+            0.0,
+            0.5 * std::f32::consts::PI,
+            skip_se_first,
+            egui::vec2(0.0, 1.0),
+            egui::pos2(rect.max.x - r, rect.max.y),
+            egui::pos2(rect.min.x + r, rect.max.y),
+            flat_w,
+        ),
+        (
+            egui::pos2(rect.min.x + r, rect.max.y - r),
+            0.5 * std::f32::consts::PI,
+            std::f32::consts::PI,
+            skip_sw_first,
+            egui::vec2(-1.0, 0.0),
+            egui::pos2(rect.min.x, rect.max.y - r),
+            egui::pos2(rect.min.x, rect.min.y + r),
+            flat_h,
+        ),
+    ];
+
+    let mut pts = Vec::with_capacity(arc_steps * 4 + 28);
+    for (center, a0, a1, skip_first, edge_n, edge_p0, edge_p1, edge_len) in quads {
+        let start_k = if skip_first { 1 } else { 0 };
+        for k in start_k..=arc_steps {
+            let t = k as f32 / arc_steps as f32;
+            let a = a0 + (a1 - a0) * t;
+            let n = egui::vec2(a.cos(), a.sin());
+            pts.push((center + n * r, n));
+        }
+        if subdivide_edges && edge_len > 20.0 {
+            let segs = ((edge_len / 48.0).ceil() as usize).clamp(2, 6);
+            for s in 1..segs {
+                let t = s as f32 / segs as f32;
+                pts.push((edge_p0.lerp(edge_p1, t), edge_n));
+            }
+        }
+    }
+    pts
+}
+
+#[inline]
+fn push_quad_strip(mesh: &mut egui::epaint::Mesh, ring_a: u32, ring_b: u32, n: u32) {
+    for i in 0..n {
+        let next = (i + 1) % n;
+        let a0 = ring_a + i;
+        let a1 = ring_a + next;
+        let b0 = ring_b + i;
+        let b1 = ring_b + next;
+        mesh.indices.extend_from_slice(&[a0, a1, b1, a0, b1, b0]);
+    }
+}
+
+/// Unified DPI-aware high-segment feathered rounded-rectangle mesh builder.
+/// Generates both the fill (vertical gradient + optional radial glow) and an optional
+/// uniform inside border stroke plus analytical `1.0 / ppp` AA feathering from the
+/// exact same corner curve loop, eliminating fill-to-stroke gaps and corner faceting.
+pub fn smooth_rounded_mesh(
+    rect: egui::Rect,
+    radius: f32,
+    top: egui::Color32,
+    bottom: egui::Color32,
+    glow: Option<(egui::Pos2, f32, egui::Color32, f32)>,
+    stroke: Option<(f32, egui::Color32)>,
+    ppp: f32,
+) -> egui::epaint::Mesh {
+    use egui::emath::GuiRounding as _;
+    let mut mesh = egui::epaint::Mesh::default();
+    let ppp = ppp.max(1.0);
+    let rect = rect.round_to_pixels(ppp);
+    if rect.width() < 0.5 || rect.height() < 0.5 {
+        return mesh;
+    }
+
+    let r = radius
+        .min(rect.width() * 0.499)
+        .min(rect.height() * 0.499)
+        .max(0.0);
+    let stroke_opt = stroke.filter(|&(w, c)| w > 0.0 && c.a() > 0);
+    let has_fill = top.a() > 0 || bottom.a() > 0 || glow.is_some();
+
+    // Unrounded (`r == 0`) fill-only rectangles (e.g., full-panel backdrop/scrims)
+    // remain exact pixel-aligned grids without outer feathering seams.
+    if r <= 0.05 && stroke_opt.is_none() {
+        if !has_fill {
+            return mesh;
+        }
+        let rows = if glow.is_some() { 8usize } else { 1usize };
+        let cols = if glow.is_some() { 8usize } else { 1usize };
+        let stride = cols + 1;
+        for ry in 0..=rows {
+            let fy = ry as f32 / rows as f32;
+            let y = rect.min.y + rect.height() * fy;
+            for cx in 0..=cols {
+                let fx = cx as f32 / cols as f32;
+                let x = rect.min.x + rect.width() * fx;
+                let pos = egui::pos2(x, y);
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos,
+                    uv: egui::epaint::WHITE_UV,
+                    color: eval_rect_fill(rect, pos, top, bottom, glow),
+                });
+            }
+        }
+        for ry in 0..rows {
+            let a = (ry * stride) as u32;
+            let b = ((ry + 1) * stride) as u32;
+            for c in 0..cols as u32 {
+                mesh.indices
+                    .extend_from_slice(&[a + c, a + c + 1, b + c + 1, a + c, b + c + 1, b + c]);
+            }
+        }
+        return mesh;
+    }
+
+    if !has_fill && stroke_opt.is_none() {
+        return mesh;
+    }
+
+    let feather = 1.0 / ppp;
+    let perim = build_rounded_perimeter(rect, r, ppp, glow.is_some());
+    let n = perim.len();
+    if n < 3 {
+        return mesh;
+    }
+    let n_u32 = n as u32;
+
+    // Helper to safely offset perimeter points along unit normals without corner inversion.
+    let max_in = (rect.width().min(rect.height()) * 0.45).min(if r > 0.05 { r * 0.92 } else { 1.0 });
+    let offset_pos = |pos: egui::Pos2, normal: egui::Vec2, d: f32| -> egui::Pos2 {
+        let clamped_d = if d < 0.0 { d.max(-max_in) } else { d };
+        pos + normal * clamped_d
+    };
+
+    let fill_ring_idx: Option<u32>;
+
+    if let Some((raw_sw, sc)) = stroke_opt {
+        let sw = raw_sw.min(max_in.max(0.25));
+        let outer_edge_idx = mesh.vertices.len() as u32;
+        for &(pos, normal) in &perim {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: offset_pos(pos, normal, 0.5 * feather),
+                uv: egui::epaint::WHITE_UV,
+                color: egui::Color32::TRANSPARENT,
+            });
+        }
+
+        if sw >= feather {
+            let outer_ridge_idx = mesh.vertices.len() as u32;
+            for &(pos, normal) in &perim {
+                let p_or = offset_pos(pos, normal, -0.5 * feather);
+                let bg = if has_fill {
+                    eval_rect_fill(rect, p_or, top, bottom, glow)
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: p_or,
+                    uv: egui::epaint::WHITE_UV,
+                    color: premul_over(sc, bg),
+                });
+            }
+            push_quad_strip(&mut mesh, outer_edge_idx, outer_ridge_idx, n_u32);
+
+            let prev_ridge_idx = if (sw - feather).abs() > 1e-3 {
+                let inner_ridge_idx = mesh.vertices.len() as u32;
+                let d_ir = -sw + 0.5 * feather;
+                for &(pos, normal) in &perim {
+                    let p_ir = offset_pos(pos, normal, d_ir);
+                    let bg = if has_fill {
+                        eval_rect_fill(rect, p_ir, top, bottom, glow)
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    };
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: p_ir,
+                        uv: egui::epaint::WHITE_UV,
+                        color: premul_over(sc, bg),
+                    });
+                }
+                push_quad_strip(&mut mesh, outer_ridge_idx, inner_ridge_idx, n_u32);
+                inner_ridge_idx
+            } else {
+                outer_ridge_idx
+            };
+
+            let inner_edge_idx = mesh.vertices.len() as u32;
+            let d_ie = -sw - 0.5 * feather;
+            for &(pos, normal) in &perim {
+                let p_ie = offset_pos(pos, normal, d_ie);
+                let col = if has_fill {
+                    eval_rect_fill(rect, p_ie, top, bottom, glow)
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: p_ie,
+                    uv: egui::epaint::WHITE_UV,
+                    color: col,
+                });
+            }
+            push_quad_strip(&mut mesh, prev_ridge_idx, inner_edge_idx, n_u32);
+            fill_ring_idx = if has_fill { Some(inner_edge_idx) } else { None };
+        } else {
+            // Thin sub-pixel stroke (`sw < feather`)
+            let opacity = (sw / feather).clamp(0.0, 1.0);
+            let adj_sc = scale_premul_alpha(sc, opacity);
+            let ridge_idx = mesh.vertices.len() as u32;
+            for &(pos, normal) in &perim {
+                let p_r = offset_pos(pos, normal, -0.5 * feather);
+                let bg = if has_fill {
+                    eval_rect_fill(rect, p_r, top, bottom, glow)
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: p_r,
+                    uv: egui::epaint::WHITE_UV,
+                    color: premul_over(adj_sc, bg),
+                });
+            }
+            push_quad_strip(&mut mesh, outer_edge_idx, ridge_idx, n_u32);
+
+            let inner_edge_idx = mesh.vertices.len() as u32;
+            for &(pos, normal) in &perim {
+                let p_ie = offset_pos(pos, normal, -1.5 * feather);
+                let col = if has_fill {
+                    eval_rect_fill(rect, p_ie, top, bottom, glow)
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: p_ie,
+                    uv: egui::epaint::WHITE_UV,
+                    color: col,
+                });
+            }
+            push_quad_strip(&mut mesh, ridge_idx, inner_edge_idx, n_u32);
+            fill_ring_idx = if has_fill { Some(inner_edge_idx) } else { None };
+        }
+    } else {
+        // Fill-only with 1px analytical AA feathering
+        let inner_idx = mesh.vertices.len() as u32;
+        for &(pos, normal) in &perim {
+            let p_in = offset_pos(pos, normal, -0.5 * feather);
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: p_in,
+                uv: egui::epaint::WHITE_UV,
+                color: eval_rect_fill(rect, p_in, top, bottom, glow),
+            });
+        }
+        let outer_idx = mesh.vertices.len() as u32;
+        for &(pos, normal) in &perim {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: offset_pos(pos, normal, 0.5 * feather),
+                uv: egui::epaint::WHITE_UV,
+                color: egui::Color32::TRANSPARENT,
+            });
+        }
+        push_quad_strip(&mut mesh, inner_idx, outer_idx, n_u32);
+        fill_ring_idx = Some(inner_idx);
+    }
+
+    if let Some(outer_fill_ring) = fill_ring_idx {
+        let center = rect.center();
+        if glow.is_some() {
+            // Convex radial rings so non-linear radial corner glow interpolates smoothly
+            let t_stops = [0.32_f32, 0.64_f32, 0.86_f32];
+            let mut prev_ring = outer_fill_ring;
+            let outer_positions: Vec<egui::Pos2> = (0..n)
+                .map(|i| mesh.vertices[outer_fill_ring as usize + i].pos)
+                .collect();
+            for &t in t_stops.iter().rev() {
+                let ring_idx = mesh.vertices.len() as u32;
+                for &op in &outer_positions {
+                    let p_r = center.lerp(op, t);
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: p_r,
+                        uv: egui::epaint::WHITE_UV,
+                        color: eval_rect_fill(rect, p_r, top, bottom, glow),
+                    });
+                }
+                push_quad_strip(&mut mesh, ring_idx, prev_ring, n_u32);
+                prev_ring = ring_idx;
+            }
+            let hub_idx = mesh.vertices.len() as u32;
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: center,
+                uv: egui::epaint::WHITE_UV,
+                color: eval_rect_fill(rect, center, top, bottom, glow),
+            });
+            for i in 0..n_u32 {
+                let next = (i + 1) % n_u32;
+                mesh.indices
+                    .extend_from_slice(&[hub_idx, prev_ring + i, prev_ring + next]);
+            }
+        } else {
+            // Exact linear vertical gradient via centroid triangle fan
+            let hub_idx = mesh.vertices.len() as u32;
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: center,
+                uv: egui::epaint::WHITE_UV,
+                color: eval_rect_fill(rect, center, top, bottom, None),
+            });
+            for i in 0..n_u32 {
+                let next = (i + 1) % n_u32;
+                mesh.indices
+                    .extend_from_slice(&[hub_idx, outer_fill_ring + i, outer_fill_ring + next]);
+            }
+        }
+    }
+
+    mesh
+}
+
+/// Builds a smooth multi-ring feathered drop shadow / outer glow mesh using Minkowski
+/// rounded-rectangle expansion and smooth Gaussian-like alpha falloff.
+pub fn smooth_shadow_mesh(
+    rect: egui::Rect,
+    radius: f32,
+    blur: f32,
+    color: egui::Color32,
+    ppp: f32,
+) -> egui::epaint::Mesh {
+    let mut mesh = egui::epaint::Mesh::default();
+    if rect.width() < 1.0 || rect.height() < 1.0 || color.a() == 0 || blur <= 0.1 {
+        return mesh;
+    }
+    let ppp = ppp.max(1.0);
+    let r = radius
+        .min(rect.width() * 0.49)
+        .min(rect.height() * 0.49)
+        .max(0.0);
+
+    // 4-stop Gaussian-like falloff from core to zero
+    let stops: [(f32, f32); 4] = [
+        (0.0, 1.0),
+        (blur * 0.28, 0.58),
+        (blur * 0.62, 0.20),
+        (blur, 0.0),
+    ];
+
+    let outer_r = r + blur;
+    let r_px = outer_r * ppp;
+    let arc_steps = ((r_px * 0.95).ceil() as usize).clamp(14, 28);
+
+    // Sample unit normals along the 4 quadrants cleanly so all rings share exact vertex count
+    let mut ring_starts: Vec<u32> = Vec::with_capacity(stops.len());
+    let mut perim_len = 0u32;
+
+    for (si, &(exp, alpha_f)) in stops.iter().enumerate() {
+        let er = rect.expand(exp);
+        let cr = r + exp;
+        let pts = build_rounded_perimeter_fixed(er, cr, arc_steps);
+        if si == 0 {
+            perim_len = pts.len() as u32;
+        }
+        let c_ring = scale_premul_alpha(color, alpha_f);
+        let start = mesh.vertices.len() as u32;
+        ring_starts.push(start);
+        for p in pts {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: p,
+                uv: egui::epaint::WHITE_UV,
+                color: c_ring,
+            });
+        }
+    }
+
+    if perim_len < 3 {
+        mesh.vertices.clear();
+        return mesh;
+    }
+
+    // Core fill inside ring 0 so offset shadows never have a hollow center
+    let hub_idx = mesh.vertices.len() as u32;
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: rect.center(),
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    let r0 = ring_starts[0];
+    for i in 0..perim_len {
+        let next = (i + 1) % perim_len;
+        mesh.indices.extend_from_slice(&[hub_idx, r0 + i, r0 + next]);
+    }
+
+    for k in 0..ring_starts.len() - 1 {
+        push_quad_strip(&mut mesh, ring_starts[k], ring_starts[k + 1], perim_len);
+    }
+
+    mesh
+}
+
+fn build_rounded_perimeter_fixed(rect: egui::Rect, radius: f32, arc_steps: usize) -> Vec<egui::Pos2> {
+    let r = radius
+        .min(rect.width() * 0.499)
+        .min(rect.height() * 0.499)
+        .max(0.0);
+    let quads = [
+        (egui::pos2(rect.min.x + r, rect.min.y + r), std::f32::consts::PI, 1.5 * std::f32::consts::PI),
+        (egui::pos2(rect.max.x - r, rect.min.y + r), 1.5 * std::f32::consts::PI, std::f32::consts::TAU),
+        (egui::pos2(rect.max.x - r, rect.max.y - r), 0.0, 0.5 * std::f32::consts::PI),
+        (egui::pos2(rect.min.x + r, rect.max.y - r), 0.5 * std::f32::consts::PI, std::f32::consts::PI),
+    ];
+    let mut pts = Vec::with_capacity((arc_steps + 1) * 4);
+    for (center, a0, a1) in quads {
+        for k in 0..=arc_steps {
+            let t = k as f32 / arc_steps as f32;
+            let a = a0 + (a1 - a0) * t;
+            pts.push(center + egui::vec2(a.cos(), a.sin()) * r);
+        }
+    }
+    pts
+}
+
+#[inline]
+pub fn paint_smooth_rect(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    fill: egui::Color32,
+    stroke: Option<(f32, egui::Color32)>,
+) {
+    let mesh = smooth_rounded_mesh(rect, radius, fill, fill, None, stroke, p.pixels_per_point());
+    if !mesh.is_empty() {
+        p.add(egui::Shape::mesh(mesh));
+    }
+}
+
+#[inline]
+pub fn paint_smooth_gradient_rect(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    top: egui::Color32,
+    bottom: egui::Color32,
+    glow: Option<(egui::Pos2, f32, egui::Color32, f32)>,
+    stroke: Option<(f32, egui::Color32)>,
+) {
+    let mesh = smooth_rounded_mesh(
+        rect,
+        radius,
+        top,
+        bottom,
+        glow,
+        stroke,
+        p.pixels_per_point(),
+    );
+    if !mesh.is_empty() {
+        p.add(egui::Shape::mesh(mesh));
+    }
+}
+
+#[inline]
+pub fn paint_smooth_shadow(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    blur: f32,
+    color: egui::Color32,
+) {
+    let mesh = smooth_shadow_mesh(rect, radius, blur, color, p.pixels_per_point());
+    if !mesh.is_empty() {
+        p.add(egui::Shape::mesh(mesh));
+    }
+}
 
 /// Builds a smooth rounded-rectangle GPU mesh with a vertical gradient and
 /// an optional soft corner radial glow strictly clipped inside the rounded boundary.
@@ -442,87 +1035,7 @@ pub fn rounded_gradient_mesh(
     bottom: egui::Color32,
     glow: Option<(egui::Pos2, f32, egui::Color32, f32)>,
 ) -> egui::epaint::Mesh {
-    let mut mesh = egui::epaint::Mesh::default();
-    if rect.width() < 1.0 || rect.height() < 1.0 {
-        return mesh;
-    }
-
-    let r = radius
-        .min(rect.width() * 0.49)
-        .min(rect.height() * 0.49)
-        .max(0.0);
-
-    // Build vertical slice y-coordinates + horizontal corner insets
-    let arc_steps = 5usize;
-    let mut slices: Vec<(f32, f32)> = Vec::with_capacity(arc_steps * 2 + 6);
-    if r > 0.5 {
-        for i in 0..=arc_steps {
-            let a = (i as f32 / arc_steps as f32) * std::f32::consts::FRAC_PI_2;
-            let y = rect.min.y + r * (1.0 - a.cos());
-            let inset = r * (1.0 - a.sin());
-            slices.push((y, inset));
-        }
-        // Middle slices so radial glow interpolates smoothly vertically
-        let mid_top = rect.min.y + r;
-        let mid_bot = rect.max.y - r;
-        if mid_bot - mid_top > 12.0 {
-            for s in 1..4 {
-                let fy = mid_top + (mid_bot - mid_top) * (s as f32 / 4.0);
-                slices.push((fy, 0.0));
-            }
-        }
-        for i in 0..=arc_steps {
-            let a = (i as f32 / arc_steps as f32) * std::f32::consts::FRAC_PI_2;
-            let y = rect.max.y - r * (1.0 - a.sin());
-            let inset = r * (1.0 - a.cos());
-            slices.push((y, inset));
-        }
-    } else {
-        for s in 0..=6 {
-            let fy = rect.min.y + rect.height() * (s as f32 / 6.0);
-            slices.push((fy, 0.0));
-        }
-    }
-
-    let cols = if glow.is_some() { 7usize } else { 1usize };
-    let stride = cols + 1;
-    let inv_h = 1.0 / rect.height().max(1.0);
-
-    for &(y, inset) in &slices {
-        let vy = ((y - rect.min.y) * inv_h).clamp(0.0, 1.0);
-        let base_c = lerp_color(top, bottom, vy);
-        let x0 = rect.min.x + inset;
-        let x1 = rect.max.x - inset;
-        for c in 0..=cols {
-            let fx = c as f32 / cols as f32;
-            let x = x0 + (x1 - x0) * fx;
-            let col = if let Some((g_pos, g_rad, g_col, g_strength)) = glow {
-                let d = egui::pos2(x, y).distance(g_pos);
-                let atten = (1.0 - (d / g_rad.max(1.0)).min(1.0)).powi(2) * g_strength;
-                lerp_color(base_c, g_col, atten)
-            } else {
-                base_c
-            };
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos: egui::pos2(x, y),
-                uv: egui::epaint::WHITE_UV,
-                color: col,
-            });
-        }
-    }
-
-    for r_idx in 0..slices.len().saturating_sub(1) {
-        let row_a = (r_idx * stride) as u32;
-        let row_b = ((r_idx + 1) * stride) as u32;
-        for c in 0..cols as u32 {
-            let tl = row_a + c;
-            let tr = row_a + c + 1;
-            let bl = row_b + c;
-            let br = row_b + c + 1;
-            mesh.indices.extend_from_slice(&[tl, tr, br, tl, br, bl]);
-        }
-    }
-    mesh
+    smooth_rounded_mesh(rect, radius, top, bottom, glow, None, 1.25)
 }
 
 /// Paints a smooth radial ambient glow fan clipped to `clip_rect`.
@@ -620,6 +1133,7 @@ pub fn paint_studio_backdrop(
 }
 
 /// Builds the full vector of GPU shapes for an elevated glass Studio card.
+#[allow(dead_code)]
 pub fn card_shapes(
     rect: egui::Rect,
     radius: f32,
@@ -627,31 +1141,39 @@ pub fn card_shapes(
     hover_t: f32,
     hero_accent: Option<egui::Color32>,
 ) -> Vec<egui::Shape> {
-    let mut shapes = Vec::with_capacity(8);
+    card_shapes_ppp(rect, radius, pal, hover_t, hero_accent, 1.25)
+}
 
-    // 1. Multi-layer soft drop shadow
-    let sh_alpha_1 = if pal.is_light {
-        (11.0 + hover_t * 6.0) as u8
-    } else {
-        (56.0 + hover_t * 24.0) as u8
-    };
-    let sh_alpha_2 = if pal.is_light {
-        (7.0 + hover_t * 4.0) as u8
-    } else {
-        (34.0 + hover_t * 14.0) as u8
-    };
-    shapes.push(egui::Shape::rect_filled(
-        rect.translate(egui::vec2(0.0, 5.0 + hover_t * 2.0)).expand(2.5),
-        radius + 2.0,
-        egui::Color32::from_black_alpha(sh_alpha_2),
-    ));
-    shapes.push(egui::Shape::rect_filled(
-        rect.translate(egui::vec2(0.0, 2.0 + hover_t * 1.0)).expand(0.8),
-        radius + 0.8,
-        egui::Color32::from_black_alpha(sh_alpha_1),
-    ));
+/// Builds the full vector of GPU shapes for an elevated glass Studio card at `ppp`.
+pub fn card_shapes_ppp(
+    rect: egui::Rect,
+    radius: f32,
+    pal: &ThemePalette,
+    hover_t: f32,
+    hero_accent: Option<egui::Color32>,
+    ppp: f32,
+) -> Vec<egui::Shape> {
+    use egui::emath::GuiRounding as _;
+    let mut shapes = Vec::with_capacity(4);
+    let ppp = ppp.max(1.0);
+    let snapped = rect.round_to_pixels(ppp);
 
-    // 2. Vertical glass surface gradient + optional corner radial glow
+    // 1. Multi-ring smooth feathered soft drop shadow
+    let sh_alpha = if pal.is_light {
+        (16.0 + hover_t * 9.0) as u8
+    } else {
+        (74.0 + hover_t * 28.0) as u8
+    };
+    let sh_blur = if pal.is_light { 9.0 + hover_t * 3.0 } else { 10.0 + hover_t * 3.0 };
+    shapes.push(egui::Shape::mesh(smooth_shadow_mesh(
+        snapped.translate(egui::vec2(0.0, 3.5 + hover_t * 1.5)),
+        radius,
+        sh_blur,
+        egui::Color32::from_black_alpha(sh_alpha),
+        ppp,
+    )));
+
+    // 2. Unified vertical glass surface gradient + optional corner radial glow + crisp 1px border
     let top_col = if pal.is_light {
         pal.surface_top
     } else {
@@ -670,17 +1192,13 @@ pub fn card_shapes(
             0.13 + hover_t * 0.05
         };
         (
-            egui::pos2(rect.min.x + rect.width() * 0.18, rect.min.y + 12.0),
-            (rect.width() * 0.65).clamp(160.0, 380.0),
+            egui::pos2(snapped.min.x + snapped.width() * 0.18, snapped.min.y + 12.0),
+            (snapped.width() * 0.65).clamp(160.0, 380.0),
             ac,
             strength,
         )
     });
-    shapes.push(egui::Shape::mesh(rounded_gradient_mesh(
-        rect, radius, top_col, bot_col, glow,
-    )));
 
-    // 3. Outer crisp border with subtle hover illumination
     let target_border = hero_accent
         .map(|ac| lerp_color(pal.border, ac, 0.42))
         .unwrap_or_else(|| {
@@ -691,25 +1209,33 @@ pub fn card_shapes(
             }
         });
     let border_col = lerp_color(pal.border, target_border, hover_t * 0.85);
-    shapes.push(egui::Shape::rect_stroke(
-        rect,
+    shapes.push(egui::Shape::mesh(smooth_rounded_mesh(
+        snapped,
         radius,
-        egui::Stroke::new(1.0_f32, border_col),
-        egui::StrokeKind::Inside,
-    ));
+        top_col,
+        bot_col,
+        glow,
+        Some((1.0, border_col)),
+        ppp,
+    )));
 
-    // 4. Crisp 1px top specular inner rim highlight (Linear/Apple glass sheen)
-    let inset = (radius * 0.72).max(10.0);
-    if rect.width() > inset * 2.0 + 4.0 {
+    // 3. Crisp 1px top specular inner rim highlight strictly inside straight top edge
+    let inset = radius + 2.5;
+    if snapped.width() > inset * 2.0 + 4.0 {
         let hi_col = if let Some(ac) = hero_accent {
-            lerp_color(pal.border_hi, with_alpha(ac, if pal.is_light { 70 } else { 88 }), 0.35 + hover_t * 0.35)
+            lerp_color(
+                pal.border_hi,
+                with_alpha(ac, if pal.is_light { 70 } else { 88 }),
+                0.35 + hover_t * 0.35,
+            )
         } else {
             pal.border_hi
         };
+        let hi_y = snapped.min.y + 1.5;
         shapes.push(egui::Shape::line_segment(
             [
-                egui::pos2(rect.min.x + inset, rect.min.y + 1.1),
-                egui::pos2(rect.max.x - inset, rect.min.y + 1.1),
+                egui::pos2(snapped.min.x + inset, hi_y),
+                egui::pos2(snapped.max.x - inset, hi_y),
             ],
             egui::Stroke::new(1.0_f32, hi_col),
         ));
@@ -745,7 +1271,8 @@ pub fn studio_card<R>(
     let hovered = ui.rect_contains_pointer(rect);
     let id = ui.make_persistent_id(id_salt);
     let hover_t = ui.ctx().animate_bool_with_time(id, hovered, 0.15);
-    let shapes = card_shapes(rect, 16.0, pal, hover_t, hero_accent);
+    let ppp = ui.ctx().pixels_per_point();
+    let shapes = card_shapes_ppp(rect, 16.0, pal, hover_t, hero_accent, ppp);
     ui.painter().set(bg_idx, egui::Shape::Vec(shapes));
     inner
 }
@@ -755,12 +1282,9 @@ pub fn studio_well<R>(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
     accent_border: Option<egui::Color32>,
-    mut padding: egui::Margin,
+    padding: egui::Margin,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
-    if accent_border.is_some() {
-        padding.left = padding.left.saturating_add(4);
-    }
     let bg_idx = ui.painter().add(egui::Shape::Noop);
     let inner = egui::Frame::NONE
         .inner_margin(padding)
@@ -769,6 +1293,7 @@ pub fn studio_well<R>(
                 .inner
         });
     let rect = inner.response.rect;
+    let ppp = ui.ctx().pixels_per_point();
     let r = 11.0;
     let top_w = if pal.is_light {
         darken(pal.well, 0.03)
@@ -777,25 +1302,18 @@ pub fn studio_well<R>(
     };
     let bot_w = pal.well;
     let border_col = accent_border
-        .map(|ac| with_alpha(ac, if pal.is_light { 165 } else { 145 }))
+        .map(|ac| with_alpha(ac, if pal.is_light { 175 } else { 160 }))
         .unwrap_or_else(|| with_alpha(pal.border, 190));
 
-    let mut shapes = vec![
-        egui::Shape::mesh(rounded_gradient_mesh(rect, r, top_w, bot_w, None)),
-        egui::Shape::rect_stroke(
-            rect,
-            r,
-            egui::Stroke::new(1.0_f32, border_col),
-            egui::StrokeKind::Inside,
-        ),
-    ];
-    if let Some(ac) = accent_border {
-        let strip = egui::Rect::from_min_size(
-            egui::pos2(rect.min.x + 1.5, rect.min.y + 9.0),
-            egui::vec2(3.0, (rect.height() - 18.0).max(8.0)),
-        );
-        shapes.push(egui::Shape::rect_filled(strip, 1.5, ac));
-    }
+    let shapes = vec![egui::Shape::mesh(smooth_rounded_mesh(
+        rect,
+        r,
+        top_w,
+        bot_w,
+        None,
+        Some((1.0, border_col)),
+        ppp,
+    ))];
     ui.painter().set(bg_idx, egui::Shape::Vec(shapes));
     inner
 }
@@ -1186,12 +1704,12 @@ pub fn card_header(
         let p = ui.painter();
         let bg_a = if pal.is_light { 26 } else { 34 };
         let rim_a = if pal.is_light { 90 } else { 115 };
-        p.rect_filled(badge_r, 10.0, with_alpha(accent, bg_a));
-        p.rect_stroke(
+        paint_smooth_rect(
+            p,
             badge_r,
             10.0,
-            egui::Stroke::new(1.0_f32, with_alpha(accent, rim_a)),
-            egui::StrokeKind::Inside,
+            with_alpha(accent, bg_a),
+            Some((1.0, with_alpha(accent, rim_a))),
         );
         paint_icon(p, badge_r.center(), 16.0, icon, accent);
 
@@ -1293,36 +1811,42 @@ pub fn studio_btn(
 
     // Ambient outer hover glow halo for hero/accent buttons
     if let Some(gc) = glow_c {
-        let halo_a = ((if kind == BtnKind::Danger { 0.0 } else { 22.0 }) + hover_t * 36.0) as u8;
+        let halo_a = ((if kind == BtnKind::Danger { 0.0 } else { 24.0 }) + hover_t * 38.0) as u8;
         if halo_a > 2 {
-            p.rect_filled(draw_r.expand(2.5), radius + 2.5, with_alpha(gc, halo_a));
+            paint_smooth_shadow(p, draw_r, radius, 5.5, with_alpha(gc, halo_a));
         }
     }
 
     if kind != BtnKind::Ghost || hover_t > 0.02 {
-        p.add(egui::Shape::mesh(rounded_gradient_mesh(
-            draw_r, radius, top_c, bot_c, None,
-        )));
-        p.rect_stroke(
-            draw_r,
+        use egui::emath::GuiRounding as _;
+        let snapped_btn = draw_r.round_to_pixels(p.pixels_per_point().max(1.0));
+        paint_smooth_gradient_rect(
+            p,
+            snapped_btn,
             radius,
-            egui::Stroke::new(1.0_f32, border_c),
-            egui::StrokeKind::Inside,
+            top_c,
+            bot_c,
+            None,
+            Some((1.0, border_c)),
         );
-        // Top specular rim highlight
+        // Top specular rim highlight strictly inside straight top edge
         if kind != BtnKind::Ghost {
             let hi = if matches!(kind, BtnKind::Primary | BtnKind::Success | BtnKind::Amber) {
                 egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65)
             } else {
                 pal.border_hi
             };
-            p.line_segment(
-                [
-                    egui::pos2(draw_r.min.x + radius * 0.7, draw_r.min.y + 1.0),
-                    egui::pos2(draw_r.max.x - radius * 0.7, draw_r.min.y + 1.0),
-                ],
-                egui::Stroke::new(1.0_f32, hi),
-            );
+            let hi_inset = radius + 2.5;
+            if snapped_btn.width() > hi_inset * 2.0 + 4.0 {
+                let hi_y = snapped_btn.min.y + 1.5;
+                p.line_segment(
+                    [
+                        egui::pos2(snapped_btn.min.x + hi_inset, hi_y),
+                        egui::pos2(snapped_btn.max.x - hi_inset, hi_y),
+                    ],
+                    egui::Stroke::new(1.0_f32, hi),
+                );
+            }
         }
     }
 
@@ -1378,7 +1902,7 @@ pub fn animated_toggle(
     let p = ui.painter();
 
     if h > 0.02 {
-        p.rect_filled(rect, 8.0, with_alpha(pal.surface_2, (h * 90.0) as u8));
+        paint_smooth_rect(p, rect, 8.0, with_alpha(pal.surface_2, (h * 90.0) as u8), None);
     }
 
     // Track on right side
@@ -1392,14 +1916,20 @@ pub fn animated_toggle(
     let track_col = lerp_color(off_bg, pal.accent, t);
 
     if t > 0.05 {
-        p.rect_filled(track.expand(2.0), track_h * 0.5 + 2.0, with_alpha(pal.accent, (t * 42.0) as u8));
+        paint_smooth_shadow(
+            p,
+            track,
+            track_h * 0.5,
+            4.5,
+            with_alpha(pal.accent, (t * 48.0) as u8),
+        );
     }
-    p.rect_filled(track, track_h * 0.5, track_col);
-    p.rect_stroke(
+    paint_smooth_rect(
+        p,
         track,
         track_h * 0.5,
-        egui::Stroke::new(1.0_f32, lerp_color(pal.border, lighten(pal.accent, 0.15), t)),
-        egui::StrokeKind::Inside,
+        track_col,
+        Some((1.0, lerp_color(pal.border, lighten(pal.accent, 0.15), t))),
     );
 
     let knob_r = 7.6;
@@ -1458,18 +1988,14 @@ pub fn animated_segmented_bar<T: Copy + PartialEq>(
     let p = ui.painter();
 
     // Recessed track
-    p.add(egui::Shape::mesh(rounded_gradient_mesh(
+    paint_smooth_gradient_rect(
+        p,
         bar_rect,
         10.5,
         darken(pal.well, if pal.is_light { 0.03 } else { 0.15 }),
         pal.well,
         None,
-    )));
-    p.rect_stroke(
-        bar_rect,
-        10.5,
-        egui::Stroke::new(1.0_f32, pal.border),
-        egui::StrokeKind::Inside,
+        Some((1.0, pal.border)),
     );
 
     let active_idx = items.iter().position(|(v, _, _)| *v == *current).unwrap_or(0);
@@ -1488,21 +2014,31 @@ pub fn animated_segmented_bar<T: Copy + PartialEq>(
         egui::pos2(pill_x, inner.min.y),
         egui::vec2(seg_w, inner.height()),
     );
-    p.rect_filled(pill_rect.expand(1.5), 9.0, with_alpha(pal.accent, 34));
-    p.add(egui::Shape::mesh(rounded_gradient_mesh(
-        pill_rect,
-        8.0,
-        lighten(pal.accent, 0.14),
-        darken(pal.accent, 0.08),
-        None,
-    )));
-    p.line_segment(
-        [
-            egui::pos2(pill_rect.min.x + 7.0, pill_rect.min.y + 1.0),
-            egui::pos2(pill_rect.max.x - 7.0, pill_rect.min.y + 1.0),
-        ],
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
-    );
+    paint_smooth_shadow(p, pill_rect, 8.0, 4.0, with_alpha(pal.accent, 40));
+    {
+        use egui::emath::GuiRounding as _;
+        let snapped_pill = pill_rect.round_to_pixels(p.pixels_per_point().max(1.0));
+        paint_smooth_gradient_rect(
+            p,
+            snapped_pill,
+            8.0,
+            lighten(pal.accent, 0.14),
+            darken(pal.accent, 0.08),
+            None,
+            None,
+        );
+        let hi_inset = 8.0 + 2.5;
+        if snapped_pill.width() > hi_inset * 2.0 + 4.0 {
+            let hi_y = snapped_pill.min.y + 1.5;
+            p.line_segment(
+                [
+                    egui::pos2(snapped_pill.min.x + hi_inset, hi_y),
+                    egui::pos2(snapped_pill.max.x - hi_inset, hi_y),
+                ],
+                egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
+            );
+        }
+    }
 
     let mut changed = false;
     for (i, &(val, lbl, icon)) in items.iter().enumerate() {
@@ -1562,8 +2098,7 @@ pub fn status_pill(
 
     let bg = lerp_color(pal.surface, color, if pal.is_light { 0.11 } else { 0.14 });
     let rim = with_alpha(color, if pal.is_light { 120 } else { 115 });
-    p.rect_filled(rect, h * 0.5, bg);
-    p.rect_stroke(rect, h * 0.5, egui::Stroke::new(1.0_f32, rim), egui::StrokeKind::Inside);
+    paint_smooth_rect(p, rect, h * 0.5, bg, Some((1.0, rim)));
 
     let dot_c = egui::pos2(rect.min.x + 12.5, rect.center().y);
     if pulsing {
@@ -1616,7 +2151,13 @@ pub fn sparkline_card(
                         egui::vec2(g.size().x + 14.0, 20.0),
                         egui::Sense::hover(),
                     );
-                    ui.painter().rect_filled(br, 6.0, with_alpha(color, if pal.is_light { 26 } else { 32 }));
+                    paint_smooth_rect(
+                        ui.painter(),
+                        br,
+                        6.0,
+                        with_alpha(color, if pal.is_light { 26 } else { 32 }),
+                        None,
+                    );
                     ui.painter().galley(
                         egui::pos2(br.min.x + 7.0, br.center().y - g.size().y * 0.5),
                         g,
@@ -1727,44 +2268,39 @@ pub fn render_floating_toast(
                     max_w,
                 )
             });
-            let w = (galley.size().x + 48.0).clamp(180.0, max_w + 52.0);
+            let w = (galley.size().x + 46.0).clamp(180.0, max_w + 50.0);
             let h = (galley.size().y + 20.0).max(38.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
             let p = ui.painter();
 
-            p.rect_filled(
-                rect.translate(egui::vec2(0.0, 4.0)).expand(2.0),
-                13.0,
-                egui::Color32::from_black_alpha((alpha_f * 105.0) as u8),
+            paint_smooth_shadow(
+                p,
+                rect.translate(egui::vec2(0.0, 4.0)),
+                11.0,
+                8.0,
+                egui::Color32::from_black_alpha((alpha_f * 115.0) as u8),
             );
             let top = with_alpha(pal.surface_top, a255);
             let bot = with_alpha(pal.surface, a255);
-            p.add(egui::Shape::mesh(rounded_gradient_mesh(rect, 11.0, top, bot, None)));
-            p.rect_stroke(
+            paint_smooth_gradient_rect(
+                p,
                 rect,
                 11.0,
-                egui::Stroke::new(1.0_f32, with_alpha(accent, (alpha_f * 165.0) as u8)),
-                egui::StrokeKind::Inside,
+                top,
+                bot,
+                None,
+                Some((1.0, with_alpha(accent, (alpha_f * 175.0) as u8))),
             );
 
-            // Colored left bar + icon
-            p.rect_filled(
-                egui::Rect::from_min_size(
-                    egui::pos2(rect.min.x + 2.0, rect.min.y + 8.0),
-                    egui::vec2(3.0, rect.height() - 16.0),
-                ),
-                2.0,
-                with_alpha(accent, a255),
-            );
             paint_icon(
                 p,
-                egui::pos2(rect.min.x + 20.0, rect.center().y),
+                egui::pos2(rect.min.x + 18.0, rect.center().y),
                 14.0,
                 if is_err { Icon::Bolt } else { Icon::Check },
                 with_alpha(accent, a255),
             );
             p.galley(
-                egui::pos2(rect.min.x + 34.0, rect.center().y - galley.size().y * 0.5),
+                egui::pos2(rect.min.x + 32.0, rect.center().y - galley.size().y * 0.5),
                 galley,
                 with_alpha(pal.ink, a255),
             );

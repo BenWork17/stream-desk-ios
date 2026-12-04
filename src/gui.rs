@@ -7,9 +7,10 @@ use crate::tray;
 use crate::ui_theme::{
     accent_color, animated_segmented_bar, animated_toggle, apply_desktop_theme, card_header,
     darken, font_bold, font_mono_bold, font_semibold, install_studio_fonts, lerp_color, lighten,
-    paint_icon, paint_radial_bloom, paint_studio_backdrop, palette_by_id, render_floating_toast,
-    rounded_gradient_mesh, sparkline_card, status_pill, studio_btn, studio_card, studio_well,
-    text_bold, text_semibold, with_alpha, BtnKind, Icon, ThemePalette, THEMES,
+    paint_icon, paint_radial_bloom, paint_smooth_gradient_rect, paint_smooth_rect,
+    paint_smooth_shadow, paint_studio_backdrop, palette_by_id, render_floating_toast,
+    sparkline_card, status_pill, studio_btn, studio_card, studio_well, text_bold, text_semibold,
+    with_alpha, BtnKind, Icon, ThemePalette, THEMES,
 };
 use crate::win_capture::{
     attach_vdd_display, detach_vdd_display, ensure_vdd_display_60hz,
@@ -1572,7 +1573,13 @@ impl StreamDeskGui {
                                                 let p = ui.painter();
 
                                                 if a_t > 0.05 {
-                                                    p.rect_filled(rect.expand(1.5), 11.5, with_alpha(pal.accent, (a_t * 32.0) as u8));
+                                                    paint_smooth_shadow(
+                                                        p,
+                                                        rect,
+                                                        10.0,
+                                                        5.0,
+                                                        with_alpha(pal.accent, (a_t * 38.0) as u8),
+                                                    );
                                                 }
                                                 let top_c = lerp_color(
                                                     lerp_color(pal.well, pal.surface_2, h_t * 0.65),
@@ -1580,19 +1587,19 @@ impl StreamDeskGui {
                                                     a_t,
                                                 );
                                                 let bot_c = lerp_color(pal.well, pal.surface, a_t.max(h_t * 0.5));
-                                                p.add(egui::Shape::mesh(rounded_gradient_mesh(rect, 10.0, top_c, bot_c, None)));
-                                                p.rect_stroke(
+                                                let stroke_c = lerp_color(
+                                                    lerp_color(pal.border, lighten(pal.border, 0.25), h_t),
+                                                    pal.accent,
+                                                    a_t,
+                                                );
+                                                paint_smooth_gradient_rect(
+                                                    p,
                                                     rect,
                                                     10.0,
-                                                    egui::Stroke::new(
-                                                        1.0_f32 + a_t * 0.6_f32,
-                                                        lerp_color(
-                                                            lerp_color(pal.border, lighten(pal.border, 0.25), h_t),
-                                                            pal.accent,
-                                                            a_t,
-                                                        ),
-                                                    ),
-                                                    egui::StrokeKind::Inside,
+                                                    top_c,
+                                                    bot_c,
+                                                    None,
+                                                    Some((1.0 + a_t * 0.6, stroke_c)),
                                                 );
 
                                                 p.text(
@@ -1617,7 +1624,13 @@ impl StreamDeskGui {
                                                     egui::pos2(rect.max.x - bg.size().x - 18.0, rect.min.y + 28.0),
                                                     egui::vec2(bg.size().x + 10.0, 17.0),
                                                 );
-                                                p.rect_filled(br, 5.0, with_alpha(b_col, if active { 32 } else { 20 }));
+                                                paint_smooth_rect(
+                                                    p,
+                                                    br,
+                                                    5.0,
+                                                    with_alpha(b_col, if active { 32 } else { 20 }),
+                                                    None,
+                                                );
                                                 p.galley(
                                                     egui::pos2(br.min.x + 5.0, br.center().y - bg.size().y * 0.5),
                                                     bg,
@@ -2021,18 +2034,14 @@ impl StreamDeskGui {
             );
 
             // Dark beveled surround
-            p.add(egui::Shape::mesh(rounded_gradient_mesh(
+            paint_smooth_gradient_rect(
+                p,
                 outer,
                 22.0,
                 pal.surface_top,
                 pal.well,
                 None,
-            )));
-            p.rect_stroke(
-                outer,
-                22.0,
-                egui::Stroke::new(1.0_f32, with_alpha(pal.accent, 110)),
-                egui::StrokeKind::Inside,
+                Some((1.0, with_alpha(pal.accent, 110))),
             );
 
             // 4 sleek scanner corner brackets
@@ -2052,7 +2061,7 @@ impl StreamDeskGui {
 
             // Crisp pure white QR tile
             let tile = egui::Rect::from_center_size(outer.center(), egui::vec2(qr_sz + 12.0, qr_sz + 12.0));
-            p.rect_filled(tile, 14.0, egui::Color32::WHITE);
+            paint_smooth_rect(p, tile, 14.0, egui::Color32::WHITE, None);
             let img_r = egui::Rect::from_center_size(outer.center(), egui::vec2(qr_sz, qr_sz));
             if let Some(tex) = &self.qr_texture {
                 p.image(
@@ -2285,7 +2294,13 @@ impl StreamDeskGui {
                                                 let p = ui.painter();
 
                                                 if s_t > 0.05 {
-                                                    p.rect_filled(rect.expand(1.5), 11.5, with_alpha(theme.accent, (s_t * 36.0) as u8));
+                                                    paint_smooth_shadow(
+                                                        p,
+                                                        rect,
+                                                        10.0,
+                                                        5.0,
+                                                        with_alpha(theme.accent, (s_t * 40.0) as u8),
+                                                    );
                                                 }
                                                 let bg_top = lerp_color(
                                                     lerp_color(pal.well, pal.surface_2, h_t * 0.7),
@@ -2293,15 +2308,17 @@ impl StreamDeskGui {
                                                     s_t,
                                                 );
                                                 let bg_bot = lerp_color(pal.well, pal.surface, s_t.max(h_t * 0.5));
-                                                p.add(egui::Shape::mesh(rounded_gradient_mesh(rect, 10.0, bg_top, bg_bot, None)));
-                                                p.rect_stroke(
+                                                paint_smooth_gradient_rect(
+                                                    p,
                                                     rect,
                                                     10.0,
-                                                    egui::Stroke::new(
-                                                        1.0_f32 + s_t * 0.7_f32,
+                                                    bg_top,
+                                                    bg_bot,
+                                                    None,
+                                                    Some((
+                                                        1.0 + s_t * 0.7,
                                                         lerp_color(pal.border, theme.accent, s_t.max(h_t * 0.45)),
-                                                    ),
-                                                    egui::StrokeKind::Inside,
+                                                    )),
                                                 );
 
                                                 // Mini Live UI Swatch Chip
@@ -2309,27 +2326,34 @@ impl StreamDeskGui {
                                                     egui::pos2(rect.min.x + 7.0, rect.min.y + 6.5),
                                                     egui::vec2(38.0, 32.0),
                                                 );
-                                                p.rect_filled(chip, 6.0, theme.bg);
-                                                p.rect_stroke(chip, 6.0, egui::Stroke::new(0.8_f32, theme.border), egui::StrokeKind::Inside);
-                                                p.rect_filled(
+                                                paint_smooth_rect(p, chip, 6.0, theme.bg, Some((0.8, theme.border)));
+                                                paint_smooth_rect(
+                                                    p,
                                                     egui::Rect::from_min_size(chip.min + egui::vec2(3.0, 3.5), egui::vec2(8.0, 25.0)),
                                                     2.0,
                                                     theme.surface,
+                                                    None,
                                                 );
-                                                p.rect_filled(
+                                                paint_smooth_rect(
+                                                    p,
                                                     egui::Rect::from_min_size(chip.min + egui::vec2(13.0, 3.5), egui::vec2(22.0, 14.0)),
                                                     2.5,
                                                     theme.accent,
+                                                    None,
                                                 );
-                                                p.rect_filled(
+                                                paint_smooth_rect(
+                                                    p,
                                                     egui::Rect::from_min_size(chip.min + egui::vec2(13.0, 19.5), egui::vec2(10.0, 9.0)),
                                                     2.0,
                                                     theme.surface_2,
+                                                    None,
                                                 );
-                                                p.rect_filled(
+                                                paint_smooth_rect(
+                                                    p,
                                                     egui::Rect::from_min_size(chip.min + egui::vec2(25.0, 19.5), egui::vec2(10.0, 9.0)),
                                                     2.0,
                                                     theme.ok,
+                                                    None,
                                                 );
 
                                                 let tx = chip.max.x + 8.0;
@@ -2400,18 +2424,26 @@ impl StreamDeskGui {
                                             let p = ui.painter();
 
                                             if s_t > 0.05 {
-                                                p.rect_filled(rect.expand(1.5), 11.5, with_alpha(pal.accent, (s_t * 32.0) as u8));
+                                                paint_smooth_shadow(
+                                                    p,
+                                                    rect,
+                                                    10.0,
+                                                    5.0,
+                                                    with_alpha(pal.accent, (s_t * 36.0) as u8),
+                                                );
                                             }
                                             let top_c = lerp_color(pal.well, pal.surface_top, s_t.max(h_t * 0.6));
-                                            p.add(egui::Shape::mesh(rounded_gradient_mesh(rect, 10.0, top_c, pal.well, None)));
-                                            p.rect_stroke(
+                                            paint_smooth_gradient_rect(
+                                                p,
                                                 rect,
                                                 10.0,
-                                                egui::Stroke::new(
-                                                    1.0_f32 + s_t * 0.7_f32,
+                                                top_c,
+                                                pal.well,
+                                                None,
+                                                Some((
+                                                    1.0 + s_t * 0.7,
                                                     lerp_color(pal.border, pal.accent, s_t.max(h_t * 0.45)),
-                                                ),
-                                                egui::StrokeKind::Inside,
+                                                )),
                                             );
 
                                             // Mini 4:3 Wireframe Diagram
@@ -2419,8 +2451,7 @@ impl StreamDeskGui {
                                                 egui::pos2(rect.min.x + 7.0, rect.min.y + 6.0),
                                                 egui::vec2(rect.width() - 14.0, 38.0),
                                             );
-                                            p.rect_filled(wf, 4.5, pal.bg);
-                                            p.rect_stroke(wf, 4.5, egui::Stroke::new(0.7_f32, pal.border), egui::StrokeKind::Inside);
+                                            paint_smooth_rect(p, wf, 4.5, pal.bg, Some((0.7, pal.border)));
                                             let ac_top = if sel { lighten(pal.accent, 0.12) } else { wf_block };
                                             let ac_bot = if sel { darken(pal.accent, 0.15) } else { darken(wf_block, 0.06) };
 
@@ -2430,32 +2461,37 @@ impl StreamDeskGui {
                                                         wf.min + egui::vec2(3.0, 3.0),
                                                         egui::vec2(wf.width() - 6.0, 22.0),
                                                     );
-                                                    p.add(egui::Shape::mesh(rounded_gradient_mesh(hero, 3.0, ac_top, ac_bot, None)));
-                                                    p.rect_filled(
+                                                    paint_smooth_gradient_rect(p, hero, 3.0, ac_top, ac_bot, None, None);
+                                                    paint_smooth_rect(
+                                                        p,
                                                         egui::Rect::from_min_size(
                                                             egui::pos2(wf.min.x + 3.0, wf.min.y + 27.0),
                                                             egui::vec2(wf.width() - 6.0, 8.0),
                                                         ),
                                                         2.0,
                                                         wf_block,
+                                                        None,
                                                     );
                                                 }
                                                 "command" => {
                                                     let lw = (wf.width() - 8.0) * 0.36;
-                                                    p.rect_filled(
+                                                    paint_smooth_rect(
+                                                        p,
                                                         egui::Rect::from_min_size(wf.min + egui::vec2(3.0, 3.0), egui::vec2(lw, 15.0)),
                                                         2.0,
                                                         wf_block,
+                                                        None,
                                                     );
                                                     let hero = egui::Rect::from_min_size(
                                                         egui::pos2(wf.min.x + lw + 5.0, wf.min.y + 3.0),
                                                         egui::vec2(wf.width() - lw - 8.0, 15.0),
                                                     );
-                                                    p.add(egui::Shape::mesh(rounded_gradient_mesh(hero, 2.5, ac_top, ac_bot, None)));
+                                                    paint_smooth_gradient_rect(p, hero, 2.5, ac_top, ac_bot, None, None);
                                                     let kw = (wf.width() - 12.0) / 4.0;
                                                     for r in 0..2 {
                                                         for c in 0..4 {
-                                                            p.rect_filled(
+                                                            paint_smooth_rect(
+                                                                p,
                                                                 egui::Rect::from_min_size(
                                                                     egui::pos2(
                                                                         wf.min.x + 3.0 + c as f32 * (kw + 2.0),
@@ -2465,31 +2501,38 @@ impl StreamDeskGui {
                                                                 ),
                                                                 1.8,
                                                                 wf_block,
+                                                                None,
                                                             );
                                                         }
                                                     }
                                                 }
                                                 _ => {
                                                     let lw = (wf.width() - 8.0) * 0.40;
-                                                    p.rect_filled(
+                                                    paint_smooth_rect(
+                                                        p,
                                                         egui::Rect::from_min_size(wf.min + egui::vec2(3.0, 3.0), egui::vec2(lw, 10.0)),
                                                         2.0,
                                                         wf_block,
+                                                        None,
                                                     );
-                                                    p.rect_filled(
+                                                    paint_smooth_rect(
+                                                        p,
                                                         egui::Rect::from_min_size(egui::pos2(wf.min.x + 3.0, wf.min.y + 15.0), egui::vec2(lw, 12.0)),
                                                         2.0,
                                                         wf_block,
+                                                        None,
                                                     );
                                                     let hero = egui::Rect::from_min_size(
                                                         egui::pos2(wf.min.x + lw + 5.0, wf.min.y + 3.0),
                                                         egui::vec2(wf.width() - lw - 8.0, 24.0),
                                                     );
-                                                    p.add(egui::Shape::mesh(rounded_gradient_mesh(hero, 2.5, ac_top, ac_bot, None)));
-                                                    p.rect_filled(
+                                                    paint_smooth_gradient_rect(p, hero, 2.5, ac_top, ac_bot, None, None);
+                                                    paint_smooth_rect(
+                                                        p,
                                                         egui::Rect::from_min_size(egui::pos2(wf.min.x + 3.0, wf.min.y + 29.0), egui::vec2(wf.width() - 6.0, 6.2)),
                                                         2.0,
                                                         wf_block,
+                                                        None,
                                                     );
                                                 }
                                             }
@@ -2766,33 +2809,26 @@ impl StreamDeskGui {
         );
 
         // Deep chassis drop shadow
-        p.rect_filled(
-            outer_rect.translate(egui::vec2(0.0, 9.0)).expand(4.0),
-            24.0,
-            egui::Color32::from_black_alpha(110),
-        );
-        p.rect_filled(
-            outer_rect.translate(egui::vec2(0.0, 3.0)).expand(1.5),
-            22.0,
-            egui::Color32::from_black_alpha(80),
+        paint_smooth_shadow(
+            p,
+            outer_rect.translate(egui::vec2(0.0, 7.0)),
+            20.0,
+            13.0,
+            egui::Color32::from_black_alpha(125),
         );
 
         // Anodized machined aluminum outer frame + jet-black glass bezel
-        p.add(egui::Shape::mesh(rounded_gradient_mesh(
+        paint_smooth_gradient_rect(
+            p,
             outer_rect,
             20.0,
             egui::Color32::from_rgb(44, 48, 56),
             egui::Color32::from_rgb(18, 20, 24),
             None,
-        )));
-        p.rect_stroke(
-            outer_rect,
-            20.0,
-            egui::Stroke::new(1.1_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
-            egui::StrokeKind::Inside,
+            Some((1.1, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 42))),
         );
         let bezel = outer_rect.shrink(2.5);
-        p.rect_filled(bezel, 18.0, egui::Color32::from_rgb(8, 9, 12));
+        paint_smooth_rect(p, bezel, 18.0, egui::Color32::from_rgb(8, 9, 12), None);
 
         // Front camera lens dot centered on top bezel
         let cam = egui::pos2(bezel.center().x, bezel.min.y + 4.5);
@@ -2801,7 +2837,8 @@ impl StreamDeskGui {
 
         // Inner 4:3 iPad Screen
         let scr = outer_rect.shrink(11.0);
-        p.add(egui::Shape::mesh(rounded_gradient_mesh(
+        paint_smooth_gradient_rect(
+            p,
             scr,
             11.0,
             mobile_pal.bg,
@@ -2812,7 +2849,8 @@ impl StreamDeskGui {
                 mobile_pal.accent,
                 if mobile_pal.is_light { 0.08 } else { 0.16 },
             )),
-        )));
+            None,
+        );
 
         // Top Studio Header inside iPad mockup
         let dot_pulse = ((time * 2.2).sin() as f32 * 0.5 + 0.5) * 2.0;
@@ -2861,17 +2899,20 @@ impl StreamDeskGui {
                     };
                     p.image(tex.id(), rect, uv, egui::Color32::WHITE);
                 } else {
-                    p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                    paint_smooth_gradient_rect(
+                        p,
                         rect,
                         r,
                         mobile_pal.surface_top,
                         mobile_pal.surface,
                         None,
-                    )));
+                        None,
+                    );
                 }
             } else if self.cfg.dashboard.show_media_backdrop {
                 // Lush ambient full-bleed cinema gradient so preview looks flagship even when idle
-                p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                paint_smooth_gradient_rect(
+                    p,
                     rect,
                     r,
                     lerp_color(egui::Color32::from_rgb(18, 22, 34), mobile_pal.accent, 0.36),
@@ -2882,7 +2923,8 @@ impl StreamDeskGui {
                         mobile_pal.accent_glow,
                         0.45,
                     )),
-                )));
+                    None,
+                );
                 // Subtle ambient cinema circles inside the full-bleed stage
                 let cp = p.with_clip_rect(rect.shrink(1.0));
                 let ring_c = egui::pos2(rect.max.x - rect.width() * 0.22, rect.min.y + rect.height() * 0.34);
@@ -2890,52 +2932,59 @@ impl StreamDeskGui {
                 cp.circle_stroke(ring_c, rect.height() * 0.44, egui::Stroke::new(1.0_f32, with_alpha(mobile_pal.accent, 42)));
                 cp.circle_filled(ring_c, rect.height() * 0.14, with_alpha(mobile_pal.accent, 52));
             } else {
-                p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                paint_smooth_gradient_rect(
+                    p,
                     rect,
                     r,
                     mobile_pal.surface_top,
                     mobile_pal.surface,
                     None,
-                )));
+                    None,
+                );
             }
 
             let cinema_mode = self.cfg.dashboard.show_media_backdrop;
             if cinema_mode {
-                // Deep sunken cinema vertical dark scrim (top subtle vignette -> clear center -> deep bottom anchor)
+                // Deep sunken cinema vertical dark scrim (rounded cleanly inside hero bounds)
                 let top_scrim = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), rect.height() * 0.36));
-                p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                paint_smooth_gradient_rect(
+                    p,
                     top_scrim,
-                    0.0,
+                    r,
                     egui::Color32::from_rgba_unmultiplied(6, 8, 12, 138),
                     egui::Color32::from_rgba_unmultiplied(6, 8, 12, 0),
                     None,
-                )));
+                    None,
+                );
                 let bot_scrim = egui::Rect::from_min_max(
                     egui::pos2(rect.min.x, rect.min.y + rect.height() * 0.34),
                     rect.max,
                 );
-                p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                paint_smooth_gradient_rect(
+                    p,
                     bot_scrim,
-                    0.0,
+                    r,
                     egui::Color32::from_rgba_unmultiplied(6, 8, 12, 18),
                     egui::Color32::from_rgba_unmultiplied(5, 7, 11, 240),
                     None,
-                )));
+                    None,
+                );
             }
 
-            // Crisp outer glass bezel stroke (masks any square image corner cleanly)
-            p.rect_stroke(
+            // Crisp outer glass bezel stroke (smooth feathered border)
+            paint_smooth_rect(
+                p,
                 rect,
                 r,
-                egui::Stroke::new(
-                    1.2_f32,
+                egui::Color32::TRANSPARENT,
+                Some((
+                    1.2,
                     if cinema_mode {
                         egui::Color32::from_rgba_unmultiplied(255, 255, 255, 58)
                     } else {
                         mobile_pal.border
                     },
-                ),
-                egui::StrokeKind::Inside,
+                )),
             );
 
             let fg_ink = if cinema_mode { egui::Color32::WHITE } else { mobile_pal.ink };
@@ -2957,7 +3006,8 @@ impl StreamDeskGui {
                 egui::pos2(rect.min.x + pad, rect.min.y + 7.0),
                 egui::vec2(src_g.size().x + 16.0, 15.0),
             );
-            p.rect_filled(
+            paint_smooth_rect(
+                p,
                 pill_r,
                 7.5,
                 if cinema_mode {
@@ -2965,6 +3015,7 @@ impl StreamDeskGui {
                 } else {
                     mobile_pal.well
                 },
+                None,
             );
             p.circle_filled(egui::pos2(pill_r.min.x + 7.0, pill_r.center().y), 2.2, mobile_pal.accent);
             p.galley(
@@ -3054,7 +3105,7 @@ impl StreamDeskGui {
                 } else {
                     mobile_pal.surface_2
                 };
-                p.rect_filled(br, 6.0, fill);
+                paint_smooth_rect(p, br, 6.0, fill, None);
                 p.text(
                     br.center(),
                     egui::Align2::CENTER_CENTER,
@@ -3091,15 +3142,14 @@ impl StreamDeskGui {
                     egui::pos2(content.min.x, media_rect.max.y + gap),
                     egui::vec2(content.width(), tele_h),
                 );
-                p.rect_filled(tele_rect, 8.0, mobile_pal.surface);
-                p.rect_stroke(tele_rect, 8.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                paint_smooth_rect(p, tele_rect, 8.0, mobile_pal.surface, Some((0.8, mobile_pal.border)));
                 let tw = (tele_rect.width() - 10.0 - 15.0) / 4.0;
                 for (mi, (ml, mv, mf, mc)) in metrics.iter().enumerate() {
                     let tr = egui::Rect::from_min_size(
                         egui::pos2(tele_rect.min.x + 5.0 + mi as f32 * (tw + 5.0), tele_rect.min.y + 5.0),
                         egui::vec2(tw, tele_h - 10.0),
                     );
-                    p.rect_filled(tr, 5.0, mobile_pal.well);
+                    paint_smooth_rect(p, tr, 5.0, mobile_pal.well, None);
                     p.text(egui::pos2(tr.min.x + 5.0, tr.min.y + 4.0), egui::Align2::LEFT_TOP, *ml, egui::FontId::proportional(7.4), mobile_pal.ink_2);
                     p.text(egui::pos2(tr.min.x + 5.0, tr.min.y + 13.0), egui::Align2::LEFT_TOP, mv, font_bold(10.0), mobile_pal.ink);
                     p.rect_filled(
@@ -3124,8 +3174,7 @@ impl StreamDeskGui {
                 paint_media_hero(p, media_rect, true, false);
 
                 let grid_rect = egui::Rect::from_min_max(egui::pos2(content.min.x, content.min.y + top_h + gap), content.max);
-                p.rect_filled(grid_rect, 9.0, mobile_pal.surface);
-                p.rect_stroke(grid_rect, 9.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                paint_smooth_rect(p, grid_rect, 9.0, mobile_pal.surface, Some((0.8, mobile_pal.border)));
                 let inner = grid_rect.shrink(5.0);
                 let kw = (inner.width() - 12.0) / 4.0;
                 let kh = (inner.height() - 4.0) / 2.0;
@@ -3137,7 +3186,7 @@ impl StreamDeskGui {
                             egui::pos2(inner.min.x + c as f32 * (kw + 4.0), inner.min.y + r as f32 * (kh + 4.0)),
                             egui::vec2(kw, kh),
                         );
-                        p.rect_filled(kr, 6.0, mobile_pal.surface_2);
+                        paint_smooth_rect(p, kr, 6.0, mobile_pal.surface_2, None);
                         let ac = accent_color(&btn.accent, mobile_pal);
                         p.rect_filled(
                             egui::Rect::from_center_size(egui::pos2(kr.center().x, kr.max.y - 3.0), egui::vec2(kr.width() * 0.45, 2.2)),
@@ -3166,8 +3215,7 @@ impl StreamDeskGui {
 
                 self.paint_ipad_clock_card(p, clock_rect, mobile_pal);
 
-                p.rect_filled(tele_rect, 9.0, mobile_pal.surface);
-                p.rect_stroke(tele_rect, 9.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                paint_smooth_rect(p, tele_rect, 9.0, mobile_pal.surface, Some((0.8, mobile_pal.border)));
                 let ti = tele_rect.shrink(5.0);
                 let tw = (ti.width() - 4.0) * 0.5;
                 let th = (ti.height() - 4.0) * 0.5;
@@ -3178,7 +3226,7 @@ impl StreamDeskGui {
                         egui::pos2(ti.min.x + c as f32 * (tw + 4.0), ti.min.y + r as f32 * (th + 4.0)),
                         egui::vec2(tw, th),
                     );
-                    p.rect_filled(cell, 5.5, mobile_pal.well);
+                    paint_smooth_rect(p, cell, 5.5, mobile_pal.well, None);
                     p.text(egui::pos2(cell.min.x + 5.0, cell.min.y + 4.0), egui::Align2::LEFT_TOP, *ml, egui::FontId::proportional(7.3), mobile_pal.ink_2);
                     p.text(egui::pos2(cell.min.x + 5.0, cell.min.y + 14.0), egui::Align2::LEFT_TOP, mv, font_bold(10.4), mobile_pal.ink);
                     p.rect_filled(
@@ -3200,8 +3248,7 @@ impl StreamDeskGui {
             }
         } else {
             // Page 2: 4x4 Tactile Stream Deck Preview
-            p.rect_filled(content, 10.0, mobile_pal.surface);
-            p.rect_stroke(content, 10.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+            paint_smooth_rect(p, content, 10.0, mobile_pal.surface, Some((0.8, mobile_pal.border)));
             let inner = content.shrink(6.0);
             let cell_w = (inner.width() - 15.0) / 4.0;
             let cell_h = (inner.height() - 15.0) / 4.0;
@@ -3213,8 +3260,15 @@ impl StreamDeskGui {
                         egui::pos2(inner.min.x + c as f32 * (cell_w + 5.0), inner.min.y + r as f32 * (cell_h + 5.0)),
                         egui::vec2(cell_w, cell_h),
                     );
-                    p.add(egui::Shape::mesh(rounded_gradient_mesh(cr, 7.0, mobile_pal.surface_top, mobile_pal.surface_2, None)));
-                    p.rect_stroke(cr, 7.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+                    paint_smooth_gradient_rect(
+                        p,
+                        cr,
+                        7.0,
+                        mobile_pal.surface_top,
+                        mobile_pal.surface_2,
+                        None,
+                        Some((0.8, mobile_pal.border)),
+                    );
                     let ac = accent_color(&btn.accent, mobile_pal);
                     p.circle_filled(egui::pos2(cr.center().x, cr.min.y + 13.0), 4.2, ac);
                     p.rect_filled(
@@ -3256,25 +3310,28 @@ impl StreamDeskGui {
         // Soft top-edge glass gloss sheen on dark themes (no hard diagonal seam over Clock card)
         if !mobile_pal.is_light {
             let sheen_r = egui::Rect::from_min_size(scr.min, egui::vec2(scr.width(), scr.height() * 0.14));
-            p.with_clip_rect(scr).add(egui::Shape::mesh(rounded_gradient_mesh(
+            paint_smooth_gradient_rect(
+                &p.with_clip_rect(scr),
                 sheen_r,
                 11.0,
                 egui::Color32::from_rgba_unmultiplied(255, 255, 255, 11),
                 egui::Color32::from_rgba_unmultiplied(255, 255, 255, 0),
                 None,
-            )));
+                None,
+            );
         }
     }
 
     fn paint_ipad_clock_card(&self, p: &egui::Painter, rect: egui::Rect, mobile_pal: &ThemePalette) {
-        p.add(egui::Shape::mesh(rounded_gradient_mesh(
+        paint_smooth_gradient_rect(
+            p,
             rect,
             9.0,
             mobile_pal.surface_top,
             mobile_pal.surface,
             None,
-        )));
-        p.rect_stroke(rect, 9.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+            Some((0.8, mobile_pal.border)),
+        );
         let clk_str = match self.cfg.dashboard.clock_style.as_str() {
             "24h" => "21:48",
             "12h" => "09:48 PM",
@@ -3297,8 +3354,7 @@ impl StreamDeskGui {
     }
 
     fn paint_ipad_dock(&self, p: &egui::Painter, rect: egui::Rect, mobile_pal: &ThemePalette) {
-        p.rect_filled(rect, 8.0, mobile_pal.surface);
-        p.rect_stroke(rect, 8.0, egui::Stroke::new(0.8_f32, mobile_pal.border), egui::StrokeKind::Inside);
+        paint_smooth_rect(p, rect, 8.0, mobile_pal.surface, Some((0.8, mobile_pal.border)));
         let pin_labels: Vec<String> = self
             .cfg
             .dashboard
@@ -3538,17 +3594,19 @@ impl StreamDeskGui {
                                                     let p = ui.painter();
 
                                                     // Sculpted physical keycap drop shadow & active/hover glow
-                                                    p.rect_filled(
-                                                        rect.translate(egui::vec2(0.0, 2.5)),
-                                                        11.5,
-                                                        egui::Color32::from_black_alpha(if pal.is_light { 24 } else { 95 }),
+                                                    paint_smooth_shadow(
+                                                        p,
+                                                        rect.translate(egui::vec2(0.0, 2.0)),
+                                                        11.0,
+                                                        5.5,
+                                                        egui::Color32::from_black_alpha(if pal.is_light { 28 } else { 105 }),
                                                     );
                                                     if s_t > 0.04 || h_t > 0.04 {
-                                                        let glow_a = ((s_t * 48.0).max(h_t * 30.0)) as u8;
-                                                        p.rect_filled(draw_r.expand(2.0), 13.0, with_alpha(ac, glow_a));
+                                                        let glow_a = ((s_t * 52.0).max(h_t * 34.0)) as u8;
+                                                        paint_smooth_shadow(p, draw_r, 11.0, 6.0, with_alpha(ac, glow_a));
                                                     }
 
-                                                    // Glass keycap face with top-left subtle accent wash
+                                                    // Glass keycap face with top-left subtle accent wash + crisp rim stroke
                                                     let top_face = lerp_color(
                                                         pal.surface_top,
                                                         lerp_color(pal.surface_top, ac, if pal.is_light { 0.12 } else { 0.18 }),
@@ -3559,40 +3617,39 @@ impl StreamDeskGui {
                                                         lerp_color(pal.surface, ac, if pal.is_light { 0.05 } else { 0.09 }),
                                                         s_t,
                                                     );
-                                                    p.add(egui::Shape::mesh(rounded_gradient_mesh(
-                                                        draw_r,
+                                                    let key_stroke_w = if is_sel { 1.8_f32 } else { 1.0_f32 };
+                                                    let key_stroke_c = lerp_color(
+                                                        lerp_color(pal.border, with_alpha(ac, 180), h_t * 0.7),
+                                                        pal.accent,
+                                                        s_t,
+                                                    );
+                                                    use egui::emath::GuiRounding as _;
+                                                    let snapped_draw_r = draw_r.round_to_pixels(p.pixels_per_point().max(1.0));
+                                                    paint_smooth_gradient_rect(
+                                                        p,
+                                                        snapped_draw_r,
                                                         11.0,
                                                         top_face,
                                                         bot_face,
                                                         Some((
-                                                            egui::pos2(draw_r.center().x, draw_r.max.y),
-                                                            draw_r.width() * 0.72,
+                                                            egui::pos2(snapped_draw_r.center().x, snapped_draw_r.max.y),
+                                                            snapped_draw_r.width() * 0.72,
                                                             ac,
                                                             0.14 + s_t * 0.16 + h_t * 0.08,
                                                         )),
-                                                    )));
-
-                                                    // Crisp rim stroke + top specular bevel
-                                                    p.rect_stroke(
-                                                        draw_r,
-                                                        11.0,
-                                                        egui::Stroke::new(
-                                                            if is_sel { 1.8_f32 } else { 1.0_f32 },
-                                                            lerp_color(
-                                                                lerp_color(pal.border, with_alpha(ac, 180), h_t * 0.7),
-                                                                pal.accent,
-                                                                s_t,
-                                                            ),
-                                                        ),
-                                                        egui::StrokeKind::Inside,
+                                                        Some((key_stroke_w, key_stroke_c)),
                                                     );
-                                                    p.line_segment(
-                                                        [
-                                                            egui::pos2(draw_r.min.x + 9.0, draw_r.min.y + 1.1),
-                                                            egui::pos2(draw_r.max.x - 9.0, draw_r.min.y + 1.1),
-                                                        ],
-                                                        egui::Stroke::new(1.0_f32, pal.border_hi),
-                                                    );
+                                                    let hi_inset = 11.0 + 2.5;
+                                                    if snapped_draw_r.width() > hi_inset * 2.0 + 4.0 {
+                                                        let hi_y = snapped_draw_r.min.y + if is_sel { 2.0 } else { 1.5 };
+                                                        p.line_segment(
+                                                            [
+                                                                egui::pos2(snapped_draw_r.min.x + hi_inset, hi_y),
+                                                                egui::pos2(snapped_draw_r.max.x - hi_inset, hi_y),
+                                                            ],
+                                                            egui::Stroke::new(1.0_f32, pal.border_hi),
+                                                        );
+                                                    }
 
                                                     // Top row: glowing indicator dot + badge
                                                     p.circle_filled(egui::pos2(draw_r.min.x + 11.0, draw_r.min.y + 11.0), 3.6, ac);
@@ -3635,7 +3692,7 @@ impl StreamDeskGui {
                                                         egui::pos2(draw_r.center().x, draw_r.max.y - 4.2),
                                                         egui::vec2(led_w, 3.0),
                                                     );
-                                                    p.rect_filled(led_r, 1.5, ac);
+                                                    paint_smooth_rect(p, led_r, 1.5, ac, None);
 
                                                     if resp.hovered() {
                                                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -3727,19 +3784,12 @@ impl StreamDeskGui {
                                                 );
                                                 let hov = main_resp.hovered() || del_resp.hovered();
                                                 let p = ui.painter();
-                                                p.rect_filled(
+                                                paint_smooth_rect(
+                                                    p,
                                                     rect,
                                                     8.5,
                                                     if hov { pal.surface_2 } else { pal.well },
-                                                );
-                                                p.rect_stroke(
-                                                    rect,
-                                                    8.5,
-                                                    egui::Stroke::new(
-                                                        1.0_f32,
-                                                        if main_resp.hovered() { ac } else { pal.border },
-                                                    ),
-                                                    egui::StrokeKind::Inside,
+                                                    Some((1.0, if main_resp.hovered() { ac } else { pal.border })),
                                                 );
                                                 p.circle_filled(
                                                     egui::pos2(rect.min.x + 10.0, rect.center().y),
@@ -4179,17 +4229,24 @@ impl StreamDeskGui {
                                             );
                                             let p = ui.painter();
                                             if active {
-                                                p.rect_filled(r.expand(1.5), 9.0, with_alpha(col, 48));
-                                                p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                                                paint_smooth_shadow(p, r, 7.5, 4.5, with_alpha(col, 52));
+                                                paint_smooth_gradient_rect(
+                                                    p,
                                                     r,
                                                     7.5,
                                                     lighten(col, 0.12),
                                                     darken(col, 0.10),
                                                     None,
-                                                )));
+                                                    None,
+                                                );
                                             } else {
-                                                p.rect_filled(r, 7.5, if resp.hovered() { pal.surface_2 } else { pal.well });
-                                                p.rect_stroke(r, 7.5, egui::Stroke::new(1.0_f32, if resp.hovered() { col } else { pal.border }), egui::StrokeKind::Inside);
+                                                paint_smooth_rect(
+                                                    p,
+                                                    r,
+                                                    7.5,
+                                                    if resp.hovered() { pal.surface_2 } else { pal.well },
+                                                    Some((1.0, if resp.hovered() { col } else { pal.border })),
+                                                );
                                             }
                                             p.circle_filled(
                                                 egui::pos2(r.min.x + 8.5, r.center().y),
@@ -4245,36 +4302,40 @@ impl StreamDeskGui {
                                                 preview_ac,
                                                 if pal.is_light { 34 } else { 52 },
                                             );
-                                            p.rect_filled(
-                                                kr.translate(egui::vec2(0.0, 3.0)),
-                                                14.0,
-                                                egui::Color32::from_black_alpha(if pal.is_light { 26 } else { 105 }),
+                                            paint_smooth_shadow(
+                                                p,
+                                                kr.translate(egui::vec2(0.0, 2.5)),
+                                                13.5,
+                                                6.5,
+                                                egui::Color32::from_black_alpha(if pal.is_light { 30 } else { 110 }),
                                             );
-                                            p.add(egui::Shape::mesh(rounded_gradient_mesh(
-                                                kr,
+                                            use egui::emath::GuiRounding as _;
+                                            let snapped_kr = kr.round_to_pixels(p.pixels_per_point().max(1.0));
+                                            paint_smooth_gradient_rect(
+                                                p,
+                                                snapped_kr,
                                                 13.5,
                                                 lerp_color(pal.surface_top, preview_ac, if pal.is_light { 0.12 } else { 0.19 }),
                                                 lerp_color(pal.surface, preview_ac, if pal.is_light { 0.04 } else { 0.08 }),
                                                 Some((
-                                                    egui::pos2(kr.center().x, kr.max.y),
-                                                    kr.width() * 0.78,
+                                                    egui::pos2(snapped_kr.center().x, snapped_kr.max.y),
+                                                    snapped_kr.width() * 0.78,
                                                     preview_ac,
                                                     0.26,
                                                 )),
-                                            )));
-                                            p.rect_stroke(
-                                                kr,
-                                                13.5,
-                                                egui::Stroke::new(1.5_f32, with_alpha(preview_ac, 200)),
-                                                egui::StrokeKind::Inside,
+                                                Some((1.5, with_alpha(preview_ac, 200))),
                                             );
-                                            p.line_segment(
-                                                [
-                                                    egui::pos2(kr.min.x + 12.0, kr.min.y + 1.2),
-                                                    egui::pos2(kr.max.x - 12.0, kr.min.y + 1.2),
-                                                ],
-                                                egui::Stroke::new(1.0_f32, pal.border_hi),
-                                            );
+                                            let hi_inset = 13.5 + 2.5;
+                                            if snapped_kr.width() > hi_inset * 2.0 + 4.0 {
+                                                let hi_y = snapped_kr.min.y + 1.8;
+                                                p.line_segment(
+                                                    [
+                                                        egui::pos2(snapped_kr.min.x + hi_inset, hi_y),
+                                                        egui::pos2(snapped_kr.max.x - hi_inset, hi_y),
+                                                    ],
+                                                    egui::Stroke::new(1.0_f32, pal.border_hi),
+                                                );
+                                            }
                                             // Top badge + vector icon squircle + title + subtitle + bottom LED strip
                                             p.circle_filled(egui::pos2(kr.min.x + 11.0, kr.min.y + 11.0), 3.4, preview_ac);
                                             p.text(
@@ -4301,13 +4362,15 @@ impl StreamDeskGui {
                                                 egui::FontId::proportional(9.3),
                                                 pal.ink_2,
                                             );
-                                            p.rect_filled(
+                                            paint_smooth_rect(
+                                                p,
                                                 egui::Rect::from_center_size(
                                                     egui::pos2(kr.center().x, kr.max.y - 5.0),
                                                     egui::vec2(kr.width() * 0.56, 3.5),
                                                 ),
-                                                2.0,
+                                                1.75,
                                                 preview_ac,
+                                                None,
                                             );
 
                                             ui.vertical(|ui| {
@@ -4320,7 +4383,13 @@ impl StreamDeskGui {
                                                     egui::vec2(badge_g.size().x + 14.0, 20.0),
                                                     egui::Sense::hover(),
                                                 );
-                                                ui.painter().rect_filled(br, 6.0, with_alpha(preview_ac, if pal.is_light { 24 } else { 32 }));
+                                                paint_smooth_rect(
+                                                    ui.painter(),
+                                                    br,
+                                                    6.0,
+                                                    with_alpha(preview_ac, if pal.is_light { 24 } else { 32 }),
+                                                    None,
+                                                );
                                                 ui.painter().galley(
                                                     egui::pos2(br.min.x + 7.0, br.center().y - badge_g.size().y * 0.5),
                                                     badge_g,
@@ -5028,14 +5097,16 @@ impl eframe::App for StreamDeskGui {
                     // Brand Crest Icon Tile
                     let (crest_r, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
                     let p = ui.painter();
-                    p.rect_filled(crest_r.expand(2.0), 11.0, with_alpha(pal.accent, 38));
-                    p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                    paint_smooth_shadow(p, crest_r, 9.0, 5.0, with_alpha(pal.accent, 42));
+                    paint_smooth_gradient_rect(
+                        p,
                         crest_r,
                         9.0,
                         lighten(pal.accent, 0.16),
                         darken(pal.accent, 0.12),
                         None,
-                    )));
+                        None,
+                    );
                     paint_icon(p, crest_r.center(), 15.5, Icon::Sparkles, pal.accent_ink);
 
                     ui.label(text_bold("StreamDesk Studio", 17.0, pal.ink));
@@ -5043,8 +5114,13 @@ impl eframe::App for StreamDeskGui {
                     // Version pill
                     let vg = ui.fonts(|f| f.layout_no_wrap("v6.1".to_string(), font_mono_bold(10.4), pal.accent));
                     let (vr, _) = ui.allocate_exact_size(egui::vec2(vg.size().x + 14.0, 21.0), egui::Sense::hover());
-                    ui.painter().rect_filled(vr, 6.5, with_alpha(pal.accent, if pal.is_light { 24 } else { 30 }));
-                    ui.painter().rect_stroke(vr, 6.5, egui::Stroke::new(0.9_f32, with_alpha(pal.accent, 90)), egui::StrokeKind::Inside);
+                    paint_smooth_rect(
+                        ui.painter(),
+                        vr,
+                        6.5,
+                        with_alpha(pal.accent, if pal.is_light { 24 } else { 30 }),
+                        Some((0.9, with_alpha(pal.accent, 90))),
+                    );
                     ui.painter().galley(egui::pos2(vr.min.x + 7.0, vr.center().y - vg.size().y * 0.5), vg, pal.accent);
 
                     // Live transport badges (USB / Video Engine / ADB)
@@ -5241,7 +5317,7 @@ impl eframe::App for StreamDeskGui {
                 let total_nav_h = nav_items.len() as f32 * item_h + (nav_items.len() - 1) as f32 * item_gap;
                 let (nav_area, _) = ui.allocate_exact_size(egui::vec2(nav_w, total_nav_h), egui::Sense::hover());
 
-                // Smoothly gliding active indicator pill & glowing left accent bar!
+                // Smoothly gliding active indicator pill with uniform surrounding border
                 let active_y = ctx.animate_value_with_time(
                     egui::Id::new("rail_active_glide"),
                     self.active_tab.index() as f32 * stride,
@@ -5252,39 +5328,42 @@ impl eframe::App for StreamDeskGui {
                     egui::vec2(nav_w, item_h),
                 );
                 let p = ui.painter();
-                p.rect_filled(glide_r.expand(1.0), 12.5, with_alpha(pal.accent, if pal.is_light { 16 } else { 22 }));
-                p.add(egui::Shape::mesh(rounded_gradient_mesh(
+                paint_smooth_shadow(
+                    p,
                     glide_r,
                     11.5,
-                    pal.surface_top,
-                    pal.surface,
-                    Some((
-                        egui::pos2(glide_r.min.x + 14.0, glide_r.center().y),
-                        90.0,
-                        pal.accent,
-                        if pal.is_light { 0.12 } else { 0.20 },
-                    )),
-                )));
-                p.rect_stroke(
-                    glide_r,
-                    11.5,
-                    egui::Stroke::new(1.0_f32, lerp_color(pal.border, pal.accent, 0.45)),
-                    egui::StrokeKind::Inside,
+                    4.5,
+                    with_alpha(pal.accent, if pal.is_light { 20 } else { 28 }),
                 );
-                p.line_segment(
-                    [
-                        egui::pos2(glide_r.min.x + 10.0, glide_r.min.y + 1.0),
-                        egui::pos2(glide_r.max.x - 10.0, glide_r.min.y + 1.0),
-                    ],
-                    egui::Stroke::new(1.0_f32, pal.border_hi),
-                );
-                // Glowing left accent pill bar
-                let bar = egui::Rect::from_min_size(
-                    egui::pos2(glide_r.min.x + 3.0, glide_r.min.y + 11.0),
-                    egui::vec2(3.5, glide_r.height() - 22.0),
-                );
-                p.rect_filled(bar.expand(1.5), 3.0, with_alpha(pal.accent, 65));
-                p.rect_filled(bar, 2.0, pal.accent);
+                {
+                    use egui::emath::GuiRounding as _;
+                    let snapped_glide = glide_r.round_to_pixels(p.pixels_per_point().max(1.0));
+                    paint_smooth_gradient_rect(
+                        p,
+                        snapped_glide,
+                        11.5,
+                        pal.surface_top,
+                        pal.surface,
+                        Some((
+                            egui::pos2(snapped_glide.min.x + 18.0, snapped_glide.center().y),
+                            90.0,
+                            pal.accent,
+                            if pal.is_light { 0.12 } else { 0.20 },
+                        )),
+                        Some((1.0, lerp_color(pal.border, pal.accent, 0.50))),
+                    );
+                    let hi_inset = 11.5 + 2.5;
+                    if snapped_glide.width() > hi_inset * 2.0 + 4.0 {
+                        let hi_y = snapped_glide.min.y + 1.5;
+                        p.line_segment(
+                            [
+                                egui::pos2(snapped_glide.min.x + hi_inset, hi_y),
+                                egui::pos2(snapped_glide.max.x - hi_inset, hi_y),
+                            ],
+                            egui::Stroke::new(1.0_f32, pal.border_hi),
+                        );
+                    }
+                }
 
                 // Interactive Nav Rows over the gliding backdrop
                 for (i, (tab, icon, title, sub)) in nav_items.iter().enumerate() {
@@ -5297,7 +5376,7 @@ impl eframe::App for StreamDeskGui {
                     let h_t = ctx.animate_bool_with_time(ui.make_persistent_id(("nav_h", i)), resp.hovered(), 0.12);
 
                     if !active && h_t > 0.02 {
-                        p.rect_filled(row_r, 11.5, with_alpha(pal.surface_2, (h_t * 140.0) as u8));
+                        paint_smooth_rect(p, row_r, 11.5, with_alpha(pal.surface_2, (h_t * 140.0) as u8), None);
                     }
 
                     // Icon squircle
@@ -5310,7 +5389,7 @@ impl eframe::App for StreamDeskGui {
                     } else {
                         with_alpha(pal.surface_2, (120.0 + h_t * 90.0) as u8)
                     };
-                    p.rect_filled(ic_r, 8.5, ic_bg);
+                    paint_smooth_rect(p, ic_r, 8.5, ic_bg, None);
                     let ic_col = if active { pal.accent } else { lerp_color(pal.ink_2, pal.ink, h_t) };
                     paint_icon(p, ic_r.center(), 15.0, *icon, ic_col);
 
@@ -5452,10 +5531,10 @@ fn rail_meter_row(
     });
     let (bar_r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.5), egui::Sense::hover());
     let p = ui.painter();
-    p.rect_filled(bar_r, 2.5, pal.well);
+    paint_smooth_rect(p, bar_r, 2.25, pal.well, None);
     let fill_w = (bar_r.width() * frac.clamp(0.04, 1.0)).max(6.0);
     let fill_r = egui::Rect::from_min_size(bar_r.min, egui::vec2(fill_w, bar_r.height()));
-    p.rect_filled(fill_r, 2.5, color);
+    paint_smooth_rect(p, fill_r, 2.25, color, None);
     ui.add_space(4.5);
 }
 
