@@ -91,6 +91,8 @@ const LOGIN_HTML: &str = r##"<!DOCTYPE html>
       background:#17191e;
       padding:34px 28px 30px 28px;
       border-radius:24px;
+      -webkit-background-clip:padding-box;
+      background-clip:padding-box;
       border:1px solid rgba(255,255,255,0.12);
       text-align:center;
       box-shadow:0 28px 68px rgba(0,0,0,0.56);
@@ -102,6 +104,8 @@ const LOGIN_HTML: &str = r##"<!DOCTYPE html>
       align-items:center;
       padding:6px 13px;
       border-radius:99px;
+      -webkit-background-clip:padding-box;
+      background-clip:padding-box;
       background:#0b0c0f;
       border:1px solid rgba(255,255,255,0.09);
       margin-bottom:18px;

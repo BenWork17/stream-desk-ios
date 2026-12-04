@@ -229,6 +229,8 @@
       background: var(--toolbar-bg);
       border: 1px solid var(--border-strong);
       border-radius: 16px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 5px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
       -webkit-align-items: center;
@@ -245,6 +247,8 @@
       margin: 0 3px;
       border-radius: 11px;
       border: 1px solid var(--border);
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       background: var(--surface-2);
       color: var(--ink);
       font-size: 12px;
@@ -332,6 +336,8 @@
       background: var(--toolbar-bg);
       border: 1px solid var(--border-strong);
       border-radius: 20px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 12px 13px;
       z-index: 120;
       width: auto;
@@ -418,6 +424,8 @@
       color: var(--ink);
       border: 1px solid var(--border);
       border-radius: 12px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 9px 13px;
       margin: 3px;
       min-height: 41px;
@@ -548,6 +556,8 @@
       background: var(--toolbar-bg);
       border: 1px solid var(--border-strong);
       border-radius: 18px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 10px 11px;
       z-index: 140;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.58);
@@ -823,6 +833,8 @@
       color: var(--ink);
       border: 1px solid var(--border-strong);
       border-radius: 10px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       height: 32px;
       padding: 0 9px;
       margin-right: 6px;
@@ -856,6 +868,8 @@
       color: var(--ink);
       border: 1px solid var(--border-strong);
       border-radius: 10px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       height: 32px;
       padding: 0 11px;
       font-size: 12px;
@@ -957,6 +971,8 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 16px 18px;
       position: relative;
       overflow: hidden;
@@ -1029,6 +1045,8 @@
       background: var(--well);
       border: 1px solid var(--border);
       border-radius: 8px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 4px 9px;
       margin: 0 7px 4px 0;
     }
@@ -1093,6 +1111,8 @@
       background: var(--well);
       border: 1px solid var(--border);
       border-radius: 15px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 12px 13px;
       margin-right: 10px;
       display: -webkit-flex;
@@ -1184,6 +1204,7 @@
       overflow: hidden;
       opacity: 0;
       border-radius: inherit;
+      -webkit-mask-image: -webkit-radial-gradient(white, black);
       -webkit-transition: opacity 0.48s ease;
       transition: opacity 0.48s ease;
       pointer-events: none;
@@ -1461,6 +1482,8 @@
       -webkit-flex-shrink: 0;
       flex-shrink: 0;
       border-radius: 16px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       overflow: hidden;
       background: var(--well);
       border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1673,6 +1696,8 @@
       flex: 1;
       height: 60px;
       border-radius: 16px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
       color: var(--ink);
@@ -1730,6 +1755,8 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 8px 10px;
       box-shadow: inset 0 1px 0 var(--card-inset), var(--card-shadow);
     }
@@ -1768,7 +1795,9 @@
     .dock-btn {
       -webkit-flex: 1;
       flex: 1;
-      border-radius: 13px;
+      border-radius: 10px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       background: var(--surface-2);
       border: 1px solid var(--border);
       color: var(--ink);
@@ -1841,7 +1870,9 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 22px;
-      padding: 12px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
+      padding: 10px;
       -webkit-flex-direction: column;
       flex-direction: column;
       min-height: 0;
@@ -1860,7 +1891,9 @@
       -webkit-flex: 1;
       flex: 1;
       margin-right: 10px;
-      border-radius: 16px;
+      border-radius: 12px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       background: -webkit-linear-gradient(top, var(--key-top) 0%, var(--key-bot) 100%);
       background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bot) 100%);
       border: 1px solid var(--border);
@@ -2127,6 +2160,8 @@
       min-height: 0;
       min-width: 0;
       border-radius: 18px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       background: -webkit-linear-gradient(top, var(--key-top) 0%, var(--key-bot) 100%);
       background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bot) 100%);
       border: 1px solid var(--border);
@@ -2242,7 +2277,7 @@
       .dock-audio-group .dock-btn { -webkit-flex: 0 0 64px; flex: 0 0 64px; width: 64px; }
       .dock-btn-badge { width: 32px; height: 32px; border-radius: 9px; }
       .dock-btn-txt { font-size: 13px; }
-      .dash-cmd-area { margin-top: 14px; padding: 14px; }
+      .dash-cmd-area { margin-top: 14px; padding: 14px; border-radius: 26px; }
       .cmd-key-icon { width: 44px; height: 44px; border-radius: 12px; }
       .cmd-key-icon svg { width: 22px; height: 22px; }
       .cmd-key-lbl { font-size: 14.5px; }
@@ -2367,6 +2402,7 @@
       .m-btn svg { width: 18px; height: 18px; }
       .m-btn span { display: none; }
       .dash-dock { height: 44px; margin-top: 7px; padding: 5px 7px; border-radius: 13px; }
+      .dock-btn { border-radius: 8px; }
       .dock-audio-group { padding-right: 7px; margin-right: 7px; }
       .dock-audio-group .dock-btn { -webkit-flex: 0 0 42px; flex: 0 0 42px; width: 42px; margin-right: 5px; }
       .dock-btn-badge { width: 22px; height: 22px; margin-right: 5px; border-radius: 6px; }
@@ -2377,7 +2413,7 @@
       body[data-layout="media_focus"] .m-btn { height: 44px; }
       body[data-layout="command"] .dash-cmd-area { margin-top: 7px; padding: 6px; border-radius: 14px; }
       body[data-layout="command"] .cmd-row { margin-bottom: 6px; }
-      body[data-layout="command"] .cmd-key { padding: 0 8px; border-radius: 11px; margin-right: 6px; }
+      body[data-layout="command"] .cmd-key { padding: 0 8px; border-radius: 8px; margin-right: 6px; }
       body[data-layout="command"] .cmd-key-icon { width: 28px; height: 28px; margin-right: 7px; border-radius: 8px; }
       body[data-layout="command"] .cmd-key-icon svg { width: 15px; height: 15px; }
       body[data-layout="command"] .cmd-key-lbl { font-size: 11.5px; }
@@ -2571,6 +2607,8 @@
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 22px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 26px 22px;
       text-align: center;
       box-shadow: 0 22px 56px rgba(0, 0, 0, 0.6);
@@ -2679,6 +2717,8 @@
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 22px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
       display: -webkit-flex;
       display: flex;
@@ -2772,6 +2812,8 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 14px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 10px 12px;
       margin-bottom: 8px;
     }
@@ -3375,6 +3417,8 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 13px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       padding: 9px 11px;
       margin-bottom: 7px;
     }
@@ -3464,6 +3508,8 @@
       margin-right: 8px;
       padding: 10px 12px;
       border-radius: 13px;
+      -webkit-background-clip: padding-box;
+      background-clip: padding-box;
       background: var(--well);
       border: 1px solid var(--border);
       min-width: 0;
