@@ -1471,7 +1471,7 @@ async fn route_media_thumbnail(
     if data.is_empty() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let etag = format!("\"sd-thumb-{}-{}\"", thumb.rev, if is_bg { "bg" } else { "fg" });
+    let etag = format!("\"sd-thumb-v2-{}-{}\"", thumb.rev, if is_bg { "bg" } else { "fg" });
     let cache_ctrl = if query.contains_key("rev") {
         "public, max-age=31536000, immutable"
     } else {

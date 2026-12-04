@@ -44,6 +44,8 @@ pub struct MediaInfo {
     pub dur_secs: u64,
     #[serde(default)]
     pub can_seek: bool,
+    #[serde(default)]
+    pub accent_hex: String,
 }
 
 impl Default for MediaInfo {
@@ -59,6 +61,7 @@ impl Default for MediaInfo {
             pos_secs: 0,
             dur_secs: 0,
             can_seek: false,
+            accent_hex: String::new(),
         }
     }
 }
@@ -540,18 +543,132 @@ fn read_timeline(
     (pos_secs, dur_secs, start_100ns, end_100ns, live_pos_100ns)
 }
 
-fn transcode_media_thumbnails(raw_bytes: &[u8], raw_mime: &str) -> Option<(String, Vec<u8>, Vec<u8>)> {
+fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) * 0.5;
+    let d = max - min;
+    if d < 1e-5 {
+        return (0.0, 0.0, l);
+    }
+    let s = if l > 0.5 {
+        d / (2.0 - max - min).max(1e-5)
+    } else {
+        d / (max + min).max(1e-5)
+    };
+    let mut h = if (max - r).abs() < 1e-5 {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if (max - g).abs() < 1e-5 {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    h /= 6.0;
+    (h.rem_euclid(1.0), s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
+}
+
+fn hue_to_rgb(p: f32, q: f32, mut t: f32) -> f32 {
+    if t < 0.0 {
+        t += 1.0;
+    }
+    if t > 1.0 {
+        t -= 1.0;
+    }
+    if t < 1.0 / 6.0 {
+        p + (q - p) * 6.0 * t
+    } else if t < 0.5 {
+        q
+    } else if t < 2.0 / 3.0 {
+        p + (q - p) * (2.0 / 3.0 - t) * 6.0
+    } else {
+        p
+    }
+}
+
+fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
+    if s < 1e-5 {
+        let v = (l * 255.0).round().clamp(0.0, 255.0) as u8;
+        return (v, v, v);
+    }
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let r = (hue_to_rgb(p, q, h + 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let g = (hue_to_rgb(p, q, h) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let b = (hue_to_rgb(p, q, h - 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+    (r, g, b)
+}
+
+/// Extract a vibrant, dark-glass-safe dominant accent hex color from media artwork.
+/// Uses saturation-weighted 12-bin hue bucketing so opposing tones never average into muddy gray.
+fn extract_dominant_accent_hex(img: &image::DynamicImage) -> String {
+    let tiny = img
+        .resize_to_fill(48, 36, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let mut bins = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 12];
+    for px in tiny.as_raw().chunks_exact(3) {
+        let r = px[0] as f32 / 255.0;
+        let g = px[1] as f32 / 255.0;
+        let b = px[2] as f32 / 255.0;
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let delta = max - min;
+        if max < 0.14 || (max > 0.96 && delta < 0.10) {
+            continue;
+        }
+        let sat = if max > 1e-4 { delta / max } else { 0.0 };
+        if sat < 0.14 {
+            continue;
+        }
+        let (h, _, _) = rgb_to_hsl(r, g, b);
+        let bin = ((h * 12.0).floor() as usize).min(11);
+        let w = (sat * sat * 2.6 + 0.08) * (0.35 + 0.65 * max);
+        bins[bin].0 += w;
+        bins[bin].1 += r * w;
+        bins[bin].2 += g * w;
+        bins[bin].3 += b * w;
+    }
+
+    let mut best_idx: Option<usize> = None;
+    let mut best_w = 0.45f32;
+    for (i, &(w, _, _, _)) in bins.iter().enumerate() {
+        if w > best_w {
+            best_w = w;
+            best_idx = Some(i);
+        }
+    }
+
+    let Some(idx) = best_idx else {
+        return String::new();
+    };
+    let (w, sr, sg, sb) = bins[idx];
+    let (h, s, l) = rgb_to_hsl(sr / w, sg / w, sb / w);
+    let vivid_s = s.clamp(0.60, 0.92);
+    let safe_l = l.clamp(0.54, 0.67);
+    let (rr, gg, bb) = hsl_to_rgb(h, vivid_s, safe_l);
+    format!("#{:02x}{:02x}{:02x}", rr, gg, bb)
+}
+
+fn transcode_media_thumbnails(
+    raw_bytes: &[u8],
+    raw_mime: &str,
+) -> Option<(String, Vec<u8>, Vec<u8>, String)> {
     if let Ok(dyn_img) = image::load_from_memory(raw_bytes) {
-        // 1. Primary sharp JPEG <= 480x320 Q=85 (~18 KB) — guarantees 100% iOS 12.5.8 WebKit
-        //    compatibility even when Chrome/Edge YouTube GSMTC returns WebP!
-        let fg_img = if dyn_img.width() > 480 || dyn_img.height() > 320 {
-            dyn_img.thumbnail(480, 320)
+        let accent_hex = extract_dominant_accent_hex(&dyn_img);
+
+        // 1. Primary sharp Baseline JPEG <= 960x540 Q=88 (~45-65 KB, cached immutable per rev=N):
+        //    Razor-sharp full-bleed Retina hero on iPad AND 100% iOS 12.5.8 WebKit safe (fixes WebP!).
+        let fg_img = if dyn_img.width() > 960 || dyn_img.height() > 540 {
+            dyn_img.thumbnail(960, 540)
         } else {
             dyn_img.clone()
         };
         let fg_rgb = fg_img.to_rgb8();
-        let mut fg_jpg = Vec::with_capacity(24 * 1024);
-        let fg_ok = jpeg_encoder::Encoder::new(&mut fg_jpg, 85)
+        let mut fg_jpg = Vec::with_capacity(64 * 1024);
+        let fg_ok = jpeg_encoder::Encoder::new(&mut fg_jpg, 88)
             .encode(
                 fg_rgb.as_raw(),
                 fg_rgb.width() as u16,
@@ -560,23 +677,23 @@ fn transcode_media_thumbnails(raw_bytes: &[u8], raw_mime: &str) -> Option<(Strin
             )
             .is_ok();
 
-        // 2. Tiny 64x48 pre-blurred, saturated, dimmed JPEG (~2 KB) for ambient card backdrop,
-        //    eliminating real-time CSS `blur(26px)` GPU stall on Apple A7!
+        // 2. Rich atmospheric 320x240 subtle-blur JPEG backdrop (brightness 0.78, saturation 1.28)
+        //    for glow/fallback use, with zero client-side CSS blur() GPU stall!
         let small = dyn_img
-            .resize_to_fill(64, 48, image::imageops::FilterType::Triangle)
+            .resize_to_fill(320, 240, image::imageops::FilterType::Triangle)
             .to_rgb8();
-        let mut blurred = image::imageops::blur(&small, 2.8);
+        let mut blurred = image::imageops::blur(&small, 4.5);
         for px in blurred.chunks_exact_mut(3) {
             let r = px[0] as f32;
             let g = px[1] as f32;
             let b = px[2] as f32;
             let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-            px[0] = ((luma + (r - luma) * 1.42) * 0.52).clamp(0.0, 255.0) as u8;
-            px[1] = ((luma + (g - luma) * 1.42) * 0.52).clamp(0.0, 255.0) as u8;
-            px[2] = ((luma + (b - luma) * 1.42) * 0.52).clamp(0.0, 255.0) as u8;
+            px[0] = ((luma + (r - luma) * 1.28) * 0.78).clamp(0.0, 255.0) as u8;
+            px[1] = ((luma + (g - luma) * 1.28) * 0.78).clamp(0.0, 255.0) as u8;
+            px[2] = ((luma + (b - luma) * 1.28) * 0.78).clamp(0.0, 255.0) as u8;
         }
-        let mut bg_jpg = Vec::with_capacity(4 * 1024);
-        let bg_ok = jpeg_encoder::Encoder::new(&mut bg_jpg, 76)
+        let mut bg_jpg = Vec::with_capacity(24 * 1024);
+        let bg_ok = jpeg_encoder::Encoder::new(&mut bg_jpg, 80)
             .encode(
                 blurred.as_raw(),
                 blurred.width() as u16,
@@ -591,13 +708,18 @@ fn transcode_media_thumbnails(raw_bytes: &[u8], raw_mime: &str) -> Option<(Strin
             } else {
                 fg_jpg.clone()
             };
-            return Some(("image/jpeg".to_string(), fg_jpg, bg_final));
+            return Some(("image/jpeg".to_string(), fg_jpg, bg_final, accent_hex));
         }
     }
 
     // Never emit WebP raw bytes to iOS 12 Safari; allow safe JPEG/PNG fallback only
     if raw_mime == "image/jpeg" || raw_mime == "image/png" {
-        return Some((raw_mime.to_string(), raw_bytes.to_vec(), raw_bytes.to_vec()));
+        return Some((
+            raw_mime.to_string(),
+            raw_bytes.to_vec(),
+            raw_bytes.to_vec(),
+            String::new(),
+        ));
     }
     None
 }
@@ -740,6 +862,7 @@ impl MediaWatcher {
             let mut last_thumb_hash: u64 = 0;
             let mut thumb_rev: u64 = 0;
             let mut has_thumb = false;
+            let mut last_accent_hex = String::new();
             let mut thumb_retries: u8 = 0;
             let mut last_thumb_probe = Instant::now() - Duration::from_secs(10);
 
@@ -887,12 +1010,13 @@ impl MediaWatcher {
                             if let Some((mime, raw_bytes)) = read_thumbnail_bytes(props) {
                                 let h = fnv1a_64(&raw_bytes);
                                 if h != last_thumb_hash || !has_thumb {
-                                    if let Some((out_mime, fg_bytes, bg_bytes)) =
+                                    if let Some((out_mime, fg_bytes, bg_bytes, accent_hex)) =
                                         transcode_media_thumbnails(&raw_bytes, &mime)
                                     {
                                         last_thumb_hash = h;
                                         thumb_rev = thumb_rev.wrapping_add(1).max(1);
                                         has_thumb = true;
+                                        last_accent_hex = accent_hex;
                                         if let Ok(mut ts) = thumb_slot.write() {
                                             *ts = MediaThumbnail {
                                                 rev: thumb_rev,
@@ -906,6 +1030,7 @@ impl MediaWatcher {
                             } else if track_changed {
                                 has_thumb = false;
                                 last_thumb_hash = 0;
+                                last_accent_hex.clear();
                                 if let Ok(mut ts) = thumb_slot.write() {
                                     ts.bytes.clear();
                                     ts.bg_bytes.clear();
@@ -926,6 +1051,11 @@ impl MediaWatcher {
                         pos_secs,
                         dur_secs,
                         can_seek: can_seek || dur_secs > 0,
+                        accent_hex: if has_thumb {
+                            last_accent_hex.clone()
+                        } else {
+                            String::new()
+                        },
                     };
                     if let Ok(mut slot) = media_slot.write() {
                         *slot = info;
@@ -941,6 +1071,7 @@ impl MediaWatcher {
                         last_track_key.clear();
                         last_thumb_hash = 0;
                         has_thumb = false;
+                        last_accent_hex.clear();
                         thumb_retries = 0;
                         if let Ok(mut ts) = thumb_slot.write() {
                             ts.bytes.clear();

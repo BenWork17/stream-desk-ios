@@ -50,6 +50,8 @@
       --key-top: #23262e;
       --key-bot: #181a20;
       --key-shadow: 0 8px 20px rgba(0, 0, 0, 0.44);
+      --card-shadow: 0 12px 30px rgba(0, 0, 0, 0.30);
+      --card-inset: rgba(255, 255, 255, 0.08);
       --toolbar-bg: rgba(20, 22, 26, 0.92);
     }
 
@@ -96,6 +98,8 @@
       --key-top: #ffffff;
       --key-bot: #f5f3ec;
       --key-shadow: 0 4px 12px rgba(24, 24, 27, 0.08);
+      --card-shadow: 0 6px 20px rgba(24, 24, 27, 0.07);
+      --card-inset: rgba(255, 255, 255, 0.90);
       --toolbar-bg: rgba(255, 255, 255, 0.94);
     }
 
@@ -956,6 +960,7 @@
       padding: 16px 18px;
       position: relative;
       overflow: hidden;
+      box-shadow: inset 0 1px 0 var(--card-inset), var(--card-shadow);
     }
 
     /* --- Clock Card --- */
@@ -1097,6 +1102,7 @@
       -webkit-justify-content: space-between;
       justify-content: space-between;
       min-width: 0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
     .tele-tile:last-child { margin-right: 0; }
     .tile-top {
@@ -1151,7 +1157,7 @@
     .bar-fill.warn { background: var(--warn); }
     .bar-fill.danger { background: var(--danger); }
 
-    /* --- Cinematic Video / Media Hero Card --- */
+    /* --- Full-Bleed Deep-Sunken Cinematic Video / Media Hero Card --- */
     .media-card {
       -webkit-flex: 1;
       flex: 1;
@@ -1161,9 +1167,15 @@
       flex-direction: column;
       -webkit-justify-content: space-between;
       justify-content: space-between;
-      padding: 20px 22px;
+      padding: 18px 20px 16px 20px;
       min-height: 0;
       background: var(--surface);
+      -webkit-transition: border-color 0.45s ease, box-shadow 0.45s ease;
+      transition: border-color 0.45s ease, box-shadow 0.45s ease;
+    }
+    .media-card.is-idle {
+      background: -webkit-radial-gradient(62% 26%, ellipse, var(--accent-soft) 0%, transparent 66%), var(--surface);
+      background: radial-gradient(ellipse 80% 70% at 62% 26%, var(--accent-soft) 0%, transparent 66%), var(--surface);
     }
     .media-backdrop {
       position: absolute;
@@ -1171,8 +1183,9 @@
       z-index: 0;
       overflow: hidden;
       opacity: 0;
-      -webkit-transition: opacity 0.45s ease;
-      transition: opacity 0.45s ease;
+      border-radius: inherit;
+      -webkit-transition: opacity 0.48s ease;
+      transition: opacity 0.48s ease;
       pointer-events: none;
     }
     .media-card.has-art.show-backdrop .media-backdrop {
@@ -1180,54 +1193,108 @@
     }
     .media-bg-img {
       position: absolute;
-      top: -6%;
-      left: -6%;
-      width: 112%;
-      height: 112%;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
       object-fit: cover;
-      -webkit-transform: scale(1.06) translateZ(0);
-      transform: scale(1.06) translateZ(0);
+      object-position: center 34%;
+      -webkit-transform: scale(1.005) translateZ(0);
+      transform: scale(1.005) translateZ(0);
+      -webkit-transition: -webkit-transform 0.75s ease;
+      transition: transform 0.75s ease;
     }
+    .media-card.has-art.show-backdrop.is-playing .media-bg-img {
+      -webkit-transform: scale(1.04) translateZ(0);
+      transform: scale(1.04) translateZ(0);
+    }
+    /* Layer 1: Edge-to-Edge Deep Sunken Vignette — bold vivid focal center, melted dark edges */
+    .media-vignette {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: -webkit-radial-gradient(54% 36%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.08) 46%, rgba(4, 6, 10, 0.56) 84%, rgba(4, 6, 10, 0.86) 100%);
+      background: radial-gradient(ellipse 84% 78% at 54% 36%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.08) 46%, rgba(4, 6, 10, 0.56) 84%, rgba(4, 6, 10, 0.86) 100%);
+      box-shadow: inset 0 0 64px rgba(4, 6, 10, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    /* Layer 2: Bottom Cinematic Scrim — sinks lower controls into rich dark glass */
     .media-scrim {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: -webkit-linear-gradient(135deg, rgba(10, 12, 16, 0.56) 0%, rgba(10, 12, 16, 0.78) 55%, rgba(10, 12, 16, 0.90) 100%);
-      background: linear-gradient(135deg, rgba(10, 12, 16, 0.56) 0%, rgba(10, 12, 16, 0.78) 55%, rgba(10, 12, 16, 0.90) 100%);
+      background: -webkit-linear-gradient(top, rgba(5, 7, 11, 0.50) 0%, rgba(5, 7, 11, 0.05) 22%, rgba(5, 7, 11, 0.08) 44%, rgba(5, 7, 11, 0.34) 56%, rgba(5, 7, 11, 0.84) 74%, rgba(5, 7, 11, 0.96) 100%);
+      background: linear-gradient(to bottom, rgba(5, 7, 11, 0.50) 0%, rgba(5, 7, 11, 0.05) 22%, rgba(5, 7, 11, 0.08) 44%, rgba(5, 7, 11, 0.34) 56%, rgba(5, 7, 11, 0.84) 74%, rgba(5, 7, 11, 0.96) 100%);
     }
-    /* High-contrast glass text on artwork backdrop (works cleanly even on Paper light theme!) */
+    /* High-contrast glass styling on full-bleed hero (works cleanly on ALL 6 themes incl. Paper!) */
     .media-card.has-art.show-backdrop {
-      border-color: rgba(255, 255, 255, 0.22);
+      background: #06080d;
+      border-color: var(--media-accent-ring, rgba(255, 255, 255, 0.22));
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.46), 0 0 28px var(--media-accent-halo, rgba(0, 0, 0, 0));
+    }
+    .media-card.has-art.show-backdrop .media-art-frame {
+      display: none;
+    }
+    .media-card.has-art.show-backdrop .media-stage {
+      -webkit-align-items: flex-end;
+      align-items: flex-end;
+      margin: 0 0 10px 0;
+      padding-top: 22px;
+    }
+    .media-card.has-art.show-backdrop .media-source-row {
+      background: rgba(6, 8, 13, 0.54);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 5px 11px;
+      border-radius: 999px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
     }
     .media-card.has-art.show-backdrop .card-title,
     .media-card.has-art.show-backdrop .media-title,
     .media-card.has-art.show-backdrop .media-time-lbl,
     .media-card.has-art.show-backdrop .stage-clock-hm {
       color: #ffffff;
-      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.68);
     }
     .media-card.has-art.show-backdrop .media-artist,
     .media-card.has-art.show-backdrop .media-album,
     .media-card.has-art.show-backdrop .stage-clock-date {
-      color: rgba(240, 244, 250, 0.84);
+      color: rgba(244, 247, 252, 0.92);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72), 0 1px 3px rgba(0, 0, 0, 0.65);
     }
     .media-card.has-art.show-backdrop .media-app-pill {
-      background: rgba(12, 15, 20, 0.56);
-      border-color: rgba(255, 255, 255, 0.22);
-      color: #f3f4f6;
-    }
-    .media-card.has-art.show-backdrop .m-btn {
-      background: rgba(255, 255, 255, 0.13);
+      background: rgba(6, 8, 13, 0.56);
       border-color: rgba(255, 255, 255, 0.20);
-      color: #ffffff;
+      color: #f8fafc;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
     }
-    .media-card.has-art.show-backdrop .m-btn.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-ink);
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+    .media-card.has-art.show-backdrop .stage-clock-badge {
+      background: rgba(6, 8, 13, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+      padding: 7px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    }
+    .media-card.has-art.show-backdrop .eq-bars.playing .eq-bar {
+      background: var(--media-accent, var(--accent));
     }
     .media-card.has-art.show-backdrop .timeline-track {
       background: rgba(255, 255, 255, 0.24);
+    }
+    .media-card.has-art.show-backdrop .timeline-fill {
+      background: var(--media-accent, var(--accent));
+      box-shadow: 0 0 12px var(--media-accent-glow, rgba(0, 0, 0, 0.30));
+    }
+    .media-card.has-art.show-backdrop .timeline-thumb {
+      border-color: var(--media-accent, var(--accent));
+    }
+    .media-card.has-art.show-backdrop .m-btn {
+      background: rgba(12, 16, 24, 0.52);
+      border-color: rgba(255, 255, 255, 0.19);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 14px rgba(0, 0, 0, 0.32);
+    }
+    .media-card.has-art.show-backdrop .m-btn.primary {
+      background: var(--media-accent, var(--accent));
+      border-color: rgba(255, 255, 255, 0.26);
+      color: var(--media-accent-ink, var(--accent-ink));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 24px var(--media-accent-glow, rgba(0, 0, 0, 0.25));
     }
 
     .media-z {
@@ -1330,9 +1397,67 @@
       flex: 1;
       min-height: 0;
     }
+    .media-idle-emblem {
+      display: none;
+      width: 68px;
+      height: 68px;
+      border-radius: 20px;
+      background: var(--well);
+      border: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 var(--card-inset), 0 12px 30px rgba(0, 0, 0, 0.34);
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      margin-bottom: 16px;
+      color: var(--accent);
+    }
+    .media-idle-emblem svg {
+      width: 32px;
+      height: 32px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .media-card.is-idle .media-art-frame {
+      display: none;
+    }
+    .media-card.is-idle .media-idle-emblem {
+      display: -webkit-flex;
+      display: flex;
+    }
+    .media-card.is-idle .media-stage {
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      text-align: center;
+      margin: 8px 0;
+    }
+    .media-card.is-idle .media-meta-col {
+      -webkit-flex: 0 0 auto;
+      flex: 0 0 auto;
+      max-width: 440px;
+    }
+    .media-card.is-idle .media-artist {
+      white-space: normal;
+      line-height: 1.45;
+    }
+    .media-card.is-idle .media-idle-launch {
+      -webkit-justify-content: center;
+      justify-content: center;
+      margin-top: 15px;
+    }
+    .media-card.is-idle .media-controls {
+      opacity: 0.76;
+    }
     .media-art-frame {
-      width: 176px;
-      height: 124px;
+      width: 216px;
+      height: 134px;
       -webkit-flex-shrink: 0;
       flex-shrink: 0;
       border-radius: 16px;
@@ -1435,13 +1560,15 @@
       border: 1px solid var(--border-strong);
       background: var(--surface-2);
       color: var(--ink);
-      border-radius: 10px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      margin-right: 8px;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-right: 9px;
       cursor: pointer;
+      box-shadow: inset 0 1px 0 var(--card-inset), 0 4px 12px rgba(0, 0, 0, 0.22);
     }
+    .idle-chip:last-child { margin-right: 0; }
     .idle-chip:active {
       border-color: var(--accent);
     }
@@ -1604,6 +1731,7 @@
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 8px 10px;
+      box-shadow: inset 0 1px 0 var(--card-inset), var(--card-shadow);
     }
     .dash-dock.hidden-el { display: none; }
     .dock-audio-group {
@@ -1717,6 +1845,7 @@
       -webkit-flex-direction: column;
       flex-direction: column;
       min-height: 0;
+      box-shadow: inset 0 1px 0 var(--card-inset), var(--card-shadow);
     }
     .cmd-row {
       -webkit-flex: 1;
@@ -1833,20 +1962,37 @@
     body[data-layout="media_focus"] .stage-clock-badge {
       display: block;
     }
+    body[data-layout="media_focus"] .stage-clock-hm {
+      font-size: 28px;
+    }
+    body[data-layout="media_focus"] .media-card {
+      padding: 18px 24px 16px 24px;
+    }
+    body[data-layout="media_focus"] .media-card.has-art.show-backdrop .media-bg-img {
+      object-position: center 38%;
+    }
+    body[data-layout="media_focus"] .media-card.has-art.show-backdrop .media-vignette {
+      background: -webkit-radial-gradient(50% 34%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.06) 48%, rgba(4, 6, 10, 0.54) 84%, rgba(4, 6, 10, 0.86) 100%);
+      background: radial-gradient(ellipse 88% 80% at 50% 34%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.06) 48%, rgba(4, 6, 10, 0.54) 84%, rgba(4, 6, 10, 0.86) 100%);
+    }
+    body[data-layout="media_focus"] .media-card.has-art.show-backdrop .media-scrim {
+      background: -webkit-linear-gradient(top, rgba(5, 7, 11, 0.48) 0%, rgba(5, 7, 11, 0.04) 22%, rgba(5, 7, 11, 0.08) 40%, rgba(5, 7, 11, 0.42) 54%, rgba(5, 7, 11, 0.86) 72%, rgba(5, 7, 11, 0.96) 100%);
+      background: linear-gradient(to bottom, rgba(5, 7, 11, 0.48) 0%, rgba(5, 7, 11, 0.04) 22%, rgba(5, 7, 11, 0.08) 40%, rgba(5, 7, 11, 0.42) 54%, rgba(5, 7, 11, 0.86) 72%, rgba(5, 7, 11, 0.96) 100%);
+    }
     body[data-layout="media_focus"] .media-art-frame {
-      width: 268px;
-      height: 152px;
+      width: 280px;
+      height: 158px;
       border-radius: 18px;
       margin-right: 24px;
     }
     body[data-layout="media_focus"] .media-title {
-      font-size: 30px;
+      font-size: 31px;
     }
     body[data-layout="media_focus"] .media-artist {
       font-size: 16px;
     }
     body[data-layout="media_focus"] .m-btn {
-      height: 66px;
+      height: 64px;
     }
 
     /* Layout 3: Command Station (Top Clock+Tele+Media | Bottom 2x4 8 Quick Keys) */
@@ -1897,9 +2043,28 @@
     body[data-layout="command"] .media-stage {
       margin: 8px 0 6px 0;
     }
+    body[data-layout="command"] .media-card.has-art.show-backdrop .media-bg-img {
+      object-position: center 36%;
+    }
+    body[data-layout="command"] .media-card.has-art.show-backdrop .media-vignette {
+      background: -webkit-radial-gradient(74% 40%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.12) 52%, rgba(4, 6, 10, 0.68) 100%);
+      background: radial-gradient(ellipse 76% 96% at 74% 40%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.12) 52%, rgba(4, 6, 10, 0.68) 100%);
+      box-shadow: inset 0 0 54px rgba(4, 6, 10, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    body[data-layout="command"] .media-card.has-art.show-backdrop .media-scrim {
+      background: -webkit-linear-gradient(left, rgba(5, 7, 11, 0.94) 0%, rgba(5, 7, 11, 0.66) 44%, rgba(5, 7, 11, 0.22) 74%, rgba(5, 7, 11, 0.10) 100%);
+      background: linear-gradient(90deg, rgba(5, 7, 11, 0.94) 0%, rgba(5, 7, 11, 0.64) 44%, rgba(5, 7, 11, 0.20) 74%, rgba(5, 7, 11, 0.10) 100%), linear-gradient(to bottom, rgba(5, 7, 11, 0.34) 0%, rgba(5, 7, 11, 0.04) 36%, rgba(5, 7, 11, 0.86) 100%);
+    }
+    body[data-layout="command"] .media-card.has-art.show-backdrop .media-stage {
+      padding-top: 8px;
+      margin: 0 0 6px 0;
+    }
+    body[data-layout="command"] .media-card.has-art.show-backdrop .media-meta-col {
+      max-width: 78%;
+    }
     body[data-layout="command"] .media-art-frame {
-      width: 118px;
-      height: 84px;
+      width: 144px;
+      height: 88px;
       border-radius: 13px;
       margin-right: 14px;
     }
@@ -2190,6 +2355,8 @@
       .bar-track { height: 5px; }
       .media-card { padding: 10px 13px; }
       .media-stage { margin: 5px 0; }
+      .media-idle-emblem { width: 42px; height: 42px; border-radius: 12px; margin-bottom: 8px; }
+      .media-idle-emblem svg { width: 20px; height: 20px; }
       .media-art-frame { width: 92px; height: 64px; border-radius: 10px; margin-right: 11px; }
       .media-title { font-size: 16px; }
       .media-artist { font-size: 11.5px; margin-top: 3px; }
@@ -2259,6 +2426,7 @@
       .tele-tile { padding: 10px 11px; }
       .tile-val { font-size: 22px; }
       .media-art-frame { width: 96px; height: 72px; margin-right: 12px; border-radius: 12px; }
+      .media-card.has-art.show-backdrop { min-height: 300px; }
       .media-title { font-size: 18px; }
       .media-artist { font-size: 13px; }
       .m-btn { height: 50px; border-radius: 13px; margin-right: 6px; }
@@ -2470,8 +2638,19 @@
       margin-left: 5px;
       white-space: nowrap;
     }
-    @media (max-width: 720px) {
+    @media (max-width: 1120px) {
+      .top-icon-btn {
+        width: 32px;
+        padding: 0;
+      }
       .top-icon-btn .top-btn-txt { display: none; }
+    }
+    @media (max-width: 860px) {
+      .deck-host-tag { display: none; }
+      .deck-brand-title {
+        -webkit-flex-shrink: 0;
+        flex-shrink: 0;
+      }
     }
     .sd-sheet {
       display: none;
@@ -3890,6 +4069,7 @@
                   <div class="studio-card media-card show-backdrop is-idle" id="media-card">
                     <div class="media-backdrop">
                       <img class="media-bg-img" id="media-bg-img" alt="">
+                      <div class="media-vignette"></div>
                       <div class="media-scrim"></div>
                     </div>
 
@@ -3912,6 +4092,9 @@
                     </div>
 
                     <div class="media-stage media-z">
+                      <div class="media-idle-emblem">
+                        <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+                      </div>
                       <div class="media-art-frame">
                         <img class="media-thumb-img" id="media-thumb-img" alt="">
                         <div class="media-art-placeholder">
@@ -4179,12 +4362,44 @@
       return m + ':' + (rem < 10 ? '0' : '') + rem;
     }
 
+    var lastMediaAccentHex = '';
+    function applyMediaAccent(hex) {
+      var clean = (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex)) ? hex : '';
+      if (clean === lastMediaAccentHex) return;
+      lastMediaAccentHex = clean;
+      var card = document.getElementById('media-card');
+      if (!card || !card.style) return;
+      if (!clean) {
+        try {
+          card.style.removeProperty('--media-accent');
+          card.style.removeProperty('--media-accent-ink');
+          card.style.removeProperty('--media-accent-glow');
+          card.style.removeProperty('--media-accent-ring');
+          card.style.removeProperty('--media-accent-halo');
+        } catch (e) {}
+        return;
+      }
+      var r = parseInt(clean.substring(1, 3), 16);
+      var g = parseInt(clean.substring(3, 5), 16);
+      var b = parseInt(clean.substring(5, 7), 16);
+      var luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      var ink = luma > 0.68 ? '#0b0d12' : '#ffffff';
+      try {
+        card.style.setProperty('--media-accent', clean);
+        card.style.setProperty('--media-accent-ink', ink);
+        card.style.setProperty('--media-accent-glow', 'rgba(' + r + ',' + g + ',' + b + ',0.44)');
+        card.style.setProperty('--media-accent-ring', 'rgba(' + r + ',' + g + ',' + b + ',0.42)');
+        card.style.setProperty('--media-accent-halo', 'rgba(' + r + ',' + g + ',' + b + ',0.22)');
+      } catch (e) {}
+    }
+
     function updateMediaCardClasses() {
       var card = document.getElementById('media-card');
       if (!card) return;
       var cls = 'studio-card media-card';
       if (mediaArtLoaded) cls += ' has-art';
       if (dashConfig.show_media_backdrop) cls += ' show-backdrop';
+      if (mediaState.playing) cls += ' is-playing';
       if (!mediaState.hasTitle) cls += ' is-idle';
       card.className = cls;
 
@@ -4678,25 +4893,27 @@
         mediaArtLoaded = false;
         if (bgImg) bgImg.removeAttribute('src');
         if (fgImg) fgImg.removeAttribute('src');
+        applyMediaAccent('');
         updateMediaCardClasses();
         return;
       }
       if (rev === lastThumbRev) return;
       lastThumbRev = rev;
 
+      // Full-bleed video hero uses the SHARP high-res primary JPEG (<=960x540 Q=88, cached immutable)
       var fgUrl = withPin('/api/media/thumbnail?rev=' + rev);
-      var bgUrl = withPin('/api/media/thumbnail?rev=' + rev + '&bg=1');
       var probe = new Image();
       probe.onload = function () {
         if (lastThumbRev !== rev) return;
         mediaArtLoaded = true;
         if (fgImg) fgImg.src = fgUrl;
-        if (bgImg) bgImg.src = bgUrl;
+        if (bgImg) bgImg.src = fgUrl;
         updateMediaCardClasses();
       };
       probe.onerror = function () {
         if (lastThumbRev !== rev) return;
         mediaArtLoaded = false;
+        applyMediaAccent('');
         updateMediaCardClasses();
       };
       probe.src = fgUrl;
@@ -4830,6 +5047,7 @@
       setText(document.getElementById('media-play-lbl'), isPlaying ? 'Dừng lại' : 'Phát ngay');
 
       loadMediaArtwork(!!media.has_thumb, media.thumb_rev || 0);
+      applyMediaAccent((media.has_thumb && media.accent_hex) ? media.accent_hex : '');
       updateMediaCardClasses();
       renderTimelineProgress();
       syncStatefulDeckKeys();
