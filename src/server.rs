@@ -1,7 +1,10 @@
 use crate::adb_bridge::AdbStatus;
 use crate::audio::{apply_audio_control, list_audio_mixer, toggle_mic_mute, AudioControlReq};
 use crate::clipboard::{get_clipboard_snapshot, is_valid_http_url, set_clipboard_text};
-use crate::config::{app_root_dir, load_or_create_config, save_config, DeckPage, MobileUiConfig};
+use crate::config::{
+    app_root_dir, compute_session_token, load_or_create_config, save_config, DeckPage,
+    MobileUiConfig,
+};
 use crate::telemetry::{
     execute_media_command, is_media_action, read_system_snapshot, CpuSampler, GpuSampler,
     MediaCmd, MediaInfo, MediaThumbnail, MediaWatcher, SystemTelemetry, TelemetryHistory,
@@ -13,9 +16,9 @@ use crate::usb_video::{
 use crate::win_capture::{
     apply_caffeine_on_current_thread, attach_vdd_display, check_vdd_health, detach_vdd_display,
     ensure_vdd_display_60hz, get_vdd_display_state, handle_deck_action, handle_touch_input,
-    list_monitors, list_open_windows, lock_workstation, perform_window_action, preset_for,
-    shell_execute, sleep_pc, turn_off_monitors, GdiCapturer, HighResTimerGuard, MonitorDesc,
-    VddDisplayState, VddHealth,
+    list_monitors, list_open_windows, lock_workstation, normalize_open_url, perform_window_action,
+    preset_for, shell_execute, sleep_pc, turn_off_monitors, GdiCapturer, HighResTimerGuard,
+    MonitorDesc, VddDisplayState, VddHealth,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -317,6 +320,8 @@ impl Drop for NativeVideoGuard {
 
 pub struct SharedEngine {
     pub pin: RwLock<String>,
+    auth_salt: String,
+    session_token: RwLock<String>,
     pub monitor_index: AtomicUsize,
     pub preferred_monitor: AtomicUsize,
     pub quality: RwLock<String>,
@@ -377,9 +382,13 @@ impl SharedEngine {
         init_tele.caffeine = false;
 
         let (input_tx, input_rx) = std::sync::mpsc::channel::<InputJob>();
+        let auth_salt = load_or_create_config(&app_root_dir()).auth_salt;
+        let init_session_token = compute_session_token(&auth_salt, &pin);
 
         let eng = Arc::new(Self {
             pin: RwLock::new(pin),
+            auth_salt,
+            session_token: RwLock::new(init_session_token),
             monitor_index: AtomicUsize::new(clamped),
             preferred_monitor: AtomicUsize::new(monitor_index),
             quality: RwLock::new(quality),
@@ -544,8 +553,14 @@ impl SharedEngine {
         self.media_thumb.read().unwrap().clone()
     }
 
+    pub fn current_session_token(&self) -> String {
+        self.session_token.read().unwrap().clone()
+    }
+
     pub fn set_pin(&self, new_pin: String) {
+        let new_token = compute_session_token(&self.auth_salt, &new_pin);
         *self.pin.write().unwrap() = new_pin;
+        *self.session_token.write().unwrap() = new_token;
         if let Ok(mut map) = self.auth_failures.lock() {
             map.clear();
         }
@@ -637,7 +652,7 @@ impl SharedEngine {
             return false;
         }
         let expected = self.pin.read().unwrap().clone();
-        if candidate_pin.trim() == expected {
+        if ct_eq(candidate_pin.trim(), &expected) {
             self.clear_auth_failure(ip);
             true
         } else {
@@ -929,6 +944,9 @@ impl SharedEngine {
                 return;
             }
         }
+        if act.trim().starts_with("open:") && !is_allowed_remote_open(act, &self.get_ui_config()) {
+            return;
+        }
         handle_deck_action(act);
     }
 
@@ -1139,8 +1157,253 @@ fn client_ip(addr: SocketAddr, headers: &HeaderMap) -> IpAddr {
     addr.ip()
 }
 
-fn make_pin_cookie(pin: &str) -> String {
-    format!("ipad_pin={}; Path=/; Max-Age=2592000; SameSite=Lax", pin)
+/// Constant-time byte comparison to prevent timing side-channels on PIN and session token checks.
+pub fn ct_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let max_len = ab.len().max(bb.len());
+    let mut diff = ab.len() ^ bb.len();
+    for i in 0..max_len {
+        let x = if i < ab.len() { ab[i] } else { 0 };
+        let y = if i < bb.len() { bb[i] } else { 0 };
+        diff |= (x ^ y) as usize;
+    }
+    diff == 0
+}
+
+fn is_https_request(headers: &HeaderMap) -> bool {
+    if let Some(proto) = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+    {
+        if proto.trim().eq_ignore_ascii_case("https") {
+            return true;
+        }
+    }
+    if let Some(cf_vis) = headers.get("cf-visitor").and_then(|v| v.to_str().ok()) {
+        if cf_vis.to_ascii_lowercase().contains("https") {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn make_session_cookie(token: &str, is_https: bool) -> String {
+    if is_https {
+        format!(
+            "sd_session={}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure",
+            token
+        )
+    } else {
+        format!(
+            "sd_session={}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax",
+            token
+        )
+    }
+}
+
+fn make_expire_legacy_pin_cookie() -> &'static str {
+    "ipad_pin=; Path=/; Max-Age=0; SameSite=Lax"
+}
+
+fn append_session_cookies(resp: &mut Response, token: &str, is_https: bool) {
+    let sess = make_session_cookie(token, is_https);
+    if let Ok(hv) = header::HeaderValue::from_str(&sess) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if let Ok(hv) = header::HeaderValue::from_str(make_expire_legacy_pin_cookie()) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+}
+
+fn split_authority_host_port(authority: &str) -> Option<(String, Option<u16>)> {
+    let a = authority.trim();
+    if a.is_empty() || a.contains('@') || a.chars().any(|c| c.is_whitespace()) {
+        return None;
+    }
+    if a.starts_with('[') {
+        let close = a.find(']')?;
+        let host = a[1..close].to_ascii_lowercase();
+        if host.is_empty() {
+            return None;
+        }
+        let rest = &a[close + 1..];
+        if rest.is_empty() {
+            return Some((host, None));
+        }
+        let port_str = rest.strip_prefix(':')?;
+        let port = port_str.parse::<u16>().ok()?;
+        return Some((host, Some(port)));
+    }
+    if let Some((h, p)) = a.rsplit_once(':') {
+        if h.is_empty() || h.contains(':') {
+            return None;
+        }
+        let port = p.parse::<u16>().ok()?;
+        Some((h.to_ascii_lowercase(), Some(port)))
+    } else {
+        Some((a.to_ascii_lowercase(), None))
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+/// Prevent Cross-Site WebSocket Hijacking (CSWSH) and cross-origin CSRF on mutating endpoints.
+/// - Absent `Origin` header (native iOS/Android/curl) is allowed.
+/// - Present `Origin` MUST be `http://` or `https://` matching the `Host` header case-insensitively
+///   (exact host:port, default scheme port match, or loopback alias `localhost`/`127.0.0.1`/`[::1]` on the same port).
+pub fn check_origin_safe(headers: &HeaderMap) -> bool {
+    let Some(origin_hv) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let Ok(origin_raw) = origin_hv.to_str() else {
+        return false;
+    };
+    let origin = origin_raw.trim();
+    if origin.is_empty() || origin.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    let origin_lower = origin.to_ascii_lowercase();
+    let (rest, origin_default_port) = if origin_lower.starts_with("https://") {
+        (&origin[8..], 443u16)
+    } else if origin_lower.starts_with("http://") {
+        (&origin[7..], 80u16)
+    } else {
+        return false;
+    };
+    let origin_auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let Some((o_host, o_port_opt)) = split_authority_host_port(origin_auth) else {
+        return false;
+    };
+
+    let Some(host_raw) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let host_auth = host_raw.trim();
+    if origin_auth.eq_ignore_ascii_case(host_auth) {
+        return true;
+    }
+    let Some((h_host, h_port_opt)) = split_authority_host_port(host_auth) else {
+        return false;
+    };
+
+    let o_port = o_port_opt.unwrap_or(origin_default_port);
+    let ports_match = match h_port_opt {
+        Some(hp) => o_port == hp,
+        None => o_port == origin_default_port,
+    };
+    if !ports_match {
+        return false;
+    }
+    o_host == h_host || (is_loopback_host(&o_host) && is_loopback_host(&h_host))
+}
+
+fn is_builtin_safe_open_target(target_trimmed: &str) -> bool {
+    matches!(
+        target_trimmed.to_ascii_lowercase().as_str(),
+        "explorer.exe"
+            | "wt.exe"
+            | "calc.exe"
+            | "notepad.exe"
+            | "ms-settings:"
+            | "ms-settings:display"
+            | "taskmgr.exe"
+    )
+}
+
+fn action_contains_exact_open(configured_action: &str, open_canonical: &str) -> bool {
+    let trimmed = configured_action.trim();
+    if let Some(t) = trimmed.strip_prefix("open:") {
+        let cand = format!("open:{}", t.trim());
+        if cand.eq_ignore_ascii_case(open_canonical) {
+            return true;
+        }
+    } else if let Some(steps) = trimmed.strip_prefix("macro:") {
+        for step in steps.split(';').take(12) {
+            if let Some(t) = step.trim().strip_prefix("open:") {
+                let cand = format!("open:{}", t.trim());
+                if cand.eq_ignore_ascii_case(open_canonical) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Validate whether an `open:<target>` deck action is safe to execute/store from remote HTTP/WS clients:
+/// 1. Any valid `http://` / `https://` URL (or bare web domain normalizing to `https://`).
+/// 2. Safe built-in Windows utilities (`explorer.exe`, `wt.exe`, `calc.exe`, `notepad.exe`, `ms-settings:`, `ms-settings:display`, `taskmgr.exe`).
+/// 3. Any exact `open:<target>` ALREADY configured locally in the host's `ui_config` (`buttons` / `deck_pages`).
+/// Blocks arbitrary remote `open:powershell.exe`, `open:cmd.exe`, or unconfigured executable injection!
+pub fn is_allowed_remote_open(action: &str, ui_cfg: &MobileUiConfig) -> bool {
+    let trimmed = action.trim();
+    let Some(target_raw) = trimmed.strip_prefix("open:") else {
+        return true;
+    };
+    let target = target_raw.trim();
+    if target.is_empty() {
+        return false;
+    }
+    if normalize_open_url(target).is_some() {
+        return true;
+    }
+    if is_builtin_safe_open_target(target) {
+        return true;
+    }
+    let canonical = format!("open:{}", target);
+    for btn in &ui_cfg.buttons {
+        if action_contains_exact_open(&btn.action, &canonical) {
+            return true;
+        }
+    }
+    for page in &ui_cfg.deck_pages {
+        for btn in &page.buttons {
+            if action_contains_exact_open(&btn.action, &canonical) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Validate any remote deck action (including every step inside `macro:`) against the `open:` security policy.
+pub fn is_allowed_remote_action(action: &str, ui_cfg: &MobileUiConfig) -> bool {
+    let trimmed = action.trim();
+    if trimmed.starts_with("open:") {
+        return is_allowed_remote_open(trimmed, ui_cfg);
+    }
+    if let Some(steps) = trimmed.strip_prefix("macro:") {
+        for step in steps.split(';').take(12) {
+            let st = step.trim();
+            if st.starts_with("open:") && !is_allowed_remote_open(st, ui_cfg) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn extract_auth_cookies<'a>(headers: &'a HeaderMap) -> (Option<&'a str>, Option<&'a str>) {
+    let mut sd_session: Option<&'a str> = None;
+    let mut legacy_pin: Option<&'a str> = None;
+    if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for part in cookie_hdr.split(';') {
+            let kv = part.trim();
+            if let Some(val) = kv.strip_prefix("sd_session=") {
+                if sd_session.is_none() {
+                    sd_session = Some(val.trim());
+                }
+            } else if let Some(val) = kv.strip_prefix("ipad_pin=") {
+                if legacy_pin.is_none() {
+                    legacy_pin = Some(val.trim());
+                }
+            }
+        }
+    }
+    (sd_session, legacy_pin)
 }
 
 fn check_auth(
@@ -1149,22 +1412,51 @@ fn check_auth(
     headers: &HeaderMap,
     query: &HashMap<String, String>,
 ) -> bool {
-    let expected = eng.pin.read().unwrap().clone();
-    if let Some(p) = query.get("pin") {
-        if p == &expected {
+    let ip = client_ip(addr, headers);
+    let expected_pin = eng.pin.read().unwrap().clone();
+    let expected_tok = eng.current_session_token();
+    let (sd_session, legacy_pin) = extract_auth_cookies(headers);
+
+    // 1. Check opaque HttpOnly `sd_session` cookie first (constant-time, rate-limit enforced)
+    if let Some(tok) = sd_session {
+        if eng.check_rate_limit(ip).is_some() {
+            return false;
+        }
+        if ct_eq(tok, &expected_tok) {
+            eng.clear_auth_failure(ip);
             return true;
         }
     }
-    if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
-        for part in cookie_hdr.split(';') {
-            let kv = part.trim();
-            if let Some(val) = kv.strip_prefix("ipad_pin=") {
-                if val.trim() == expected {
-                    return true;
-                }
+
+    // 2. Check `?pin=` query param (STRICTLY rate-limited: locks out IP after 5 failures!)
+    if let Some(p) = query.get("pin") {
+        if eng.check_rate_limit(ip).is_some() {
+            return false;
+        }
+        if ct_eq(p.trim(), &expected_pin) {
+            eng.clear_auth_failure(ip);
+            return true;
+        }
+        eng.record_auth_failure(ip);
+        return false;
+    }
+
+    // 3. Graceful legacy migration for `ipad_pin=` cookie (constant-time, records failures!)
+    if let Some(lpin) = legacy_pin {
+        if !lpin.is_empty() {
+            if eng.check_rate_limit(ip).is_some() {
+                return false;
             }
+            if ct_eq(lpin, &expected_pin) {
+                eng.clear_auth_failure(ip);
+                return true;
+            }
+            eng.record_auth_failure(ip);
+            return false;
         }
     }
+
+    // 4. Direct local USB/loopback (not reverse-proxied) allows zero-PIN access
     if addr.ip().is_loopback()
         && !headers.contains_key("cf-connecting-ip")
         && !headers.contains_key("x-forwarded-for")
@@ -1214,6 +1506,13 @@ async fn route_auth(
     headers: HeaderMap,
     Json(body): Json<AuthReq>,
 ) -> Response {
+    if !check_origin_safe(&headers) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"ok": false, "error": "origin_forbidden"})),
+        )
+            .into_response();
+    }
     let ip = client_ip(addr, &headers);
     if let Some(retry_after) = eng.check_rate_limit(ip) {
         return (
@@ -1227,13 +1526,11 @@ async fn route_auth(
             .into_response();
     }
     let expected = eng.pin.read().unwrap().clone();
-    if body.pin.trim() == expected {
+    if ct_eq(body.pin.trim(), &expected) {
         eng.clear_auth_failure(ip);
         let mut resp = Json(serde_json::json!({"ok": true})).into_response();
-        let cookie = make_pin_cookie(&expected);
-        if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
-            resp.headers_mut().insert(header::SET_COOKIE, hv);
-        }
+        let tok = eng.current_session_token();
+        append_session_cookies(&mut resp, &tok, is_https_request(&headers));
         return resp;
     }
     let remaining = eng.record_auth_failure(ip);
@@ -1262,13 +1559,11 @@ async fn route_index(
     let ip = client_ip(addr, &headers);
     let expected = eng.pin.read().unwrap().clone();
     if let Some(p) = query.get("pin") {
-        if eng.check_rate_limit(ip).is_none() && p == &expected {
+        if eng.check_rate_limit(ip).is_none() && ct_eq(p.trim(), &expected) {
             eng.clear_auth_failure(ip);
             let mut resp = Html(INDEX_HTML).into_response();
-            let cookie = make_pin_cookie(&expected);
-            if let Ok(hv) = header::HeaderValue::from_str(&cookie) {
-                resp.headers_mut().insert(header::SET_COOKIE, hv);
-            }
+            let tok = eng.current_session_token();
+            append_session_cookies(&mut resp, &tok, is_https_request(&headers));
             return resp;
         }
         eng.record_auth_failure(ip);
@@ -1277,7 +1572,14 @@ async fn route_index(
     if !check_auth(&eng, addr, &headers, &query) {
         return Html(LOGIN_HTML).into_response();
     }
-    Html(INDEX_HTML).into_response()
+    let mut resp = Html(INDEX_HTML).into_response();
+    // Gracefully migrate legacy `ipad_pin` cookies to opaque HttpOnly `sd_session`
+    let (sd_session, legacy_pin) = extract_auth_cookies(&headers);
+    if sd_session.is_none() && legacy_pin.map(|v| !v.is_empty()).unwrap_or(false) {
+        let tok = eng.current_session_token();
+        append_session_cookies(&mut resp, &tok, is_https_request(&headers));
+    }
+    resp
 }
 
 async fn route_icon() -> Response {
@@ -1367,7 +1669,7 @@ async fn route_audio_control(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<AudioControlReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let snap = tokio::task::spawn_blocking(move || apply_audio_control(body))
@@ -1413,7 +1715,7 @@ async fn route_clipboard_post(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<ClipboardPostReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let text_for_clip = body.text.clone();
@@ -1559,7 +1861,7 @@ async fn route_config(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     if let Some(m) = query.get("monitor").and_then(|s| s.parse::<usize>().ok()) {
@@ -1578,7 +1880,7 @@ async fn route_input(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let mon = eng
@@ -1631,7 +1933,7 @@ async fn route_deck_pages_post(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<DeckPagesReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     if body.pages.is_empty() || body.pages.len() > 8 {
@@ -1642,21 +1944,34 @@ async fn route_deck_pages_post(
             .into_response();
     }
     let pages = body.pages;
-    let ui_cfg = tokio::task::spawn_blocking(move || {
+    let res = tokio::task::spawn_blocking(move || -> Result<MobileUiConfig, &'static str> {
         let root = app_root_dir();
         let mut cfg = load_or_create_config(&root);
+        let existing_ui = cfg.mobile_ui_config();
+        for page in &pages {
+            for btn in &page.buttons {
+                if !is_allowed_remote_action(&btn.action, &existing_ui) {
+                    return Err("Không cho phép thêm lệnh mở ứng dụng hệ thống mới từ xa.");
+                }
+            }
+        }
         cfg.deck_pages = pages;
         cfg.normalize_deck_pages();
         save_config(&root, &cfg);
-        cfg.mobile_ui_config()
+        Ok(cfg.mobile_ui_config())
     })
     .await;
 
-    match ui_cfg {
-        Ok(ui) => {
+    match res {
+        Ok(Ok(ui)) => {
             eng.set_ui_config(ui.clone());
             Json(serde_json::json!({"ok": true, "ui_config": ui})).into_response()
         }
+        Ok(Err(msg)) => (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"ok": false, "error": msg})),
+        )
+            .into_response(),
         Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({"ok": false, "error": "Không lưu được danh sách trang."})),
@@ -1672,7 +1987,7 @@ async fn route_dashboard_style_post(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<DashboardStyleReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let ui_cfg = tokio::task::spawn_blocking(move || {
@@ -1747,7 +2062,7 @@ async fn route_system_quick(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<SystemQuickReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let act = body.action.trim().to_string();
@@ -1841,7 +2156,7 @@ async fn route_windows_action(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<WindowActionReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
     let mons = eng.monitors_cache.read().unwrap().clone();
@@ -1860,8 +2175,15 @@ async fn route_deck(
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<DeckReq>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
+    }
+    if !is_allowed_remote_action(&body.action, &eng.get_ui_config()) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"ok": false, "error": "Lệnh open: này không được phép thực thi từ xa."})),
+        )
+            .into_response();
     }
     eng.enqueue_deck(body.action);
     Json(serde_json::json!({"ok": true})).into_response()
@@ -1874,7 +2196,7 @@ async fn route_ws(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return StatusCode::FORBIDDEN.into_response();
     }
     // USB / local clients have <2ms RTT: tight in-flight window prevents multi-frame queue lag!
@@ -1992,7 +2314,9 @@ async fn handle_ws_client(
                         }
                         "deck" => {
                             if let Some(act) = val.get("action").and_then(|v| v.as_str()) {
-                                eng_recv.enqueue_deck(act.to_string());
+                                if is_allowed_remote_action(act, &eng_recv.get_ui_config()) {
+                                    eng_recv.enqueue_deck(act.to_string());
+                                }
                             }
                         }
                         "config" => {
@@ -2184,7 +2508,7 @@ async fn route_ws_h264(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if !check_auth(&eng, addr, &headers, &query) {
+    if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return StatusCode::FORBIDDEN.into_response();
     }
     if eng.h264_broadcaster.resolve_ffmpeg().is_none() {
@@ -2469,4 +2793,182 @@ async fn handle_ws_h264_client(
         _ = &mut send_task => { recv_task.abort(); }
     }
     drop(sub_handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{DashboardConfig, DeckButton};
+
+    fn headers_with(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(
+                header::HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                header::HeaderValue::from_str(v).unwrap(),
+            );
+        }
+        h
+    }
+
+    fn dummy_ui_config() -> MobileUiConfig {
+        MobileUiConfig {
+            theme: "obsidian".to_string(),
+            buttons: vec![DeckButton {
+                label: "Custom App".into(),
+                sub: "Local".into(),
+                icon: "sparkle".into(),
+                accent: "sys".into(),
+                action: "open:D:\\Tools\\MyTrustedApp.exe".into(),
+            }],
+            deck_pages: vec![DeckPage {
+                name: "Trang 1".into(),
+                buttons: vec![DeckButton {
+                    label: "Page App".into(),
+                    sub: "Local".into(),
+                    icon: "code".into(),
+                    accent: "sys".into(),
+                    action: "open:C:\\Program Files\\Editor\\editor.exe".into(),
+                }],
+            }],
+            dashboard: DashboardConfig::default(),
+        }
+    }
+
+    #[test]
+    fn test_check_origin_safe() {
+        // Missing Origin (native iOS/Android/curl) is allowed
+        assert!(check_origin_safe(&headers_with(&[("host", "127.0.0.1:8585")])));
+        // Exact match is allowed
+        assert!(check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "http://127.0.0.1:8585"),
+        ])));
+        assert!(check_origin_safe(&headers_with(&[
+            ("host", "stream.example.com"),
+            ("origin", "https://stream.example.com"),
+        ])));
+        // Loopback alias on identical port is allowed
+        assert!(check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "http://localhost:8585"),
+        ])));
+        // External CSWSH origins are rejected
+        assert!(!check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "https://evil.com"),
+        ])));
+        assert!(!check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "http://localhost:3000"),
+        ])));
+        assert!(!check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "null"),
+        ])));
+        assert!(!check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "http://127.0.0.1@evil.com:8585"),
+        ])));
+        assert!(!check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("origin", "http://127.0.0.1.evil.com:8585"),
+        ])));
+    }
+
+    #[test]
+    fn test_ct_eq_and_session_cookie_flags() {
+        assert!(ct_eq("654321", "654321"));
+        assert!(!ct_eq("654321", "654322"));
+        assert!(!ct_eq("654321", "65432"));
+        assert!(!ct_eq("", "1"));
+
+        let c_http = make_session_cookie("abcdef0123456789", false);
+        assert!(c_http.starts_with("sd_session=abcdef0123456789;"));
+        assert!(c_http.contains("HttpOnly"));
+        assert!(c_http.contains("SameSite=Lax"));
+        assert!(!c_http.contains("; Secure"));
+
+        let c_https = make_session_cookie("abcdef0123456789", true);
+        assert!(c_https.contains("HttpOnly"));
+        assert!(c_https.contains("SameSite=Lax"));
+        assert!(c_https.contains("; Secure"));
+    }
+
+    #[test]
+    fn test_check_auth_rate_limits_query_pin_and_verifies_session() {
+        let eng = SharedEngine::new(
+            "654321".to_string(),
+            0,
+            "hd".to_string(),
+            "ultra_60".to_string(),
+            dummy_ui_config(),
+        );
+        let lan_peer: SocketAddr = "192.168.1.77:51234".parse().unwrap();
+        let empty_hdrs = HeaderMap::new();
+        let mut bad_q = HashMap::new();
+        bad_q.insert("pin".to_string(), "000000".to_string());
+        let mut good_q = HashMap::new();
+        good_q.insert("pin".to_string(), "654321".to_string());
+
+        // 5 wrong ?pin= attempts trigger 30s lockout
+        for _ in 0..5 {
+            assert!(!check_auth(&eng, lan_peer, &empty_hdrs, &bad_q));
+        }
+        // 6th attempt even with the REAL PIN must now be denied by rate limiter!
+        assert!(!check_auth(&eng, lan_peer, &empty_hdrs, &good_q));
+
+        // Fresh LAN peer can authenticate via HttpOnly `sd_session` cookie
+        let peer2: SocketAddr = "192.168.1.88:51234".parse().unwrap();
+        let tok1 = eng.current_session_token();
+        let cookie_hdr = headers_with(&[("cookie", &format!("sd_session={}", tok1))]);
+        assert!(check_auth(&eng, peer2, &cookie_hdr, &HashMap::new()));
+
+        // Rotating PIN immediately revokes the old session token and accepts the new token
+        eng.set_pin("987654".to_string());
+        let tok2 = eng.current_session_token();
+        assert_ne!(tok1, tok2);
+        assert!(!check_auth(&eng, peer2, &cookie_hdr, &HashMap::new()));
+        let cookie_hdr2 = headers_with(&[("cookie", &format!("sd_session={}", tok2))]);
+        assert!(check_auth(&eng, peer2, &cookie_hdr2, &HashMap::new()));
+
+        // Direct loopback without ?pin= still works for USB/ADB zero-PIN flow
+        let loopback_peer: SocketAddr = "127.0.0.1:40000".parse().unwrap();
+        assert!(check_auth(&eng, loopback_peer, &empty_hdrs, &HashMap::new()));
+
+        eng.request_stop();
+    }
+
+    #[test]
+    fn test_is_allowed_remote_open() {
+        let ui = dummy_ui_config();
+
+        // Blocks arbitrary executables, shells, scripts, and macro-wrapped open: injection
+        assert!(!is_allowed_remote_open("open:powershell.exe", &ui));
+        assert!(!is_allowed_remote_open("open:cmd.exe", &ui));
+        assert!(!is_allowed_remote_open("open:C:\\Windows\\System32\\cmd.exe", &ui));
+        assert!(!is_allowed_remote_open("open:evil.bat", &ui));
+        assert!(!is_allowed_remote_open("open:script.ps1", &ui));
+        assert!(!is_allowed_remote_open("open:file:///C:/Windows/System32/calc.exe", &ui));
+        assert!(!is_allowed_remote_action("macro:copy;open:powershell.exe", &ui));
+
+        // Allows valid HTTP/HTTPS URLs and bare web domains
+        assert!(is_allowed_remote_open("open:https://youtube.com", &ui));
+        assert!(is_allowed_remote_open("open:http://192.168.1.1:8080/dash", &ui));
+        assert!(is_allowed_remote_open("open:github.com", &ui));
+
+        // Allows safe built-in utilities
+        assert!(is_allowed_remote_open("open:explorer.exe", &ui));
+        assert!(is_allowed_remote_open("open:wt.exe", &ui));
+        assert!(is_allowed_remote_open("open:calc.exe", &ui));
+        assert!(is_allowed_remote_open("open:notepad.exe", &ui));
+        assert!(is_allowed_remote_open("open:ms-settings:display", &ui));
+        assert!(is_allowed_remote_open("open:taskmgr.exe", &ui));
+
+        // Allows locally configured custom deck buttons, rejects unconfigured ones
+        assert!(is_allowed_remote_open("open:D:\\Tools\\MyTrustedApp.exe", &ui));
+        assert!(is_allowed_remote_open("open:C:\\Program Files\\Editor\\editor.exe", &ui));
+        assert!(!is_allowed_remote_open("open:D:\\Tools\\OtherApp.exe", &ui));
+        assert!(is_allowed_remote_action("macro:copy;wait:100;open:https://youtube.com", &ui));
+    }
 }

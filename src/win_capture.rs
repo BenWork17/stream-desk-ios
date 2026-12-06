@@ -990,6 +990,64 @@ fn parse_vk_token(tok: &str) -> Option<u16> {
     }
 }
 
+/// Validate and normalize an HTTP/HTTPS URL (or bare web domain such as `youtube.com`)
+/// for `open:` deck actions. Returns `None` for executables, file paths, or non-HTTP schemes.
+pub fn normalize_open_url(target: &str) -> Option<String> {
+    let t = target.trim();
+    if t.is_empty() || t.len() > 2048 {
+        return None;
+    }
+    if t.bytes().any(|b| b < 0x20 || b == 0x7F || b == b'\\' || b == b'"' || b == b'\'')
+        || t.chars().any(|c| c.is_whitespace())
+    {
+        return None;
+    }
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        let rest = if lower.starts_with("https://") {
+            &t[8..]
+        } else {
+            &t[7..]
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.is_empty() || authority.starts_with('.') || authority.contains('@') {
+            return None;
+        }
+        return Some(t.to_string());
+    }
+    // Reject any other scheme or drive letter (file://, javascript:, ms-msdt:, C:/...)
+    if t.contains("://") || t.contains(':') {
+        return None;
+    }
+    let host = t.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty()
+        || !host.contains('.')
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.starts_with('-')
+        || host.ends_with('-')
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return None;
+    }
+    let tld = host.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if tld.len() < 2 || !tld.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    // Block Windows executable/script file extensions from being treated as bare web domains
+    const BLOCKED_EXTS: &[&str] = &[
+        "exe", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "msi", "msp", "scr", "pif",
+        "lnk", "hta", "msc", "cpl", "reg", "dll", "jar", "wsf", "wsh", "inf", "sys", "drv", "ocx",
+        "py", "sh",
+    ];
+    if BLOCKED_EXTS.contains(&tld.as_str()) {
+        return None;
+    }
+    Some(format!("https://{}", t))
+}
+
 pub fn handle_deck_action(action: &str) {
     let trimmed = action.trim();
     if let Some(combo) = trimmed.strip_prefix("hotkey:") {
@@ -1002,16 +1060,7 @@ pub fn handle_deck_action(action: &str) {
     if let Some(target) = trimmed.strip_prefix("open:") {
         let t = target.trim();
         if !t.is_empty() {
-            let normalized = if !t.contains("://")
-                && !t.contains('\\')
-                && !t.ends_with(".exe")
-                && !t.ends_with(':')
-                && t.contains('.')
-            {
-                format!("https://{}", t)
-            } else {
-                t.to_string()
-            };
+            let normalized = normalize_open_url(t).unwrap_or_else(|| t.to_string());
             shell_execute("open", &normalized, "", "");
         }
         return;

@@ -6597,6 +6597,11 @@
           moveLabel = '↙ Màn 1';
         }
 
+        var safeHwnd = parseInt(w.hwnd, 10);
+        if (isNaN(safeHwnd)) safeHwnd = 0;
+        var safeDisp = parseInt(targetDisp, 10);
+        if (isNaN(safeDisp)) safeDisp = 0;
+
         html += '<div class="win-item">';
         html += '<div class="win-top">';
         html += '<div class="win-info"><div class="win-title">' + escapeHtml(w.title || 'Cửa sổ') + '</div>';
@@ -6604,15 +6609,15 @@
         html += '<span class="win-mon-badge">' + escapeHtml(monBadge) + '</span>';
         html += '</div>';
         html += '<div class="win-actions">';
-        html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'focus\', null)">Mở</button>';
-        html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'snap_left\', null)">◧ Trái</button>';
-        html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'snap_right\', null)">◨ Phải</button>';
+        html += '<button type="button" class="win-btn" data-hwnd="' + safeHwnd + '" data-wact="focus">Mở</button>';
+        html += '<button type="button" class="win-btn" data-hwnd="' + safeHwnd + '" data-wact="snap_left">◧ Trái</button>';
+        html += '<button type="button" class="win-btn" data-hwnd="' + safeHwnd + '" data-wact="snap_right">◨ Phải</button>';
         if (mons.length >= 2) {
-          html += '<button class="win-btn primary" onclick="runWindowAction(' + w.hwnd + ', \'move_to_display\', ' + targetDisp + ')">' + escapeHtml(moveLabel) + '</button>';
+          html += '<button type="button" class="win-btn primary" data-hwnd="' + safeHwnd + '" data-wact="move_to_display" data-wdisp="' + safeDisp + '">' + escapeHtml(moveLabel) + '</button>';
         } else {
-          html += '<button class="win-btn" onclick="runWindowAction(' + w.hwnd + ', \'maximize\', null)">Phóng to</button>';
+          html += '<button type="button" class="win-btn" data-hwnd="' + safeHwnd + '" data-wact="maximize">Phóng to</button>';
         }
-        html += '<button class="win-btn danger" onclick="runWindowAction(' + w.hwnd + ', \'close\', null)" title="Đóng cửa sổ">✕</button>';
+        html += '<button type="button" class="win-btn danger" data-hwnd="' + safeHwnd + '" data-wact="close" title="Đóng cửa sổ">✕</button>';
         html += '</div></div>';
       }
       listEl.innerHTML = html;
@@ -6680,6 +6685,25 @@
       if (modal) {
         modal.addEventListener('click', function (e) {
           if (e.target === modal) closePcDrawer();
+        }, false);
+      }
+      var winList = document.getElementById('pc-win-list');
+      if (winList) {
+        winList.addEventListener('click', function (e) {
+          var el = e.target;
+          while (el && el !== winList) {
+            if (el.getAttribute && el.getAttribute('data-wact')) {
+              var hwndVal = parseInt(el.getAttribute('data-hwnd'), 10);
+              var actVal = el.getAttribute('data-wact');
+              var dispRaw = el.getAttribute('data-wdisp');
+              var dispVal = (dispRaw !== null && dispRaw !== '') ? parseInt(dispRaw, 10) : null;
+              if (!isNaN(hwndVal) && actVal) {
+                runWindowAction(hwndVal, actVal, (dispVal !== null && !isNaN(dispVal)) ? dispVal : null);
+              }
+              return;
+            }
+            el = el.parentNode;
+          }
         }, false);
       }
       window.addEventListener('keydown', function (e) {
