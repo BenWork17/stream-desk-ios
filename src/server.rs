@@ -776,7 +776,7 @@ impl SharedEngine {
         let vdd_on = self
             .vdd_display_state
             .read()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .map(|s| s.attached)
             .unwrap_or(false);
         let updated = {

@@ -587,14 +587,16 @@ pub fn run_wgc_nv12_pump<W: Write + Send + 'static>(
         loop {
             let maybe_buf: Option<Vec<u8>> = {
                 let (lock, cv) = &*pipe_wr_shared;
-                let mut slot = lock.lock().unwrap();
+                let mut slot = lock.lock().unwrap_or_else(|e| e.into_inner());
                 if slot.pending.is_none() && !slot.closed && !stop_wr.load(Ordering::Relaxed) {
                     let wait = if tail_flushes > 0 {
                         Duration::from_millis(16)
                     } else {
                         Duration::from_millis(120)
                     };
-                    let (guard, _) = cv.wait_timeout(slot, wait).unwrap();
+                    let (guard, _) = cv
+                        .wait_timeout(slot, wait)
+                        .unwrap_or_else(|e| e.into_inner());
                     slot = guard;
                 }
                 if slot.closed || stop_wr.load(Ordering::Relaxed) {
@@ -652,13 +654,14 @@ pub fn run_wgc_nv12_pump<W: Write + Send + 'static>(
 
         {
             let (lock, cv) = &*signal;
-            if let Ok(mut ready) = lock.lock() {
-                if !*ready {
-                    let (guard, _) = cv.wait_timeout(ready, Duration::from_millis(80)).unwrap();
-                    ready = guard;
-                }
-                *ready = false;
+            let mut ready = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if !*ready {
+                let (guard, _) = cv
+                    .wait_timeout(ready, Duration::from_millis(80))
+                    .unwrap_or_else(|e| e.into_inner());
+                ready = guard;
             }
+            *ready = false;
         }
 
         if stop_flag.load(Ordering::Relaxed) {
