@@ -2,6 +2,11 @@
 /target/
 ios-app/build/
 
+# Compiled release binaries (distributed via GitHub Releases)
+StreamDeskIOS.exe
+*.ipa
+*.apk
+
 # Personal config with PIN & private tunnel tokens
 config.json
 *.log

@@ -1,55 +1,105 @@
-# StreamDesk iOS (Rust Native v3.1)
+# StreamDesk (v6.2.1)
 
-Ứng dụng Windows viết hoàn toàn bằng **Rust**, đóng gói thành **1 file `StreamDeskIOS.exe` duy nhất (~6 MB)** (không cần Python, không hiện cửa sổ CMD đen, chạy ngầm gọn dưới khay hệ thống Windows), biến **iPad (kể cả iPad Air 1 chạy iOS 12.5.8)** hoặc điện thoại thành **Màn hình phụ mở rộng 4:4:4 Retina** kiêm **Dashboard thông số Laptop & Stream Deck 2 trang vuốt ngang**, hỗ trợ cả **cáp trực tiếp Type-C to Lightning (< 2 ms, không cần mạng)** lẫn **Wi-Fi / Cloudflare Tunnel**!
+StreamDesk là bộ phần mềm biến iPad, iPhone và điện thoại hoặc máy tính bảng Android thành màn hình phụ 60-120 FPS kiêm bảng điều khiển Stream Deck cho máy tính Windows 10/11. Máy chủ Windows viết bằng Rust (biên dịch ra một tệp `StreamDeskIOS.exe` khoảng 8,6 MB, không cần runtime phụ trợ), kết nối trực tiếp qua cáp USB (độ trễ dưới 2 ms) hoặc mạng Wi-Fi cục bộ và đường hầm Internet.
 
-## Kết nối trực tiếp qua cáp Type-C to Lightning (v3.1)
-1. Đảm bảo Windows đã cài **iTunes** hoặc **Apple Devices** (có sẵn `Apple Mobile Device Service`).
-2. Tải file **`StreamDesk-iOS12.ipa`** từ mục [GitHub Releases](https://github.com/BenWork17/stream-desk-ios/releases) (tự động build sẵn trên macOS cho iOS 12.0+, gồm iPad Air 1) và cài lên iPad bằng **Sideloadly**.
-3. Cắm cáp **Type-C to Lightning** giữa PC và iPad ➔ mở **`StreamDeskIOS.exe`** (chọn chế độ **Cáp USB (Lightning)** hoặc bất kỳ chế độ nào) ➔ mở app **StreamDesk** trên iPad là tự kết nối tức thì không cần nhập PIN!
-   * *(Với iPhone / iPad bản có SIM: bật Điểm truy cập cá nhân qua USB là `StreamDeskIOS.exe` cũng tự nhận link USB Safari không cần cài `.ipa`.)*
+## Tải bản phát hành sẵn
 
-## Cài đặt & Chạy nhanh
-1. Nếu vừa clone repo mới từ GitHub, chạy 1 lần script tải bộ công cụ phụ trợ (`cloudflared.exe` & `VDD Control`):
+Tải cả ba gói biên dịch tự động tại mục [GitHub Releases](https://github.com/BenWork17/stream-desk-ios/releases):
+
+| Gói cài đặt | Thiết bị hỗ trợ | Kênh phát hành |
+|---|---|---|
+| `StreamDeskIOS.exe` (~8,6 MB) | Windows 10/11 64-bit | Release `windows-latest` |
+| `StreamDesk-iOS12.ipa` (~153 KB) | iPhone / iPad arm64 từ iOS 12.0 trở lên (gồm iPad Air 1 iOS 12.5.8) | Release `ios-latest` |
+| `StreamDesk-Android.apk` (~128 KB) | Điện thoại / máy tính bảng Android 7.0 đến 15 (`minSdk 24`, `targetSdk 35`) | Release `android-latest` |
+
+## Cài đặt và kết nối
+
+### Chuẩn bị máy chủ Windows
+
+1. Nếu clone mới từ mã nguồn, chạy một lần lệnh tải công cụ phụ trợ (`cloudflared.exe` và bộ điều khiển màn hình ảo VDD):
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\scripts\download-deps.ps1
    ```
-2. Nhấp đúp **`StreamDeskIOS.exe`** tại thư mục gốc để chạy.
+2. Mở `StreamDeskIOS.exe`. Ứng dụng tự sinh mã PIN 6 chữ số cố định cùng muối băm phiên trong `config.json`.
+3. Bấm nút **Mở Tường lửa** trong tab **Tổng quan** nếu dùng chế độ Wi-Fi cục bộ (mở TCP `8585`, TCP `8587` và UDP `8588`).
 
-## Tính năng nổi bật (v3.0)
-* **Stream Deck 2 trang vuốt ngang trên iPad / Mobile:**
-  * **Trang 1 — Dashboard (mở mặc định khi vào Stream Deck):** Hiển thị đồng hồ lớn kèm ngày tháng tiếng Việt, **thông số trực tiếp của laptop** (CPU %, RAM đang dùng / tổng GB, Pin & trạng thái sạc, thời gian hoạt động), và **trình phát nhạc hiện tại** (tự nhận diện Spotify, Edge, Chrome, YouTube… qua Windows GSMTC) kèm **3 nút Bài trước / Phát-Dừng / Qua bài** cùng thanh âm lượng nhanh.
-  * **Lướt sang phải ➔ Trang 2 — Stream Deck 16 phím:** Bàn phím điều khiển máy tính với bộ 22 biểu tượng SVG đồng bộ, tùy chỉnh trực tiếp từ Windows.
-* **Studio giao diện Windows thiết kế lại hoàn toàn:**
-  * Bố cục **Studio Workbench** với thanh điều hướng bên trái (4 mục: *Kết nối & Màn hình*, *Giao diện Mobile*, *Tùy chỉnh nút*, *Hệ thống & Màn ảo*) kèm bảng theo dõi thông số laptop trực tiếp.
-  * **Chọn Theme trên Windows — Đổi tức thì trên Mobile:** 6 bộ giao diện tinh chỉnh (*Obsidian Studio*, *Midnight Cobalt*, *Daylight Paper* sáng, *Forest Console*, *Rose Quartz*, *Amber Terminal*), xem trước trực tiếp khung iPad ngay trên app Windows và tùy chọn đồng bộ theme cho cả app Windows.
-  * **Trình tùy chỉnh 16 nút Stream Deck:** Bấm trực tiếp từng ô để đổi tên, chú thích, biểu tượng, màu điểm nhấn và gán hành động (21 phím tắt có sẵn, tổ hợp phím tự nhập `hotkey:CTRL+SHIFT+T`, hoặc mở ứng dụng/web `open:https://...`) — tự động lưu `config.json` và đồng bộ tức thì sang iPad qua WebSocket.
-* **Thu gọn chạy ngầm dưới khay hệ thống (System Tray):** Bấm **`✕`** hoặc **`Ẩn chạy ngầm`** để ẩn gọn khỏi màn hình và Taskbar mà **không ngắt kết nối iPad**.
-* **Chế độ `Siêu nét Max 4:4:4` (Retina 2K • 120Hz Engine):** Lấy mẫu màu `4:4:4` không nén màu giữ chữ nhỏ sắc nét, hỗ trợ độ phân giải gốc `2048 × 1536` cho iPad Air 1.
-* **Ghim Màn hình chính iPad 1 lần dùng vĩnh viễn:** Lưu cố định mã PIN 6 số trong `config.json`, hỗ trợ `LAN (.local)`, `ngrok Tĩnh`, `Cloudflare Domain cố định` và `Cloudflare nhanh`.
+### Kết nối iPhone và iPad (USB hoặc Wi-Fi)
 
-## Cấu trúc dự án
+1. Đảm bảo Windows đã cài **iTunes** hoặc **Apple Devices** để chạy `Apple Mobile Device Service` (`usbmuxd` trên `127.0.0.1:27015`).
+2. Cài `StreamDesk-iOS12.ipa` lên iPhone/iPad bằng Sideloadly, AltStore hoặc SideStore.
+3. Cắm cáp USB Type-C/Lightning rồi mở ứng dụng StreamDesk trên thiết bị để nhận luồng H.264 trực tiếp không cần nhập PIN, hoặc chọn máy PC từ danh sách quét LAN UDP `8588` rồi nhập mã PIN để truyền H.264 qua Wi-Fi (`SDVID02`).
+
+### Kết nối Android (USB ADB hoặc Wi-Fi)
+
+1. Bật **Gỡ lỗi USB (USB Debugging)** trên Android và cài `StreamDesk-Android.apk`.
+2. Cắm cáp USB vào máy tính: `StreamDeskIOS.exe` giao tiếp trực tiếp với ADB daemon trên `127.0.0.1:5037` để tự ánh xạ cổng `adb reverse` (`8585` và `8587`), hoặc kết nối qua Wi-Fi cùng mạng LAN.
+3. Không cần cài APK vẫn có thể mở trình duyệt Chrome Android tới `http://127.0.0.1:8585` (qua `adb reverse`) để nhận luồng H.264 60 FPS qua WebCodecs `VideoDecoder`.
+
+## Khả năng chính của hệ thống
+
+### Đường truyền màn hình phụ H.264 và WebCodecs
+
+Máy chủ chụp màn hình ảo thứ 3 bằng `Windows.Graphics.Capture` trên cùng bộ điều hợp GPU ưu tiên thấp (`-7`) nhằm giữ mượt tần số quét màn hình chính, sau đó phân phối một luồng nén phần cứng duy nhất qua `H264Broadcaster` tới cả ứng dụng gốc (`:8587`) và trình duyệt WebCodecs (`/ws-h264`). Hệ thống chọn `h264_d3d12va` (QVBR trên NVIDIA, VBR trên GPU khác) hoặc `h264_amf` (`vbr_peak` trên AMD) với chu kỳ GOP dài (`600` khung) để tránh giật mờ định kỳ, kèm đường dự phòng Smart Delta JPEG 4:4:4 cho Safari iOS 12.
+
+### Giao diện Windows PC Studio và Dashboard iPad/Web
+
+Ứng dụng máy tính dùng giao diện BankDash (chế độ Sáng làm mặc định, có nút chuyển nhanh Sáng/Tối trên thanh tiêu đề) gồm 4 tab: **Tổng quan**, **Tùy biến iPad**, **Bàn phím Deck** và **Hệ thống**. Khi đóng cửa sổ hoặc bấm **Ẩn khay**, toàn bộ luồng giao diện và theo dõi thông số ngừng làm mới ở mức 0% CPU khi không có thiết bị kết nối.
+
+Giao diện Web nhúng trong `src/web/index.html` giữ tương thích cú pháp ES5 và CSS cho iOS 12.5.8 WebKit, gồm 2 trang vuốt ngang:
+- Trang Dashboard hiển thị đồng hồ, 4 biểu đồ hiệu năng laptop thời gian thực (sóng vùng 30 mẫu cho CPU, RAM, GPU và đồng hồ vòng tròn cho Pin), khối điều khiển media nền video độ phân giải cao `1280×720` đủ khung (tự lấy ảnh gốc từ YouTube đối chiếu màu 16×9 với GSMTC) và thanh phím ghim đáy.
+- Trang Stream Deck hỗ trợ tối đa 8 trang phím 4×4, macro chuỗi lệnh (`macro:...;wait:...`), gõ nhanh văn bản (`text:...`), phím phản hồi trạng thái (tắt loa, tắt micro, phát/dừng, màn 3 ảo), bộ trộn âm lượng từng ứng dụng (WASAPI), đồng bộ clipboard 2 chiều, chế độ Trackpad + Pinch-to-Zoom 4×, và trình đẩy cửa sổ Windows thẳng sang màn hình phụ.
+
+### Cơ chế bảo mật
+
+Máy chủ kiểm tra header `Origin` trên `/ws`, `/ws-h264` và các route `POST` thay đổi trạng thái để chặn Cross-Site WebSocket Hijacking từ trang web ngoài. Xác thực PIN áp dụng so sánh thời gian hằng, giới hạn 5 lần sai khóa 30 giây trên cả `POST /api/auth` lẫn tham số `?pin=`, và phát cookie phiên `sd_session` có cờ `HttpOnly`, `SameSite=Lax` (kèm `Secure` khi đi qua HTTPS/Tunnel). Các lệnh `open:` không phải URL HTTP/HTTPS từ xa chỉ chạy nếu khớp danh sách an toàn hoặc đã được cấu hình cục bộ trên máy chủ.
+
+## Cấu trúc mã nguồn
+
 ```text
 stream-desk-ios/
-├── StreamDeskIOS.exe              # Ứng dụng Rust độc lập duy nhất (~6 MB)
-├── Cargo.toml                     # Cấu hình crate Rust v3.0
-├── scripts/download-deps.ps1      # Tự tải cloudflared.exe & VDD-Control khi clone mới
+├── Cargo.toml                         # Cấu hình crate Rust v6.2.1 (Thin LTO)
+├── .github/workflows/
+│   ├── ci-windows-rust.yml            # CI Windows: verify_ios12_web.py, cargo test, build release
+│   ├── build-ios-ipa.yml              # CI macOS: biên dịch StreamDesk-iOS12.ipa & đăng Release
+│   └── build-android-apk.yml          # CI Ubuntu: biên dịch StreamDesk-Android.apk & đăng Release
+├── scripts/
+│   ├── download-deps.ps1              # Tải cloudflared.exe và VDD-Control
+│   └── verify_ios12_web.py            # Kiểm định cú pháp ES5/CSS tương thích iOS 12.5.8 WebKit
 ├── src/
-│   ├── main.rs                    # Entry point Windows GUI & --self-test
-│   ├── config.rs                  # Lưu cố định PIN, Theme, 16 nút tùy chỉnh & chế độ mạng
-│   ├── telemetry.rs               # Đọc CPU/RAM/Pin Win32 & bài nhạc đang phát (GSMTC)
-│   ├── tray.rs                    # Biểu tượng chạy ngầm Windows System Tray (Win32 native)
-│   ├── win_capture.rs             # Win32 BitBlt BGRA + 48-tile 4:4:4 JPEG + SendInput/Hotkey
-│   ├── server.rs                  # Server axum + WebSocket broadcast live (Video, Theme, Telemetry)
-│   ├── gui.rs                     # Giao diện Studio Workbench (Theme Studio + Button Customizer)
+│   ├── main.rs                        # Điểm khởi chạy GUI, --self-test và --screenshot-tabs
+│   ├── config.rs                      # Lưu nguyên tử config.json, muối băm SHA-256, multi-page deck
+│   ├── server.rs                      # Máy chủ Axum HTTP/WS/WebCodecs, xác thực & kiểm tra Origin
+│   ├── telemetry.rs                   # Đọc CPU/RAM/GPU/Pin 30 mẫu, GSMTC & nâng cấp ảnh bìa HD
+│   ├── audio.rs                       # Bộ trộn âm thanh WASAPI theo ứng dụng và tắt micro
+│   ├── clipboard.rs                   # Đồng bộ clipboard 2 chiều UTF-16 với RAII guard
+│   ├── usb_mux.rs                     # Giao thức Apple usbmuxd (127.0.0.1:27015)
+│   ├── usb_video.rs                   # H264Broadcaster, TCP :8587 (SDVID01/02) & UDP :8588
+│   ├── wgc_capture.rs                 # Chụp màn hình Windows.Graphics.Capture ưu tiên GPU thấp
+│   ├── adb_bridge.rs                  # Giao thức ADB daemon (127.0.0.1:5037) tự chạy adb reverse
+│   ├── tray.rs                        # Biểu tượng khay hệ thống Windows Win32
+│   ├── ui_theme.rs                    # Hệ thống giao diện BankDash & bộ dựng mesh bo góc khử răng cưa
+│   ├── gui/                           # Ứng dụng PC Studio tách theo tab (mod, connect, themes, buttons, system)
+│   ├── win_capture/                   # GDI capture, nhập liệu FIFO, quản lý cửa sổ & VDD (RAII handles)
 │   └── web/
-│       ├── index.html             # Client iOS 12+ (Canvas Delta + 2-page Swipeable Dashboard/Deck)
-│       └── icon.png               # Apple Touch Icon 180x180 cho iPad
-└── docs/
-    └── conversation-history/      # Lịch sử cuộc hội thoại Antigravity xây dựng dự án
+│       ├── index.html                 # Ứng dụng Web/iPad (ES5/CSS an toàn cho iOS 12.5.8+)
+│       └── icon.png                   # Biểu tượng ứng dụng 180×180
+├── ios-app/                           # Ứng dụng Objective-C iOS 12.0+ (AVSampleBufferDisplayLayer/Renderer)
+└── android-app/                       # Ứng dụng Kotlin Android 7-15 (MediaCodec SurfaceView + WebView)
 ```
 
-## Biên dịch lại từ mã nguồn
-```powershell
-cargo build --release
-Copy-Item target\release\StreamDeskIOS.exe StreamDeskIOS.exe -Force
-```
+## Biên dịch và kiểm thử
+
+1. Chạy bộ kiểm định tương thích WebKit iOS 12.5.8:
+   ```powershell
+   python .\scripts\verify_ios12_web.py --self-test
+   ```
+2. Chạy toàn bộ unit test Rust và kiểm tra lint tĩnh:
+   ```powershell
+   cargo test --all-targets
+   cargo clippy --all-targets
+   ```
+3. Biên dịch bản phát hành Windows và chạy 12 bước tự kiểm tra hệ thống:
+   ```powershell
+   cargo build --release
+   Start-Process -FilePath .\target\release\StreamDeskIOS.exe -ArgumentList "--self-test" -Wait -PassThru
+   ```
