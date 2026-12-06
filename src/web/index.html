@@ -1159,6 +1159,7 @@
       -webkit-justify-content: space-between;
       justify-content: space-between;
       min-width: 0;
+      min-height: 0;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
     .tele-tile:last-child { margin-right: 0; }
@@ -1210,6 +1211,26 @@
       color: var(--ink-2);
       letter-spacing: 0.3px;
     }
+    .tile-val-inline {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.7px;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      white-space: nowrap;
+      margin-left: 6px;
+    }
+    .tile-meta-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: 5px;
+      min-width: 0;
+    }
     .tile-sub {
       font-size: 10.5px;
       font-weight: 500;
@@ -1217,39 +1238,169 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 56%;
+      max-width: 60%;
       text-align: right;
     }
-    .tile-val {
-      font-size: 27px;
+    .tile-meta-row .tile-sub {
+      text-align: left;
+      max-width: 62%;
+    }
+    .tile-peak {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      margin-left: 4px;
+    }
+    /* Live 30-Sample SVG Area Sparklines (CPU / RAM / GPU) */
+    .tile-chart-wrap {
+      position: relative;
+      -webkit-flex: 1;
+      flex: 1;
+      min-height: 46px;
+      margin-top: 7px;
+      overflow: visible;
+    }
+    .spark-amber  { color: var(--med-amber-fg); }
+    .spark-blue   { color: var(--med-blue-fg); }
+    .spark-rose   { color: var(--med-rose-fg); }
+    .spark-danger { color: var(--danger); }
+    .spark-amber  .spark-stop { stop-color: #ffc95c; }
+    .spark-blue   .spark-stop { stop-color: #6b93ff; }
+    .spark-rose   .spark-stop { stop-color: #ff8fb5; }
+    .spark-danger .spark-stop { stop-color: #fe5c73; }
+    .spark-svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+    .spark-grid {
+      stroke: var(--border-strong);
+      stroke-width: 1;
+      stroke-dasharray: 3 3;
+      opacity: 0.55;
+      vector-effect: non-scaling-stroke;
+    }
+    .spark-line {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+    .spark-dot {
+      position: absolute;
+      right: -3px;
+      top: 92%;
+      width: 7px;
+      height: 7px;
+      margin-top: -3.5px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 0 8px currentColor;
+      pointer-events: none;
+      -webkit-transition: top 0.3s ease;
+      transition: top 0.3s ease;
+    }
+    /* Battery Circular SVG Arc Ring Gauge (centered stack in studio, row in compact layouts) */
+    .bat-ring-body {
+      -webkit-flex: 1;
+      flex: 1;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      text-align: center;
+      margin-top: 4px;
+      min-height: 0;
+    }
+    .bat-ring-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      margin-right: 0;
+      margin-bottom: 6px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+    .bat-ring-svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .bat-ring-track {
+      fill: none;
+      stroke: var(--surface-2);
+      stroke-width: 6;
+    }
+    .bat-ring-prog {
+      fill: none;
+      stroke: var(--ok);
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-dasharray: 157.08;
+      stroke-dashoffset: 157.08;
+      -webkit-transition: stroke-dashoffset 0.45s ease, stroke 0.3s ease;
+      transition: stroke-dashoffset 0.45s ease, stroke 0.3s ease;
+    }
+    .bat-ring-prog.ok     { stroke: var(--ok); }
+    .bat-ring-prog.warn   { stroke: var(--warn); }
+    .bat-ring-prog.danger { stroke: var(--danger); }
+    .bat-ring-val {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      font-size: 16.5px;
       font-weight: 700;
-      letter-spacing: -0.8px;
+      letter-spacing: -0.5px;
       color: var(--ink);
       font-variant-numeric: tabular-nums;
-      line-height: 1.1;
-      margin: 5px 0 6px 0;
     }
-    .bar-track {
+    .bat-ring-meta {
+      min-width: 0;
       width: 100%;
-      height: 7px;
-      border-radius: 99px;
-      background: var(--surface-2);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+    }
+    .bat-meta-state {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      max-width: 100%;
+      white-space: nowrap;
       overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .bar-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 99px;
-      background: var(--bar-primary);
-      -webkit-transition: width 0.35s ease;
-      transition: width 0.35s ease;
+    .bat-meta-hint {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--ink-3);
+      margin-top: 2px;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .bar-fill.teal { background: var(--bar-secondary); }
-    .bar-fill.ok { background: var(--ok); }
-    .bar-fill.warn { background: var(--warn); }
-    .bar-fill.danger { background: var(--danger); }
 
-    /* --- Full-Bleed Deep-Sunken Cinematic Video / Media Hero Card --- */
+    /* --- 2-Layer Uncropped Original HD Video Hero Card (in chim tran vien) --- */
     .media-card {
       -webkit-flex: 1;
       flex: 1;
@@ -1284,37 +1435,76 @@
     .media-card.has-art.show-backdrop .media-backdrop {
       opacity: 1;
     }
+    /* Layer 0: Color-matched ambient backdrop (?bg=1) — fills margins without hard black bars */
+    .media-bg-ambient {
+      position: absolute;
+      top: -4%;
+      left: -4%;
+      width: 108%;
+      height: 108%;
+      object-fit: cover;
+      opacity: 0.94;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
+    }
+    /* Layer 1: Razor-sharp uncropped original 16:9 HD artwork (default: Du khung / contain) */
     .media-bg-img {
       position: absolute;
       top: 0;
       left: 0;
       width: 100%;
       height: 100%;
+      object-fit: contain;
+      object-position: center 20%;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
+      -webkit-transition: -webkit-transform 0.55s ease;
+      transition: transform 0.55s ease;
+    }
+    /* Optional user toggle: Phong day (cover crop-fill mode) */
+    .media-card.fill-crop .media-bg-img {
       object-fit: cover;
       object-position: center 34%;
-      -webkit-transform: scale(1.005) translateZ(0);
-      transform: scale(1.005) translateZ(0);
-      -webkit-transition: -webkit-transform 0.75s ease;
-      transition: transform 0.75s ease;
     }
-    .media-card.has-art.show-backdrop.is-playing .media-bg-img {
-      -webkit-transform: scale(1.04) translateZ(0);
-      transform: scale(1.04) translateZ(0);
+    .media-card.has-art.show-backdrop.is-playing.fill-crop .media-bg-img {
+      -webkit-transform: scale(1.03) translateZ(0);
+      transform: scale(1.03) translateZ(0);
     }
-    /* Layer 1: Edge-to-Edge Deep Sunken Vignette — bold vivid focal center, melted dark edges */
+    /* Layer 2: Soft Sunken Edge Vignette — bright uncropped left-to-right frame, recessed corners */
     .media-vignette {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: -webkit-radial-gradient(54% 36%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.08) 46%, rgba(4, 6, 10, 0.56) 84%, rgba(4, 6, 10, 0.86) 100%);
-      background: radial-gradient(ellipse 84% 78% at 54% 36%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.08) 46%, rgba(4, 6, 10, 0.56) 84%, rgba(4, 6, 10, 0.86) 100%);
-      box-shadow: inset 0 0 64px rgba(4, 6, 10, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      background: -webkit-radial-gradient(50% 38%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.00) 58%, rgba(4, 6, 10, 0.24) 84%, rgba(4, 6, 10, 0.62) 100%);
+      background: radial-gradient(ellipse 96% 84% at 50% 38%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.00) 58%, rgba(4, 6, 10, 0.24) 84%, rgba(4, 6, 10, 0.62) 100%);
+      box-shadow: inset 0 0 38px rgba(4, 6, 10, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.20);
     }
-    /* Layer 2: Bottom Cinematic Scrim — sinks lower controls into rich dark glass */
+    /* Layer 3: Top/Bottom Cinema Scrim — velvety seam melt at top & bottom, crystal clear center */
     .media-scrim {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: -webkit-linear-gradient(top, rgba(5, 7, 11, 0.50) 0%, rgba(5, 7, 11, 0.05) 22%, rgba(5, 7, 11, 0.08) 44%, rgba(5, 7, 11, 0.34) 56%, rgba(5, 7, 11, 0.84) 74%, rgba(5, 7, 11, 0.96) 100%);
-      background: linear-gradient(to bottom, rgba(5, 7, 11, 0.50) 0%, rgba(5, 7, 11, 0.05) 22%, rgba(5, 7, 11, 0.08) 44%, rgba(5, 7, 11, 0.34) 56%, rgba(5, 7, 11, 0.84) 74%, rgba(5, 7, 11, 0.96) 100%);
+      background: -webkit-linear-gradient(top, rgba(5, 7, 11, 0.56) 0%, rgba(5, 7, 11, 0.28) 9%, rgba(5, 7, 11, 0.00) 19%, rgba(5, 7, 11, 0.00) 53%, rgba(5, 7, 11, 0.58) 63%, rgba(5, 7, 11, 0.90) 73%, rgba(5, 7, 11, 0.96) 100%);
+      background: linear-gradient(to bottom, rgba(5, 7, 11, 0.56) 0%, rgba(5, 7, 11, 0.28) 9%, rgba(5, 7, 11, 0.00) 19%, rgba(5, 7, 11, 0.00) 53%, rgba(5, 7, 11, 0.58) 63%, rgba(5, 7, 11, 0.90) 73%, rgba(5, 7, 11, 0.96) 100%);
+    }
+    .media-fit-pill {
+      display: none;
+      margin-right: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 99px;
+      background: rgba(6, 8, 13, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: rgba(248, 250, 252, 0.94);
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+    }
+    .media-fit-pill:active {
+      -webkit-transform: scale(0.95);
+      transform: scale(0.95);
+    }
+    .media-card.has-art.show-backdrop .media-fit-pill {
+      display: inline-block;
     }
     /* High-contrast glass styling on full-bleed hero (works cleanly on ALL 6 themes incl. Paper!) */
     .media-card.has-art.show-backdrop {
@@ -2051,7 +2241,47 @@
       display: none;
     }
     body[data-layout="media_focus"] .tele-card {
-      padding: 12px 14px;
+      padding: 10px 12px;
+    }
+    body[data-layout="media_focus"] .tele-tile {
+      padding: 8px 11px;
+    }
+    body[data-layout="media_focus"] .tile-val-inline {
+      font-size: 19px;
+    }
+    body[data-layout="media_focus"] .tile-meta-row {
+      display: none;
+    }
+    body[data-layout="media_focus"] .tile-chart-wrap {
+      min-height: 40px;
+      margin-top: 5px;
+    }
+    body[data-layout="media_focus"] .bat-ring-body {
+      -webkit-flex-direction: row;
+      flex-direction: row;
+      -webkit-justify-content: flex-start;
+      justify-content: flex-start;
+      text-align: left;
+      margin-top: 4px;
+    }
+    body[data-layout="media_focus"] .bat-ring-wrap {
+      width: 44px;
+      height: 44px;
+      margin-right: 9px;
+      margin-bottom: 0;
+    }
+    body[data-layout="media_focus"] .bat-ring-meta {
+      width: auto;
+      -webkit-flex: 1;
+      flex: 1;
+      -webkit-align-items: flex-start;
+      align-items: flex-start;
+    }
+    body[data-layout="media_focus"] .bat-ring-val {
+      font-size: 12.5px;
+    }
+    body[data-layout="media_focus"] .bat-meta-state {
+      font-size: 12px;
     }
     body[data-layout="media_focus"] .tele-matrix {
       -webkit-flex-direction: row;
@@ -2074,15 +2304,18 @@
       padding: 18px 24px 16px 24px;
     }
     body[data-layout="media_focus"] .media-card.has-art.show-backdrop .media-bg-img {
+      object-position: center center;
+    }
+    body[data-layout="media_focus"] .media-card.has-art.show-backdrop.fill-crop .media-bg-img {
       object-position: center 38%;
     }
     body[data-layout="media_focus"] .media-card.has-art.show-backdrop .media-vignette {
-      background: -webkit-radial-gradient(50% 34%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.06) 48%, rgba(4, 6, 10, 0.54) 84%, rgba(4, 6, 10, 0.86) 100%);
-      background: radial-gradient(ellipse 88% 80% at 50% 34%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.06) 48%, rgba(4, 6, 10, 0.54) 84%, rgba(4, 6, 10, 0.86) 100%);
+      background: -webkit-linear-gradient(left, rgba(4, 6, 10, 0.62) 0%, rgba(4, 6, 10, 0.24) 7%, rgba(4, 6, 10, 0.00) 15%, rgba(4, 6, 10, 0.00) 85%, rgba(4, 6, 10, 0.24) 93%, rgba(4, 6, 10, 0.62) 100%);
+      background: linear-gradient(90deg, rgba(4, 6, 10, 0.62) 0%, rgba(4, 6, 10, 0.24) 7%, rgba(4, 6, 10, 0.00) 15%, rgba(4, 6, 10, 0.00) 85%, rgba(4, 6, 10, 0.24) 93%, rgba(4, 6, 10, 0.62) 100%), radial-gradient(ellipse 92% 84% at 50% 44%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.00) 58%, rgba(4, 6, 10, 0.28) 84%, rgba(4, 6, 10, 0.72) 100%);
     }
     body[data-layout="media_focus"] .media-card.has-art.show-backdrop .media-scrim {
-      background: -webkit-linear-gradient(top, rgba(5, 7, 11, 0.48) 0%, rgba(5, 7, 11, 0.04) 22%, rgba(5, 7, 11, 0.08) 40%, rgba(5, 7, 11, 0.42) 54%, rgba(5, 7, 11, 0.86) 72%, rgba(5, 7, 11, 0.96) 100%);
-      background: linear-gradient(to bottom, rgba(5, 7, 11, 0.48) 0%, rgba(5, 7, 11, 0.04) 22%, rgba(5, 7, 11, 0.08) 40%, rgba(5, 7, 11, 0.42) 54%, rgba(5, 7, 11, 0.86) 72%, rgba(5, 7, 11, 0.96) 100%);
+      background: -webkit-linear-gradient(top, rgba(5, 7, 11, 0.44) 0%, rgba(5, 7, 11, 0.02) 18%, rgba(5, 7, 11, 0.04) 48%, rgba(5, 7, 11, 0.44) 64%, rgba(5, 7, 11, 0.86) 78%, rgba(5, 7, 11, 0.96) 100%);
+      background: linear-gradient(to bottom, rgba(5, 7, 11, 0.44) 0%, rgba(5, 7, 11, 0.02) 18%, rgba(5, 7, 11, 0.04) 48%, rgba(5, 7, 11, 0.44) 64%, rgba(5, 7, 11, 0.86) 78%, rgba(5, 7, 11, 0.96) 100%);
     }
     body[data-layout="media_focus"] .media-art-frame {
       width: 280px;
@@ -2144,11 +2377,45 @@
       width: 11px;
       height: 11px;
     }
-    body[data-layout="command"] .tile-val {
-      font-size: 19px;
-      margin: 2px 0 4px 0;
+    body[data-layout="command"] .tile-val-inline {
+      font-size: 17px;
     }
+    body[data-layout="command"] .tile-meta-row,
     body[data-layout="command"] .tile-sub {
+      display: none;
+    }
+    body[data-layout="command"] .tile-chart-wrap {
+      min-height: 30px;
+      margin-top: 4px;
+    }
+    body[data-layout="command"] .bat-ring-body {
+      -webkit-flex-direction: row;
+      flex-direction: row;
+      -webkit-justify-content: flex-start;
+      justify-content: flex-start;
+      text-align: left;
+      margin-top: 3px;
+    }
+    body[data-layout="command"] .bat-ring-wrap {
+      width: 40px;
+      height: 40px;
+      margin-right: 8px;
+      margin-bottom: 0;
+    }
+    body[data-layout="command"] .bat-ring-meta {
+      width: auto;
+      -webkit-flex: 1;
+      flex: 1;
+      -webkit-align-items: flex-start;
+      align-items: flex-start;
+    }
+    body[data-layout="command"] .bat-ring-val {
+      font-size: 11.5px;
+    }
+    body[data-layout="command"] .bat-meta-state {
+      font-size: 11.5px;
+    }
+    body[data-layout="command"] .bat-meta-hint {
       display: none;
     }
     body[data-layout="command"] .media-card {
@@ -2158,12 +2425,15 @@
       margin: 8px 0 6px 0;
     }
     body[data-layout="command"] .media-card.has-art.show-backdrop .media-bg-img {
+      object-position: center center;
+    }
+    body[data-layout="command"] .media-card.has-art.show-backdrop.fill-crop .media-bg-img {
       object-position: center 36%;
     }
     body[data-layout="command"] .media-card.has-art.show-backdrop .media-vignette {
-      background: -webkit-radial-gradient(74% 40%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.12) 52%, rgba(4, 6, 10, 0.68) 100%);
-      background: radial-gradient(ellipse 76% 96% at 74% 40%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.12) 52%, rgba(4, 6, 10, 0.68) 100%);
-      box-shadow: inset 0 0 54px rgba(4, 6, 10, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      background: -webkit-radial-gradient(66% 42%, ellipse, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.08) 54%, rgba(4, 6, 10, 0.56) 100%);
+      background: radial-gradient(ellipse 84% 94% at 66% 42%, rgba(4, 6, 10, 0.00) 0%, rgba(4, 6, 10, 0.08) 54%, rgba(4, 6, 10, 0.56) 100%);
+      box-shadow: inset 0 0 42px rgba(4, 6, 10, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.20);
     }
     body[data-layout="command"] .media-card.has-art.show-backdrop .media-scrim {
       background: -webkit-linear-gradient(left, rgba(5, 7, 11, 0.94) 0%, rgba(5, 7, 11, 0.66) 44%, rgba(5, 7, 11, 0.22) 74%, rgba(5, 7, 11, 0.10) 100%);
@@ -2346,8 +2616,19 @@
       border-color: #edf2f8;
       box-shadow: none;
     }
-    body[data-theme="paper"] .bar-track {
-      background: #e6eff5;
+    body[data-theme="paper"] .spark-amber  .spark-stop { stop-color: #f0a518; }
+    body[data-theme="paper"] .spark-blue   .spark-stop { stop-color: #396aff; }
+    body[data-theme="paper"] .spark-rose   .spark-stop { stop-color: #f25c8a; }
+    body[data-theme="paper"] .spark-danger .spark-stop { stop-color: #fe5c73; }
+    body[data-theme="paper"] .spark-grid {
+      stroke: #d7e3f0;
+      opacity: 0.9;
+    }
+    body[data-theme="paper"] .spark-dot {
+      box-shadow: 0 0 0 2.5px #f5f7fa, 0 2px 6px rgba(52, 60, 106, 0.24);
+    }
+    body[data-theme="paper"] .bat-ring-track {
+      stroke: #e2ecf5;
     }
     body[data-theme="paper"] .dock-btn {
       background: #f5f7fa;
@@ -2474,8 +2755,13 @@
       .tele-card { padding: 16px 18px; }
       .tile-lbl { font-size: 12.5px; }
       .tile-sub { font-size: 11.5px; }
-      .tile-val { font-size: 36px; margin: 6px 0 8px 0; }
-      .bar-track { height: 9px; border-radius: 5px; }
+      .tile-val-inline { font-size: 27px; }
+      .tile-peak { font-size: 10.5px; }
+      .tile-chart-wrap { min-height: 58px; margin-top: 9px; }
+      .bat-ring-wrap { width: 78px; height: 78px; margin-right: 0; margin-bottom: 8px; }
+      .bat-ring-val { font-size: 19px; }
+      .bat-meta-state { font-size: 14px; }
+      .bat-meta-hint { font-size: 11.5px; }
       .media-card { padding: 22px 26px; }
       .media-art-frame { width: 224px; height: 156px; border-radius: 18px; margin-right: 22px; }
       body[data-layout="media_focus"] .media-art-frame { width: 320px; height: 184px; margin-right: 26px; }
@@ -2539,8 +2825,16 @@
       .tele-card { -webkit-flex: 1; flex: 1; padding: 12px 14px; }
       .tele-head { margin-bottom: 7px; }
       .tele-row { margin-bottom: 7px; }
-      .tele-tile { padding: 9px 10px; margin-right: 7px; border-radius: 12px; }
-      .tile-val { font-size: 22px; margin: 2px 0 4px 0; }
+      .tele-tile { padding: 8px 10px; margin-right: 7px; border-radius: 12px; }
+      .tile-val-inline { font-size: 18px; }
+      .tile-meta-row { display: none; }
+      .tile-chart-wrap { min-height: 32px; margin-top: 4px; }
+      .bat-ring-body { -webkit-flex-direction: row; flex-direction: row; -webkit-justify-content: flex-start; justify-content: flex-start; text-align: left; margin-top: 3px; }
+      .bat-ring-wrap { width: 40px; height: 40px; margin-right: 8px; margin-bottom: 0; }
+      .bat-ring-meta { width: auto; -webkit-flex: 1; flex: 1; -webkit-align-items: flex-start; align-items: flex-start; }
+      .bat-ring-val { font-size: 12px; }
+      .bat-meta-state { font-size: 11.5px; }
+      .bat-meta-hint { display: none; }
       .media-art-frame { width: 204px; height: 138px; margin-right: 18px; }
       .media-title { font-size: 25px; }
       .m-btn { height: 64px; }
@@ -2561,6 +2855,9 @@
         -webkit-flex: 0 0 164px;
         flex: 0 0 164px;
       }
+      body[data-layout="command"] .tile-chart-wrap { min-height: 22px; margin-top: 3px; }
+      body[data-layout="command"] .bat-ring-wrap { width: 32px; height: 32px; margin-right: 6px; }
+      body[data-layout="command"] .bat-ring-val { font-size: 10.5px; }
       body[data-layout="command"] .clock-card { width: 40%; margin-bottom: 0; margin-right: 10px; }
       body[data-layout="command"] .clock-hm { font-size: 40px; }
       body[data-layout="command"] .dash-cmd-area {
@@ -2600,9 +2897,13 @@
       .tele-tile { padding: 6px 8px; margin-right: 6px; border-radius: 10px; }
       .tile-med { display: none; }
       .tile-lbl { font-size: 10.5px; }
-      .tile-val { font-size: 17px; margin: 1px 0 3px 0; }
-      .tile-sub { display: none; }
-      .bar-track { height: 5px; }
+      .tile-val-inline { font-size: 15px; }
+      .tile-meta-row, .tile-sub { display: none; }
+      .tile-chart-wrap { height: 22px; min-height: 22px; margin-top: 3px; }
+      .bat-ring-body { -webkit-flex-direction: row; flex-direction: row; -webkit-justify-content: center; justify-content: center; margin-top: 2px; }
+      .bat-ring-wrap { width: 30px; height: 30px; margin-right: 0; margin-bottom: 0; }
+      .bat-ring-val { font-size: 10px; }
+      .bat-ring-meta { display: none; }
       .media-card { padding: 10px 13px; }
       .media-stage { margin: 5px 0; }
       .media-idle-emblem { width: 42px; height: 42px; border-radius: 12px; margin-bottom: 8px; }
@@ -2675,7 +2976,10 @@
       .clock-sec { font-size: 18px; }
       .clock-date { font-size: 13px; margin-top: 6px; }
       .tele-tile { padding: 10px 11px; }
-      .tile-val { font-size: 22px; }
+      .tile-val-inline { font-size: 20px; }
+      .tile-chart-wrap { height: 42px; min-height: 42px; margin-top: 6px; }
+      .bat-ring-wrap { width: 52px; height: 52px; margin-right: 0; margin-bottom: 5px; }
+      .bat-ring-val { font-size: 14px; }
       .media-art-frame { width: 96px; height: 72px; margin-right: 12px; border-radius: 12px; }
       .media-card.has-art.show-backdrop { min-height: 300px; }
       .media-title { font-size: 18px; }
@@ -4292,10 +4596,26 @@
                               <span class="tile-med med-amber"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="9" y1="2" x2="9" y2="6"/><line x1="15" y1="2" x2="15" y2="6"/><line x1="9" y1="18" x2="9" y2="22"/><line x1="15" y1="18" x2="15" y2="22"/><line x1="2" y1="9" x2="6" y2="9"/><line x1="2" y1="15" x2="6" y2="15"/><line x1="18" y1="9" x2="22" y2="9"/><line x1="18" y1="15" x2="22" y2="15"/></svg></span>
                               <span class="tile-lbl">CPU</span>
                             </div>
-                            <span class="tile-sub">Xử lý</span>
+                            <span class="tile-val-inline" id="m-cpu-val">0%</span>
                           </div>
-                          <div class="tile-val" id="m-cpu-val">0%</div>
-                          <div class="bar-track"><div class="bar-fill" id="m-cpu-bar"></div></div>
+                          <div class="tile-meta-row">
+                            <span class="tile-sub">Xử lý</span>
+                            <span class="tile-peak" id="m-cpu-peak">Đỉnh 0%</span>
+                          </div>
+                          <div class="tile-chart-wrap spark-amber" id="chart-wrap-cpu">
+                            <svg class="spark-svg" viewBox="0 0 140 52" preserveAspectRatio="none">
+                              <defs>
+                                <linearGradient id="grad-cpu" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="0%" class="spark-stop" stop-opacity="0.30"/>
+                                  <stop offset="100%" class="spark-stop" stop-opacity="0.02"/>
+                                </linearGradient>
+                              </defs>
+                              <line class="spark-grid" x1="0" y1="26" x2="140" y2="26"/>
+                              <path class="spark-area" id="spark-cpu-area" fill="url(#grad-cpu)" d="M0,48 L140,48 L140,52 L0,52 Z"/>
+                              <polyline class="spark-line" id="spark-cpu-line" points="0,48 140,48"/>
+                            </svg>
+                            <span class="spark-dot" id="dot-cpu"></span>
+                          </div>
                         </div>
                         <div class="tele-tile">
                           <div class="tile-top">
@@ -4303,10 +4623,26 @@
                               <span class="tile-med med-blue"><svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg></span>
                               <span class="tile-lbl">RAM</span>
                             </div>
-                            <span class="tile-sub" id="m-ram-sub">0 / 0 GB</span>
+                            <span class="tile-val-inline" id="m-ram-val">0%</span>
                           </div>
-                          <div class="tile-val" id="m-ram-val">0%</div>
-                          <div class="bar-track"><div class="bar-fill teal" id="m-ram-bar"></div></div>
+                          <div class="tile-meta-row">
+                            <span class="tile-sub" id="m-ram-sub">0 / 0 GB</span>
+                            <span class="tile-peak" id="m-ram-peak">Đỉnh 0%</span>
+                          </div>
+                          <div class="tile-chart-wrap spark-blue" id="chart-wrap-ram">
+                            <svg class="spark-svg" viewBox="0 0 140 52" preserveAspectRatio="none">
+                              <defs>
+                                <linearGradient id="grad-ram" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="0%" class="spark-stop" stop-opacity="0.30"/>
+                                  <stop offset="100%" class="spark-stop" stop-opacity="0.02"/>
+                                </linearGradient>
+                              </defs>
+                              <line class="spark-grid" x1="0" y1="26" x2="140" y2="26"/>
+                              <path class="spark-area" id="spark-ram-area" fill="url(#grad-ram)" d="M0,48 L140,48 L140,52 L0,52 Z"/>
+                              <polyline class="spark-line" id="spark-ram-line" points="0,48 140,48"/>
+                            </svg>
+                            <span class="spark-dot" id="dot-ram"></span>
+                          </div>
                         </div>
                       </div>
                       <div class="tele-row">
@@ -4316,10 +4652,26 @@
                               <span class="tile-med med-rose"><svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
                               <span class="tile-lbl">GPU</span>
                             </div>
-                            <span class="tile-sub">Đồ họa</span>
+                            <span class="tile-val-inline" id="m-gpu-val">0%</span>
                           </div>
-                          <div class="tile-val" id="m-gpu-val">0%</div>
-                          <div class="bar-track"><div class="bar-fill" id="m-gpu-bar"></div></div>
+                          <div class="tile-meta-row">
+                            <span class="tile-sub">Đồ họa</span>
+                            <span class="tile-peak" id="m-gpu-peak">Đỉnh 0%</span>
+                          </div>
+                          <div class="tile-chart-wrap spark-rose" id="chart-wrap-gpu">
+                            <svg class="spark-svg" viewBox="0 0 140 52" preserveAspectRatio="none">
+                              <defs>
+                                <linearGradient id="grad-gpu" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="0%" class="spark-stop" stop-opacity="0.30"/>
+                                  <stop offset="100%" class="spark-stop" stop-opacity="0.02"/>
+                                </linearGradient>
+                              </defs>
+                              <line class="spark-grid" x1="0" y1="26" x2="140" y2="26"/>
+                              <path class="spark-area" id="spark-gpu-area" fill="url(#grad-gpu)" d="M0,48 L140,48 L140,52 L0,52 Z"/>
+                              <polyline class="spark-line" id="spark-gpu-line" points="0,48 140,48"/>
+                            </svg>
+                            <span class="spark-dot" id="dot-gpu"></span>
+                          </div>
                         </div>
                         <div class="tele-tile">
                           <div class="tile-top">
@@ -4329,8 +4681,19 @@
                             </div>
                             <span class="tile-sub" id="m-bat-sub">Đang kiểm tra</span>
                           </div>
-                          <div class="tile-val" id="m-bat-val">--</div>
-                          <div class="bar-track"><div class="bar-fill ok" id="m-bat-bar"></div></div>
+                          <div class="bat-ring-body">
+                            <div class="bat-ring-wrap">
+                              <svg class="bat-ring-svg" viewBox="0 0 64 64">
+                                <circle class="bat-ring-track" cx="32" cy="32" r="25"/>
+                                <circle class="bat-ring-prog ok" id="m-bat-ring" cx="32" cy="32" r="25" transform="rotate(-90 32 32)"/>
+                              </svg>
+                              <span class="bat-ring-val" id="m-bat-val">--</span>
+                            </div>
+                            <div class="bat-ring-meta">
+                              <div class="bat-meta-state" id="m-bat-state">Đang đo...</div>
+                              <div class="bat-meta-hint" id="m-bat-hint">Nguồn laptop</div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -4341,6 +4704,7 @@
                 <div class="dash-col-right">
                   <div class="studio-card media-card show-backdrop is-idle" id="media-card">
                     <div class="media-backdrop">
+                      <img class="media-bg-ambient" id="media-bg-ambient" alt="">
                       <img class="media-bg-img" id="media-bg-img" alt="">
                       <div class="media-vignette"></div>
                       <div class="media-scrim"></div>
@@ -4356,6 +4720,7 @@
                         <span class="card-title" id="media-state-lbl">Trình phát Media</span>
                       </div>
                       <div class="media-head-right">
+                        <button class="media-fit-pill" id="media-fit-btn" onclick="toggleMediaFitMode()" title="Đổi kiểu khung hình video">Đủ khung</button>
                         <span class="media-app-pill" id="media-app">Sẵn sàng</span>
                         <div class="stage-clock-badge">
                           <div class="stage-clock-hm" id="stage-hm">--:--</div>
@@ -4569,6 +4934,7 @@
     var lastStatusData = null;
     var lastTelemetryData = null;
     var lastMeasuredFps = 0;
+    var mediaFitMode = 'contain';
 
     (function () {
       try {
@@ -4605,6 +4971,10 @@
         if (savedLayout) {
           dashConfig.layout = savedLayout;
           document.body.setAttribute('data-layout', savedLayout);
+        }
+        var savedFit = localStorage.getItem('streamdesk_media_fit');
+        if (savedFit === 'cover' || savedFit === 'contain') {
+          mediaFitMode = savedFit;
         }
       } catch (e) {}
     })();
@@ -4666,6 +5036,20 @@
       } catch (e) {}
     }
 
+    function syncMediaFitButton() {
+      var btn = document.getElementById('media-fit-btn');
+      if (!btn) return;
+      setText(btn, mediaFitMode === 'cover' ? 'Phóng đầy' : 'Đủ khung');
+    }
+
+    function toggleMediaFitMode() {
+      mediaFitMode = (mediaFitMode === 'cover') ? 'contain' : 'cover';
+      try { localStorage.setItem('streamdesk_media_fit', mediaFitMode); } catch (e) {}
+      syncMediaFitButton();
+      updateMediaCardClasses();
+      showToast(mediaFitMode === 'cover' ? 'Khung video: Phóng đầy viền' : 'Khung video: Đủ khung 16:9 gốc', 'ok');
+    }
+
     function updateMediaCardClasses() {
       var card = document.getElementById('media-card');
       if (!card) return;
@@ -4674,6 +5058,7 @@
       if (dashConfig.show_media_backdrop) cls += ' show-backdrop';
       if (mediaState.playing) cls += ' is-playing';
       if (!mediaState.hasTitle) cls += ' is-idle';
+      if (mediaFitMode === 'cover') cls += ' fill-crop';
       card.className = cls;
 
       var tlWrap = document.getElementById('media-timeline-wrap');
@@ -4685,6 +5070,7 @@
         tlWrap.className = tlCls;
       }
     }
+    syncMediaFitButton();
 
     var toastTimer = null;
     function showToast(msg, tone) {
@@ -5157,13 +5543,15 @@
     updateClock(true);
     setInterval(function () { updateClock(false); }, 1000);
 
-    // ================= Artwork Loader & Telemetry Rendering =================
+    // ================= Artwork Loader & Live Telemetry Charts =================
     function loadMediaArtwork(hasThumb, rev) {
+      var bgAmbient = document.getElementById('media-bg-ambient');
       var bgImg = document.getElementById('media-bg-img');
       var fgImg = document.getElementById('media-thumb-img');
       if (!hasThumb || !rev) {
         lastThumbRev = 0;
         mediaArtLoaded = false;
+        if (bgAmbient) bgAmbient.removeAttribute('src');
         if (bgImg) bgImg.removeAttribute('src');
         if (fgImg) fgImg.removeAttribute('src');
         applyMediaAccent('');
@@ -5173,12 +5561,14 @@
       if (rev === lastThumbRev) return;
       lastThumbRev = rev;
 
-      // Full-bleed video hero uses the SHARP high-res primary JPEG (<=960x540 Q=88, cached immutable)
+      // Layer 1: Razor-sharp uncropped HD JPEG (<=1280x720 Q=92) + Layer 0: Ambient blurred backdrop (?bg=1)
       var fgUrl = withPin('/api/media/thumbnail?rev=' + rev);
+      var bgUrl = withPin('/api/media/thumbnail?rev=' + rev + '&bg=1');
       var probe = new Image();
       probe.onload = function () {
         if (lastThumbRev !== rev) return;
         mediaArtLoaded = true;
+        if (bgAmbient) bgAmbient.src = bgUrl;
         if (fgImg) fgImg.src = fgUrl;
         if (bgImg) bgImg.src = fgUrl;
         updateMediaCardClasses();
@@ -5192,22 +5582,113 @@
       probe.src = fgUrl;
     }
 
-    var barCache = {};
+    var teleHist = { cpu: [], ram: [], gpu: [] };
+    var sparkCache = {};
+    var batRingCache = '';
+    var BAT_RING_CIRC = 157.08;
     var lastPlayIconState = null;
 
-    function setBar(id, pct, isBattery) {
-      var clamped = Math.max(0, Math.min(100, pct || 0));
-      var normalTone = (id === 'm-ram-bar') ? ' teal' : '';
-      var cls = isBattery
-        ? ('bar-fill ' + (clamped <= 20 ? 'danger' : (clamped <= 40 ? 'warn' : 'ok')))
-        : ('bar-fill' + (clamped >= 88 ? ' danger' : (clamped >= 70 ? ' warn' : normalTone)));
-      var key = clamped + '|' + cls;
-      if (barCache[id] === key) return;
-      var el = document.getElementById(id);
-      if (!el) return;
-      barCache[id] = key;
-      el.style.width = clamped + '%';
-      if (el.className !== cls) el.className = cls;
+    function syncMetricHist(key, serverArr, curVal) {
+      var cur = Math.max(0, Math.min(100, Math.round(curVal || 0)));
+      var out = [];
+      var i;
+      if (serverArr && serverArr.length > 0) {
+        var start = serverArr.length > 30 ? (serverArr.length - 30) : 0;
+        for (i = start; i < serverArr.length; i++) {
+          var v = parseInt(serverArr[i], 10);
+          if (isNaN(v)) v = 0;
+          out.push(Math.max(0, Math.min(100, v)));
+        }
+        teleHist[key] = out;
+      } else {
+        var list = teleHist[key] || [];
+        if (list.length === 0) {
+          list.push(cur);
+        }
+        list.push(cur);
+        while (list.length > 30) list.shift();
+        teleHist[key] = list;
+      }
+      return teleHist[key];
+    }
+
+    function renderSparkline(key, samples, baseTone) {
+      var pts = samples && samples.length ? samples : [0, 0];
+      if (pts.length === 1) {
+        pts = [pts[0], pts[0]];
+      }
+      var n = pts.length;
+      var stepX = 140 / (n - 1);
+      var polyParts = [];
+      var pathD = '';
+      var peak = 0;
+      var lastY = 48;
+      var i, v, x, y, ptStr;
+      for (i = 0; i < n; i++) {
+        v = Math.max(0, Math.min(100, pts[i] || 0));
+        if (v > peak) peak = v;
+        x = (i === n - 1) ? 140 : (i * stepX);
+        y = 48 - (v / 100) * 43;
+        ptStr = x.toFixed(1) + ',' + y.toFixed(1);
+        polyParts.push(ptStr);
+        if (i === 0) {
+          pathD = 'M' + ptStr;
+        } else {
+          pathD += ' L' + ptStr;
+        }
+        lastY = y;
+      }
+      var polyStr = polyParts.join(' ');
+      var cur = pts[n - 1] || 0;
+      var toneCls = (cur >= 88) ? 'tile-chart-wrap spark-danger' : ('tile-chart-wrap ' + baseTone);
+      var cacheKey = polyStr + '|' + toneCls;
+      if (sparkCache[key] === cacheKey) return;
+      sparkCache[key] = cacheKey;
+
+      var lineEl = document.getElementById('spark-' + key + '-line');
+      var areaEl = document.getElementById('spark-' + key + '-area');
+      var dotEl = document.getElementById('dot-' + key);
+      var peakEl = document.getElementById('m-' + key + '-peak');
+      var wrapEl = document.getElementById('chart-wrap-' + key);
+
+      if (lineEl) lineEl.setAttribute('points', polyStr);
+      if (areaEl) areaEl.setAttribute('d', pathD + ' L140,52 L0,52 Z');
+      if (dotEl) dotEl.style.top = ((lastY / 52) * 100).toFixed(1) + '%';
+      if (peakEl) setText(peakEl, 'Đỉnh ' + Math.round(peak) + '%');
+      if (wrapEl && wrapEl.className !== toneCls) wrapEl.className = toneCls;
+    }
+
+    function renderBatteryRing(pct, charging, acPlugged) {
+      var batVal = document.getElementById('m-bat-val');
+      var batSub = document.getElementById('m-bat-sub');
+      var batState = document.getElementById('m-bat-state');
+      var batHint = document.getElementById('m-bat-hint');
+      var ringEl = document.getElementById('m-bat-ring');
+
+      var hasPct = (pct !== null && pct !== undefined);
+      var clamped = hasPct ? Math.max(0, Math.min(100, Math.round(pct))) : 100;
+      var tone = hasPct ? (clamped <= 20 ? 'danger' : (clamped <= 40 ? 'warn' : 'ok')) : 'ok';
+      var key = (hasPct ? clamped : 'AC') + '|' + (charging ? '1' : '0') + '|' + (acPlugged ? '1' : '0') + '|' + tone;
+      if (batRingCache === key) return;
+      batRingCache = key;
+
+      if (ringEl) {
+        var offset = BAT_RING_CIRC * (1 - clamped / 100);
+        ringEl.style.strokeDashoffset = offset.toFixed(2);
+        ringEl.setAttribute('class', 'bat-ring-prog ' + tone);
+      }
+
+      if (hasPct) {
+        setText(batVal, clamped + '%');
+        setText(batSub, charging ? 'Đang sạc' : (acPlugged ? 'Nguồn AC' : 'Dùng pin'));
+        setText(batState, charging ? 'Đang nạp pin' : (acPlugged ? 'Đã cắm điện' : (clamped <= 20 ? 'Pin yếu' : 'Đang dùng pin')));
+        setText(batHint, charging ? 'Nguồn ổn định' : (acPlugged ? 'Bảo vệ pin' : (clamped >= 70 ? 'Dung lượng tốt' : (clamped <= 20 ? 'Nên cắm sạc' : 'Mức trung bình'))));
+      } else {
+        setText(batVal, 'AC');
+        setText(batSub, 'Trực tiếp');
+        setText(batState, 'Nguồn AC');
+        setText(batHint, 'Cắm trực tiếp');
+      }
     }
 
     function updateConnPill() {
@@ -5228,7 +5709,7 @@
 
       var cpuPct = t.cpu_percent || 0;
       setText(document.getElementById('m-cpu-val'), cpuPct + '%');
-      setBar('m-cpu-bar', cpuPct, false);
+      renderSparkline('cpu', syncMetricHist('cpu', t.cpu_hist, cpuPct), 'spark-amber');
 
       var ramPct = t.ram_percent || 0;
       setText(document.getElementById('m-ram-val'), ramPct + '%');
@@ -5236,23 +5717,13 @@
         document.getElementById('m-ram-sub'),
         (t.ram_used_gb || 0).toFixed(1) + ' / ' + (t.ram_total_gb || 0).toFixed(1) + ' GB'
       );
-      setBar('m-ram-bar', ramPct, false);
+      renderSparkline('ram', syncMetricHist('ram', t.ram_hist, ramPct), 'spark-blue');
 
       var gpuPct = t.gpu_percent || 0;
       setText(document.getElementById('m-gpu-val'), gpuPct + '%');
-      setBar('m-gpu-bar', gpuPct, false);
+      renderSparkline('gpu', syncMetricHist('gpu', t.gpu_hist, gpuPct), 'spark-rose');
 
-      var batVal = document.getElementById('m-bat-val');
-      var batSub = document.getElementById('m-bat-sub');
-      if (t.battery_percent !== null && t.battery_percent !== undefined) {
-        setText(batVal, t.battery_percent + '%');
-        setText(batSub, t.battery_charging ? 'Đang sạc' : (t.ac_plugged ? 'Nguồn AC' : 'Dùng pin'));
-        setBar('m-bat-bar', t.battery_percent, true);
-      } else {
-        setText(batVal, 'AC');
-        setText(batSub, 'Cắm trực tiếp');
-        setBar('m-bat-bar', 100, true);
-      }
+      renderBatteryRing(t.battery_percent, !!t.battery_charging, !!t.ac_plugged);
 
       var mins = t.uptime_mins || 0;
       var h = Math.floor(mins / 60);

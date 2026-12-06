@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::os::windows::process::CommandExt;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::{w, PCWSTR};
@@ -104,6 +106,12 @@ pub struct SystemTelemetry {
     pub caffeine: bool,
     #[serde(default)]
     pub vdd_enabled: bool,
+    #[serde(default)]
+    pub cpu_hist: Vec<u8>,
+    #[serde(default)]
+    pub ram_hist: Vec<u8>,
+    #[serde(default)]
+    pub gpu_hist: Vec<u8>,
     pub media: MediaInfo,
 }
 
@@ -126,8 +134,47 @@ impl Default for SystemTelemetry {
             mic_available: false,
             caffeine: false,
             vdd_enabled: false,
+            cpu_hist: Vec::new(),
+            ram_hist: Vec::new(),
+            gpu_hist: Vec::new(),
             media: MediaInfo::default(),
         }
+    }
+}
+
+pub struct TelemetryHistory {
+    cpu: VecDeque<u8>,
+    ram: VecDeque<u8>,
+    gpu: VecDeque<u8>,
+}
+
+impl TelemetryHistory {
+    pub fn new() -> Self {
+        Self {
+            cpu: VecDeque::with_capacity(32),
+            ram: VecDeque::with_capacity(32),
+            gpu: VecDeque::with_capacity(32),
+        }
+    }
+
+    pub fn push_and_fill(&mut self, snap: &mut SystemTelemetry) {
+        const CAP: usize = 30;
+        if self.cpu.len() >= CAP {
+            self.cpu.pop_front();
+        }
+        self.cpu.push_back(snap.cpu_percent);
+        if self.ram.len() >= CAP {
+            self.ram.pop_front();
+        }
+        self.ram.push_back(snap.ram_percent);
+        if self.gpu.len() >= CAP {
+            self.gpu.pop_front();
+        }
+        self.gpu.push_back(snap.gpu_percent);
+
+        snap.cpu_hist = self.cpu.iter().copied().collect();
+        snap.ram_hist = self.ram.iter().copied().collect();
+        snap.gpu_hist = self.gpu.iter().copied().collect();
     }
 }
 
@@ -387,6 +434,9 @@ pub fn read_system_snapshot(
         mic_available: audio.mic_available,
         caffeine: false,
         vdd_enabled: false,
+        cpu_hist: Vec::new(),
+        ram_hist: Vec::new(),
+        gpu_hist: Vec::new(),
         media,
     }
 }
@@ -652,23 +702,73 @@ fn extract_dominant_accent_hex(img: &image::DynamicImage) -> String {
     format!("#{:02x}{:02x}{:02x}", rr, gg, bb)
 }
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Auto-crop symmetric black letterbox bars from 4:3 YouTube thumbnails (e.g. hqdefault/sddefault)
+/// cleanly into 16:9 before encoding or matching.
+fn crop_black_letterbox(img: image::DynamicImage) -> image::DynamicImage {
+    let (w, h) = (img.width(), img.height());
+    if w < 160 || h < 120 || (w * 100) / h >= 160 {
+        return img;
+    }
+    let rgb = img.to_rgb8();
+    let x_start = (w / 20).max(2);
+    let x_end = (w - x_start).max(x_start + 1);
+    let step = ((x_end - x_start) / 48).max(1);
+    let row_luma = |y: u32| -> f32 {
+        let mut sum = 0.0f32;
+        let mut cnt = 0u32;
+        let mut x = x_start;
+        while x < x_end {
+            let p = rgb.get_pixel(x, y);
+            sum += 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+            cnt += 1;
+            x += step;
+        }
+        if cnt > 0 { sum / cnt as f32 } else { 255.0 }
+    };
+
+    let max_bar = ((h as f32 * 0.16).round() as u32).min(h / 4);
+    let min_bar = ((h as f32 * 0.08).round() as u32).max(4);
+    let mut top_bar = 0u32;
+    while top_bar < max_bar && row_luma(top_bar) < 14.0 {
+        top_bar += 1;
+    }
+    let mut bot_bar = 0u32;
+    while bot_bar < max_bar && row_luma(h - 1 - bot_bar) < 14.0 {
+        bot_bar += 1;
+    }
+    let sym = top_bar.min(bot_bar);
+    if sym >= min_bar && h > sym * 2 + 40 {
+        // Ensure interior isn't pitch-black so solid dark frames aren't over-cropped
+        let mid_luma = (row_luma(h / 2) + row_luma(sym + 6) + row_luma(h - 1 - sym - 6)) / 3.0;
+        if mid_luma > 18.0 {
+            return img.crop_imm(0, sym, w, h - sym * 2);
+        }
+    }
+    img
+}
+
 fn transcode_media_thumbnails(
     raw_bytes: &[u8],
     raw_mime: &str,
-) -> Option<(String, Vec<u8>, Vec<u8>, String)> {
+) -> Option<(String, Vec<u8>, Vec<u8>, String, u32, u32)> {
     if let Ok(dyn_img) = image::load_from_memory(raw_bytes) {
-        let accent_hex = extract_dominant_accent_hex(&dyn_img);
+        let orig_w = dyn_img.width();
+        let orig_h = dyn_img.height();
+        let clean_img = crop_black_letterbox(dyn_img);
+        let accent_hex = extract_dominant_accent_hex(&clean_img);
 
-        // 1. Primary sharp Baseline JPEG <= 960x540 Q=88 (~45-65 KB, cached immutable per rev=N):
-        //    Razor-sharp full-bleed Retina hero on iPad AND 100% iOS 12.5.8 WebKit safe (fixes WebP!).
-        let fg_img = if dyn_img.width() > 960 || dyn_img.height() > 540 {
-            dyn_img.thumbnail(960, 540)
+        // 1. Primary sharp Baseline JPEG <= 1280x720 Q=92 (preserves original HD 1280x720
+        //    without downscaling; 100% iOS 12.5.8 WebKit safe & fixes WebP!).
+        let fg_img = if clean_img.width() > 1280 || clean_img.height() > 720 {
+            clean_img.thumbnail(1280, 720)
         } else {
-            dyn_img.clone()
+            clean_img.clone()
         };
         let fg_rgb = fg_img.to_rgb8();
-        let mut fg_jpg = Vec::with_capacity(64 * 1024);
-        let fg_ok = jpeg_encoder::Encoder::new(&mut fg_jpg, 88)
+        let mut fg_jpg = Vec::with_capacity(96 * 1024);
+        let fg_ok = jpeg_encoder::Encoder::new(&mut fg_jpg, 92)
             .encode(
                 fg_rgb.as_raw(),
                 fg_rgb.width() as u16,
@@ -678,8 +778,8 @@ fn transcode_media_thumbnails(
             .is_ok();
 
         // 2. Rich atmospheric 320x240 subtle-blur JPEG backdrop (brightness 0.78, saturation 1.28)
-        //    for glow/fallback use, with zero client-side CSS blur() GPU stall!
-        let small = dyn_img
+        //    for seamless ambient edge fill behind uncropped 16:9 artwork (0 CSS blur GPU stall!).
+        let small = clean_img
             .resize_to_fill(320, 240, image::imageops::FilterType::Triangle)
             .to_rgb8();
         let mut blurred = image::imageops::blur(&small, 4.5);
@@ -708,7 +808,14 @@ fn transcode_media_thumbnails(
             } else {
                 fg_jpg.clone()
             };
-            return Some(("image/jpeg".to_string(), fg_jpg, bg_final, accent_hex));
+            return Some((
+                "image/jpeg".to_string(),
+                fg_jpg,
+                bg_final,
+                accent_hex,
+                orig_w,
+                orig_h,
+            ));
         }
     }
 
@@ -719,7 +826,197 @@ fn transcode_media_thumbnails(
             raw_bytes.to_vec(),
             raw_bytes.to_vec(),
             String::new(),
+            0,
+            0,
         ));
+    }
+    None
+}
+
+fn percent_encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else if b == b' ' {
+            out.push('+');
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn extract_youtube_video_ids(html: &str, max_ids: usize) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let needle = "\"videoId\":\"";
+    let mut rest = html;
+    while let Some(pos) = rest.find(needle) {
+        let after = &rest[pos + needle.len()..];
+        if after.len() >= 12 {
+            let cand = &after[..11];
+            let next_byte = after.as_bytes()[11];
+            let valid = next_byte == b'"'
+                && cand
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+            if valid && !ids.iter().any(|existing| existing == cand) {
+                ids.push(cand.to_string());
+                if ids.len() >= max_ids {
+                    break;
+                }
+            }
+        }
+        rest = &rest[pos + needle.len()..];
+    }
+    ids
+}
+
+fn curl_get_bytes(url: &str, max_secs: &str) -> Option<Vec<u8>> {
+    let output = Command::new(r"C:\Windows\System32\curl.exe")
+        .args([
+            "-fsSL",
+            "--max-time",
+            max_secs,
+            "-A",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            url,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if output.status.success() && !output.stdout.is_empty() {
+        Some(output.stdout)
+    } else {
+        None
+    }
+}
+
+fn perceptual_mae_16x9(a: &image::DynamicImage, b: &image::DynamicImage) -> f32 {
+    let ra = a
+        .resize_exact(16, 9, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let rb = b
+        .resize_exact(16, 9, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let sa = ra.as_raw();
+    let sb = rb.as_raw();
+    if sa.len() != sb.len() || sa.is_empty() {
+        return 255.0;
+    }
+    let mut sum = 0u64;
+    for (&x, &y) in sa.iter().zip(sb.iter()) {
+        sum += x.abs_diff(y) as u64;
+    }
+    sum as f32 / sa.len() as f32
+}
+
+type TranscodedArt = (String, Vec<u8>, Vec<u8>, String);
+
+struct HdArtCache {
+    entries: VecDeque<(String, Option<TranscodedArt>)>,
+}
+
+impl HdArtCache {
+    fn new() -> Self {
+        Self {
+            entries: VecDeque::with_capacity(34),
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&Option<TranscodedArt>> {
+        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    fn insert(&mut self, key: String, val: Option<TranscodedArt>) {
+        if let Some(pos) = self.entries.iter().position(|(k, _)| k == &key) {
+            self.entries.remove(pos);
+        }
+        if self.entries.len() >= 32 {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((key, val));
+    }
+}
+
+struct ThumbMeta {
+    rev: u64,
+    has_thumb: bool,
+    accent_hex: String,
+}
+
+fn resolve_hd_youtube_artwork(
+    title: &str,
+    artist: &str,
+    ref_bytes: Option<&[u8]>,
+    track_gen: &AtomicU64,
+    my_gen: u64,
+) -> Option<TranscodedArt> {
+    let query_raw = if artist.trim().is_empty() {
+        title.trim().to_string()
+    } else {
+        format!("{} {}", title.trim(), artist.trim())
+    };
+    if query_raw.is_empty() {
+        return None;
+    }
+    let query_trimmed: String = query_raw.chars().take(120).collect();
+    let search_url = format!(
+        "https://www.youtube.com/results?search_query={}",
+        percent_encode_query(&query_trimmed)
+    );
+    let html_bytes = curl_get_bytes(&search_url, "5")?;
+    if track_gen.load(Ordering::Relaxed) != my_gen {
+        return None;
+    }
+    let html = String::from_utf8_lossy(&html_bytes);
+    let candidates = extract_youtube_video_ids(&html, 5);
+    if candidates.is_empty() {
+        return None;
+    }
+
+    let ref_img = ref_bytes
+        .and_then(|b| image::load_from_memory(b).ok())
+        .map(crop_black_letterbox);
+
+    for vid in candidates {
+        if track_gen.load(Ordering::Relaxed) != my_gen {
+            return None;
+        }
+        let urls = [
+            format!("https://i.ytimg.com/vi/{}/maxresdefault.jpg", vid),
+            format!("https://i.ytimg.com/vi/{}/hq720.jpg", vid),
+            format!("https://i.ytimg.com/vi/{}/sddefault.jpg", vid),
+        ];
+        let mut chosen_bytes: Option<(Vec<u8>, image::DynamicImage)> = None;
+        for u in &urls {
+            if track_gen.load(Ordering::Relaxed) != my_gen {
+                return None;
+            }
+            if let Some(bytes) = curl_get_bytes(u, "4") {
+                if let Ok(img) = image::load_from_memory(&bytes) {
+                    if img.width() >= 640 && img.height() >= 360 {
+                        chosen_bytes = Some((bytes, img));
+                        break;
+                    }
+                }
+            }
+        }
+        let Some((cand_bytes, cand_img)) = chosen_bytes else {
+            continue;
+        };
+        let cand_clean = crop_black_letterbox(cand_img);
+        if let Some(ref r_img) = ref_img {
+            let mae = perceptual_mae_16x9(r_img, &cand_clean);
+            if mae > 44.0 {
+                continue;
+            }
+        }
+        if let Some((out_mime, fg, bg, accent, _, _)) =
+            transcode_media_thumbnails(&cand_bytes, "image/jpeg")
+        {
+            return Some((out_mime, fg, bg, accent));
+        }
     }
     None
 }
@@ -860,9 +1157,14 @@ impl MediaWatcher {
             let mut mgr_opt: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
             let mut last_track_key = String::new();
             let mut last_thumb_hash: u64 = 0;
-            let mut thumb_rev: u64 = 0;
-            let mut has_thumb = false;
-            let mut last_accent_hex = String::new();
+            let thumb_meta = Arc::new(Mutex::new(ThumbMeta {
+                rev: 0,
+                has_thumb: false,
+                accent_hex: String::new(),
+            }));
+            let track_gen = Arc::new(AtomicU64::new(0));
+            let hd_cache = Arc::new(Mutex::new(HdArtCache::new()));
+            let mut hd_upgrade_spawned = false;
             let mut thumb_retries: u8 = 0;
             let mut last_thumb_probe = Instant::now() - Duration::from_secs(10);
 
@@ -990,12 +1292,15 @@ impl MediaWatcher {
                     let track_changed = track_key != last_track_key;
                     if track_changed {
                         thumb_retries = 0;
+                        hd_upgrade_spawned = false;
+                        track_gen.fetch_add(1, Ordering::Relaxed);
                     }
 
+                    let cur_has_thumb = thumb_meta.lock().map(|m| m.has_thumb).unwrap_or(false);
                     // Fetch cover art on track change, or retry up to 4 times if browser/YouTube
                     // populates thumbnail 1-2s after title. Once cached for this track, NEVER re-read!
                     let should_probe_thumb = track_changed
-                        || (!has_thumb
+                        || (!cur_has_thumb
                             && !title.is_empty()
                             && thumb_retries < 4
                             && last_thumb_probe.elapsed() >= Duration::from_secs(2));
@@ -1006,39 +1311,151 @@ impl MediaWatcher {
                         if !track_changed {
                             thumb_retries = thumb_retries.saturating_add(1);
                         }
+                        let mut low_res_raw: Option<Vec<u8>> = None;
+                        let mut needs_hd_upgrade = false;
                         if let Some(ref props) = props_opt {
                             if let Some((mime, raw_bytes)) = read_thumbnail_bytes(props) {
                                 let h = fnv1a_64(&raw_bytes);
-                                if h != last_thumb_hash || !has_thumb {
-                                    if let Some((out_mime, fg_bytes, bg_bytes, accent_hex)) =
+                                if h != last_thumb_hash || !cur_has_thumb {
+                                    if let Some((out_mime, fg_bytes, bg_bytes, accent_hex, orig_w, orig_h)) =
                                         transcode_media_thumbnails(&raw_bytes, &mime)
                                     {
                                         last_thumb_hash = h;
-                                        thumb_rev = thumb_rev.wrapping_add(1).max(1);
-                                        has_thumb = true;
-                                        last_accent_hex = accent_hex;
+                                        let next_rev = {
+                                            let mut m = thumb_meta.lock().unwrap();
+                                            m.rev = m.rev.wrapping_add(1).max(1);
+                                            m.has_thumb = true;
+                                            m.accent_hex = accent_hex;
+                                            m.rev
+                                        };
                                         if let Ok(mut ts) = thumb_slot.write() {
                                             *ts = MediaThumbnail {
-                                                rev: thumb_rev,
+                                                rev: next_rev,
                                                 content_type: out_mime,
                                                 bytes: fg_bytes,
                                                 bg_bytes,
                                             };
                                         }
+                                        if (orig_w < 720 || orig_h < 400) && !title.trim().is_empty() {
+                                            needs_hd_upgrade = true;
+                                            low_res_raw = Some(raw_bytes);
+                                        }
                                     }
                                 }
                             } else if track_changed {
-                                has_thumb = false;
                                 last_thumb_hash = 0;
-                                last_accent_hex.clear();
+                                if let Ok(mut m) = thumb_meta.lock() {
+                                    m.has_thumb = false;
+                                    m.accent_hex.clear();
+                                }
                                 if let Ok(mut ts) = thumb_slot.write() {
                                     ts.bytes.clear();
                                     ts.bg_bytes.clear();
                                     ts.content_type.clear();
                                 }
+                            } else if !cur_has_thumb
+                                && thumb_retries >= 2
+                                && !title.trim().is_empty()
+                            {
+                                needs_hd_upgrade = true;
+                            }
+                        }
+
+                        if needs_hd_upgrade && !hd_upgrade_spawned && !title.trim().is_empty() {
+                            hd_upgrade_spawned = true;
+                            let cache_key = format!("{}|{}", title.trim(), artist.trim());
+                            let cached_opt = hd_cache
+                                .lock()
+                                .ok()
+                                .and_then(|c| c.get(&cache_key).cloned());
+                            if let Some(cached_art) = cached_opt {
+                                if let Some((out_mime, fg_bytes, bg_bytes, accent_hex)) = cached_art {
+                                    let next_rev = {
+                                        let mut m = thumb_meta.lock().unwrap();
+                                        m.rev = m.rev.wrapping_add(1).max(1);
+                                        m.has_thumb = true;
+                                        m.accent_hex = accent_hex;
+                                        m.rev
+                                    };
+                                    if let Ok(mut ts) = thumb_slot.write() {
+                                        *ts = MediaThumbnail {
+                                            rev: next_rev,
+                                            content_type: out_mime,
+                                            bytes: fg_bytes,
+                                            bg_bytes,
+                                        };
+                                    }
+                                }
+                            } else {
+                                let my_gen = track_gen.load(Ordering::Relaxed);
+                                let gen_c = Arc::clone(&track_gen);
+                                let cache_c = Arc::clone(&hd_cache);
+                                let thumb_slot_c = Arc::clone(&thumb_slot);
+                                let thumb_meta_c = Arc::clone(&thumb_meta);
+                                let media_slot_c = Arc::clone(&media_slot);
+                                let idle_hd = Arc::clone(&idle_c);
+                                let title_c = title.clone();
+                                let artist_c = artist.clone();
+                                let _ = std::thread::Builder::new()
+                                    .name("sd-hd-art".to_string())
+                                    .spawn(move || {
+                                        let res = resolve_hd_youtube_artwork(
+                                            &title_c,
+                                            &artist_c,
+                                            low_res_raw.as_deref(),
+                                            &gen_c,
+                                            my_gen,
+                                        );
+                                        if let Ok(mut c) = cache_c.lock() {
+                                            c.insert(cache_key, res.clone());
+                                        }
+                                        if gen_c.load(Ordering::Relaxed) != my_gen {
+                                            return;
+                                        }
+                                        if let Some((out_mime, fg_bytes, bg_bytes, accent_hex)) = res {
+                                            let next_rev = {
+                                                let mut m = thumb_meta_c.lock().unwrap();
+                                                m.rev = m.rev.wrapping_add(1).max(1);
+                                                m.has_thumb = true;
+                                                m.accent_hex = accent_hex.clone();
+                                                m.rev
+                                            };
+                                            if let Ok(mut ts) = thumb_slot_c.write() {
+                                                *ts = MediaThumbnail {
+                                                    rev: next_rev,
+                                                    content_type: out_mime,
+                                                    bytes: fg_bytes,
+                                                    bg_bytes,
+                                                };
+                                            }
+                                            if let Ok(mut ms) = media_slot_c.write() {
+                                                ms.has_thumb = true;
+                                                ms.thumb_rev = next_rev;
+                                                ms.accent_hex = accent_hex;
+                                            }
+                                            let (lock, cv) = &*idle_hd;
+                                            if let Ok(mut g) = lock.lock() {
+                                                *g = g.wrapping_add(1);
+                                                cv.notify_all();
+                                            }
+                                        }
+                                    });
                             }
                         }
                     }
+
+                    let (snap_has_thumb, snap_rev, snap_accent) = {
+                        let m = thumb_meta.lock().unwrap();
+                        (
+                            m.has_thumb,
+                            if m.has_thumb { m.rev } else { 0 },
+                            if m.has_thumb {
+                                m.accent_hex.clone()
+                            } else {
+                                String::new()
+                            },
+                        )
+                    };
 
                     let info = MediaInfo {
                         title,
@@ -1046,16 +1463,12 @@ impl MediaWatcher {
                         album,
                         app: friendly_app_name(&app_raw),
                         status: status_str.to_string(),
-                        has_thumb,
-                        thumb_rev: if has_thumb { thumb_rev } else { 0 },
+                        has_thumb: snap_has_thumb,
+                        thumb_rev: snap_rev,
                         pos_secs,
                         dur_secs,
                         can_seek: can_seek || dur_secs > 0,
-                        accent_hex: if has_thumb {
-                            last_accent_hex.clone()
-                        } else {
-                            String::new()
-                        },
+                        accent_hex: snap_accent,
                     };
                     if let Ok(mut slot) = media_slot.write() {
                         *slot = info;
@@ -1067,11 +1480,16 @@ impl MediaWatcher {
                         cv.notify_all();
                     }
                 } else {
-                    if !last_track_key.is_empty() || has_thumb {
+                    let was_thumb = thumb_meta.lock().map(|m| m.has_thumb).unwrap_or(false);
+                    if !last_track_key.is_empty() || was_thumb {
                         last_track_key.clear();
                         last_thumb_hash = 0;
-                        has_thumb = false;
-                        last_accent_hex.clear();
+                        hd_upgrade_spawned = false;
+                        track_gen.fetch_add(1, Ordering::Relaxed);
+                        if let Ok(mut m) = thumb_meta.lock() {
+                            m.has_thumb = false;
+                            m.accent_hex.clear();
+                        }
                         thumb_retries = 0;
                         if let Ok(mut ts) = thumb_slot.write() {
                             ts.bytes.clear();

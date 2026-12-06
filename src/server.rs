@@ -4,7 +4,7 @@ use crate::clipboard::{get_clipboard_snapshot, is_valid_http_url, set_clipboard_
 use crate::config::{app_root_dir, load_or_create_config, save_config, DeckPage, MobileUiConfig};
 use crate::telemetry::{
     execute_media_command, is_media_action, read_system_snapshot, CpuSampler, GpuSampler,
-    MediaCmd, MediaInfo, MediaThumbnail, MediaWatcher, SystemTelemetry,
+    MediaCmd, MediaInfo, MediaThumbnail, MediaWatcher, SystemTelemetry, TelemetryHistory,
 };
 use crate::usb_mux::{UsbBridgeManager, UsbStatus};
 use crate::usb_video::{
@@ -368,7 +368,9 @@ impl SharedEngine {
         let (event_tx, _) = broadcast::channel(48);
         let mut init_cpu = CpuSampler::new();
         let mut init_gpu = GpuSampler::new();
+        let mut init_hist = TelemetryHistory::new();
         let mut init_tele = read_system_snapshot(&mut init_cpu, &mut init_gpu, MediaInfo::default());
+        init_hist.push_and_fill(&mut init_tele);
         let init_vdd = check_vdd_health();
         let init_vdd_disp = get_vdd_display_state();
         init_tele.vdd_enabled = init_vdd_disp.map(|s| s.attached).unwrap_or(false);
@@ -935,6 +937,7 @@ impl SharedEngine {
         std::thread::spawn(move || {
             let mut cpu = CpuSampler::new();
             let mut gpu = GpuSampler::new();
+            let mut hist = TelemetryHistory::new();
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<MediaCmd>();
             *eng.media_cmd_tx.write().unwrap() = Some(cmd_tx);
             let eng_act = Arc::clone(&eng);
@@ -967,6 +970,7 @@ impl SharedEngine {
 
                 let media = eng.media_slot.read().unwrap().clone();
                 let mut snap = read_system_snapshot(&mut cpu, &mut gpu, media);
+                hist.push_and_fill(&mut snap);
                 snap.caffeine = eng.caffeine_enabled.load(Ordering::Relaxed);
                 snap.vdd_enabled = eng
                     .vdd_display_state
@@ -1475,7 +1479,7 @@ async fn route_media_thumbnail(
     if data.is_empty() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let etag = format!("\"sd-thumb-v2-{}-{}\"", thumb.rev, if is_bg { "bg" } else { "fg" });
+    let etag = format!("\"sd-thumb-v3-{}-{}\"", thumb.rev, if is_bg { "bg" } else { "fg" });
     let cache_ctrl = if query.contains_key("rev") {
         "public, max-age=31536000, immutable"
     } else {
