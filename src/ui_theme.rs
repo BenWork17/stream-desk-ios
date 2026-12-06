@@ -2,7 +2,7 @@ use eframe::egui;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// BankDash v6.2 Studio palette shared across Windows PC Studio and live-synced
+/// BankDash Studio palette shared across Windows PC Studio and live-synced
 /// with all 6 mobile/iPad themes.
 #[derive(Clone, Copy)]
 pub struct ThemePalette {
@@ -1492,7 +1492,7 @@ pub fn paint_icon(
                     egui::pos2(c.x + a.cos() * r * 0.72, c.y + a.sin() * r * 0.72)
                 })
                 .collect();
-            let tip = *pts.first().unwrap();
+            let tip = pts[0];
             p.add(egui::Shape::line(pts, st));
             p.line_segment([tip, egui::pos2(tip.x - r * 0.34, tip.y - r * 0.08)], st);
             p.line_segment([tip, egui::pos2(tip.x + r * 0.04, tip.y - r * 0.36)], st);
@@ -1653,7 +1653,7 @@ pub fn paint_icon(
                 let a = a_start + (a_end - a_start) * (i as f32 / 16.0);
                 pts.push(egui::pos2(c.x + a.cos() * ro, c.y + a.sin() * ro));
             }
-            let p_top = *pts.last().unwrap();
+            let p_top = pts[16];
             let p_right = pts[0];
             let mut ai0 = (p_top.y - ci.y).atan2(p_top.x - ci.x);
             let mut ai1 = (p_right.y - ci.y).atan2(p_right.x - ci.x);
