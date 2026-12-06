@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  StreamDesk connects directly to user-hosted Windows PCs on arbitrary RFC1918 LAN IPs
+  (192.168.x.x / 10.x.x.x / 172.16-31.x.x) and ADB USB loopback (127.0.0.1).
+  Android's network-security-config XML does not support CIDR ranges in <domain-config>,
+  so cleartextTrafficPermitted="true" on <base-config> is required for LAN HTTP/WS.
+  Trust anchors are strictly restricted to system CAs only (never user-installed CAs).
+-->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

@@ -17,16 +17,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Set up Gradle 8.10.2
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.10.2'
 
@@ -41,6 +41,7 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android-app/release.jks
             echo "Using repository secret signing keystore."
           else
+            echo "::warning title=Ephemeral Android Signing Keystore::ANDROID_KEYSTORE_BASE64 secret is not configured. Generating an ephemeral release keystore — the APK is installable, but Android will reject in-place upgrades over previous builds because the signature changes on every CI run. To enable seamless in-place upgrades, generate a persistent PKCS12 keystore once and store ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in Repository Secrets."
             keytool -genkeypair -v \
               -keystore android-app/release.jks \
               -storetype PKCS12 \
@@ -51,7 +52,7 @@ jobs:
               -storepass streamdesk \
               -keypass streamdesk \
               -dname "CN=StreamDesk, OU=Mobile, O=BenWork, L=HCM, S=VN, C=VN"
-            echo "Generated standalone release signing keystore for installable APK."
+            echo "Generated standalone ephemeral release signing keystore for installable APK."
           fi
 
       - name: Build signed StreamDesk-Android.apk (minSdk 24, targetSdk 35)
@@ -68,7 +69,7 @@ jobs:
           ls -lh build/out/StreamDesk-Android.apk
 
       - name: Upload StreamDesk-Android.apk artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: StreamDesk-Android-apk
           path: android-app/build/out/StreamDesk-Android.apk

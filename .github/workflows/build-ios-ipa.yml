@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Show Xcode & SDK version
         run: |
@@ -31,7 +31,7 @@ jobs:
           bash ios-app/build-ipa.sh
 
       - name: Upload StreamDesk-iOS12.ipa artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: StreamDesk-iOS12-ipa
           path: ios-app/build/StreamDesk-iOS12.ipa

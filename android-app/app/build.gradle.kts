@@ -11,8 +11,8 @@ android {
         applicationId = "com.benwork.streamdesk"
         minSdk = 24
         targetSdk = 35
-        versionCode = 60
-        versionName = "6.0.0"
+        versionCode = 621
+        versionName = "6.2.1"
     }
 
     signingConfigs {
