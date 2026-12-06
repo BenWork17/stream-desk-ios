@@ -90,11 +90,19 @@ pub struct MobileUiConfig {
 }
 
 pub fn default_theme() -> String {
-    "obsidian".to_string()
+    "paper".to_string()
+}
+
+pub fn default_desktop_theme() -> String {
+    "paper".to_string()
 }
 
 pub fn default_true() -> bool {
     true
+}
+
+pub fn default_false() -> bool {
+    false
 }
 
 pub fn default_deck_buttons() -> Vec<DeckButton> {
@@ -196,7 +204,9 @@ pub struct AppConfig {
     pub ngrok_domain: String,
     #[serde(default = "default_theme")]
     pub theme: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_desktop_theme")]
+    pub desktop_theme: String,
+    #[serde(default = "default_false")]
     pub sync_desktop_theme: bool,
     #[serde(default = "default_deck_buttons")]
     pub deck_buttons: Vec<DeckButton>,
@@ -297,7 +307,8 @@ impl Default for AppConfig {
             cf_domain: String::new(),
             ngrok_domain: String::new(),
             theme: default_theme(),
-            sync_desktop_theme: true,
+            desktop_theme: default_desktop_theme(),
+            sync_desktop_theme: false,
             deck_buttons: default_deck_buttons(),
             deck_pages: default_deck_pages(),
             saved_websites: default_saved_websites(),

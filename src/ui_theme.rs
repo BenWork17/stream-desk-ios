@@ -2,8 +2,8 @@ use eframe::egui;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Complete Studio color & elevation palette shared across the PC desktop app
-/// and live-synced with the 6 mobile/iPad themes.
+/// BankDash v6.2 Studio palette shared across Windows PC Studio and live-synced
+/// with all 6 mobile/iPad themes.
 #[derive(Clone, Copy)]
 pub struct ThemePalette {
     pub id: &'static str,
@@ -11,18 +11,20 @@ pub struct ThemePalette {
     pub subtitle: &'static str,
     pub is_light: bool,
     pub bg: egui::Color32,
-    pub bg_deep: egui::Color32,
     pub rail: egui::Color32,
     pub surface: egui::Color32,
     pub surface_top: egui::Color32,
     pub surface_2: egui::Color32,
     pub well: egui::Color32,
     pub border: egui::Color32,
-    pub border_hi: egui::Color32,
+    pub input_border: egui::Color32,
+    pub grid_line: egui::Color32,
+    pub nav_pill: egui::Color32,
     pub ink: egui::Color32,
     pub ink_2: egui::Color32,
     pub accent: egui::Color32,
-    pub accent_glow: egui::Color32,
+    pub accent_2: egui::Color32,
+    pub teal: egui::Color32,
     pub accent_ink: egui::Color32,
     pub ok: egui::Color32,
     pub warn: egui::Color32,
@@ -31,142 +33,154 @@ pub struct ThemePalette {
 
 pub const THEMES: [ThemePalette; 6] = [
     ThemePalette {
+        id: "paper",
+        name: "BankDash Light",
+        subtitle: "Nền sáng tinh gọn chuẩn Figma BankDash — thoáng mắt & hiện đại",
+        is_light: true,
+        bg: egui::Color32::from_rgb(245, 247, 250),          // #F5F7FA
+        rail: egui::Color32::from_rgb(255, 255, 255),        // #FFFFFF
+        surface: egui::Color32::from_rgb(255, 255, 255),     // #FFFFFF
+        surface_top: egui::Color32::from_rgb(255, 255, 255), // #FFFFFF
+        surface_2: egui::Color32::from_rgb(245, 247, 250),   // #F5F7FA
+        well: egui::Color32::from_rgb(245, 247, 250),        // #F5F7FA
+        border: egui::Color32::from_rgb(230, 239, 245),      // #E6EFF5
+        input_border: egui::Color32::from_rgb(223, 234, 242),// #DFEAF2
+        grid_line: egui::Color32::from_rgb(243, 243, 245),   // #F3F3F5
+        nav_pill: egui::Color32::from_rgb(238, 243, 255),    // #EEF3FF
+        ink: egui::Color32::from_rgb(52, 60, 106),           // #343C6A
+        ink_2: egui::Color32::from_rgb(113, 142, 191),       // #718EBF
+        accent: egui::Color32::from_rgb(45, 96, 255),        // #2D60FF
+        accent_2: egui::Color32::from_rgb(24, 20, 243),      // #1814F3
+        teal: egui::Color32::from_rgb(22, 219, 204),         // #16DBCC
+        accent_ink: egui::Color32::WHITE,
+        ok: egui::Color32::from_rgb(16, 185, 152),
+        warn: egui::Color32::from_rgb(245, 166, 35),
+        danger: egui::Color32::from_rgb(254, 92, 115),       // #FE5C73
+    },
+    ThemePalette {
         id: "obsidian",
         name: "Obsidian Studio",
-        subtitle: "Than chì công nghiệp & điểm nhấn cam tín hiệu",
+        subtitle: "Tối tinh gọn kiểu Studio — dịu mắt, tương phản chuẩn mực",
         is_light: false,
-        bg: egui::Color32::from_rgb(13, 14, 18),
-        bg_deep: egui::Color32::from_rgb(9, 10, 13),
-        rail: egui::Color32::from_rgb(11, 12, 16),
-        surface: egui::Color32::from_rgb(20, 22, 28),
-        surface_top: egui::Color32::from_rgb(27, 30, 38),
-        surface_2: egui::Color32::from_rgb(33, 37, 46),
-        well: egui::Color32::from_rgb(11, 12, 16),
-        border: egui::Color32::from_rgb(42, 46, 56),
-        border_hi: egui::Color32::from_rgba_premultiplied(28, 28, 28, 28),
-        ink: egui::Color32::from_rgb(244, 246, 250),
-        ink_2: egui::Color32::from_rgb(148, 156, 172),
-        accent: egui::Color32::from_rgb(249, 115, 22),
-        accent_glow: egui::Color32::from_rgb(56, 189, 248),
+        bg: egui::Color32::from_rgb(15, 17, 23),
+        rail: egui::Color32::from_rgb(20, 23, 31),
+        surface: egui::Color32::from_rgb(24, 28, 38),
+        surface_top: egui::Color32::from_rgb(27, 31, 42),
+        surface_2: egui::Color32::from_rgb(31, 36, 48),
+        well: egui::Color32::from_rgb(18, 21, 29),
+        border: egui::Color32::from_rgb(40, 46, 61),
+        input_border: egui::Color32::from_rgb(48, 56, 74),
+        grid_line: egui::Color32::from_rgb(35, 41, 54),
+        nav_pill: egui::Color32::from_rgb(32, 41, 62),
+        ink: egui::Color32::from_rgb(241, 245, 252),
+        ink_2: egui::Color32::from_rgb(142, 157, 184),
+        accent: egui::Color32::from_rgb(76, 130, 255),
+        accent_2: egui::Color32::from_rgb(59, 91, 253),
+        teal: egui::Color32::from_rgb(22, 219, 204),
         accent_ink: egui::Color32::WHITE,
-        ok: egui::Color32::from_rgb(34, 197, 94),
-        warn: egui::Color32::from_rgb(245, 158, 11),
-        danger: egui::Color32::from_rgb(239, 68, 68),
+        ok: egui::Color32::from_rgb(22, 219, 204),
+        warn: egui::Color32::from_rgb(255, 187, 56),
+        danger: egui::Color32::from_rgb(254, 92, 115),
     },
     ThemePalette {
         id: "midnight",
         name: "Midnight Cobalt",
-        subtitle: "Xanh đậm chuẩn Apple Pro & đèn xanh dương",
+        subtitle: "Xanh đêm sâu lắng kết hợp điểm nhấn Royal Cobalt",
         is_light: false,
-        bg: egui::Color32::from_rgb(9, 12, 21),
-        bg_deep: egui::Color32::from_rgb(6, 8, 15),
-        rail: egui::Color32::from_rgb(8, 11, 19),
-        surface: egui::Color32::from_rgb(15, 21, 34),
-        surface_top: egui::Color32::from_rgb(22, 30, 48),
-        surface_2: egui::Color32::from_rgb(27, 37, 58),
-        well: egui::Color32::from_rgb(8, 11, 18),
-        border: egui::Color32::from_rgb(36, 48, 74),
-        border_hi: egui::Color32::from_rgba_premultiplied(23, 27, 32, 32),
+        bg: egui::Color32::from_rgb(11, 16, 28),
+        rail: egui::Color32::from_rgb(15, 22, 38),
+        surface: egui::Color32::from_rgb(19, 27, 46),
+        surface_top: egui::Color32::from_rgb(22, 31, 52),
+        surface_2: egui::Color32::from_rgb(26, 37, 61),
+        well: egui::Color32::from_rgb(14, 20, 35),
+        border: egui::Color32::from_rgb(36, 50, 80),
+        input_border: egui::Color32::from_rgb(44, 60, 96),
+        grid_line: egui::Color32::from_rgb(30, 42, 68),
+        nav_pill: egui::Color32::from_rgb(27, 43, 79),
         ink: egui::Color32::from_rgb(241, 245, 252),
-        ink_2: egui::Color32::from_rgb(146, 164, 192),
-        accent: egui::Color32::from_rgb(37, 136, 255),
-        accent_glow: egui::Color32::from_rgb(129, 140, 248),
+        ink_2: egui::Color32::from_rgb(146, 166, 200),
+        accent: egui::Color32::from_rgb(58, 130, 255),
+        accent_2: egui::Color32::from_rgb(37, 99, 235),
+        teal: egui::Color32::from_rgb(22, 219, 204),
         accent_ink: egui::Color32::WHITE,
         ok: egui::Color32::from_rgb(52, 211, 153),
-        warn: egui::Color32::from_rgb(251, 191, 36),
-        danger: egui::Color32::from_rgb(248, 113, 113),
-    },
-    ThemePalette {
-        id: "paper",
-        name: "Daylight Paper",
-        subtitle: "Nền giấy sáng tương phản cao cho bàn làm việc ban ngày",
-        is_light: true,
-        bg: egui::Color32::from_rgb(242, 241, 237),
-        bg_deep: egui::Color32::from_rgb(233, 231, 224),
-        rail: egui::Color32::from_rgb(236, 234, 228),
-        surface: egui::Color32::from_rgb(252, 252, 250),
-        surface_top: egui::Color32::from_rgb(255, 255, 255),
-        surface_2: egui::Color32::from_rgb(240, 238, 232),
-        well: egui::Color32::from_rgb(234, 231, 224),
-        border: egui::Color32::from_rgb(212, 208, 199),
-        border_hi: egui::Color32::from_rgba_premultiplied(190, 190, 190, 190),
-        ink: egui::Color32::from_rgb(20, 22, 27),
-        ink_2: egui::Color32::from_rgb(92, 98, 112),
-        accent: egui::Color32::from_rgb(37, 99, 235),
-        accent_glow: egui::Color32::from_rgb(14, 165, 233),
-        accent_ink: egui::Color32::WHITE,
-        ok: egui::Color32::from_rgb(5, 150, 105),
-        warn: egui::Color32::from_rgb(217, 119, 6),
-        danger: egui::Color32::from_rgb(220, 38, 38),
+        warn: egui::Color32::from_rgb(255, 187, 56),
+        danger: egui::Color32::from_rgb(254, 92, 115),
     },
     ThemePalette {
         id: "matcha",
         name: "Forest Console",
-        subtitle: "Xanh rừng dịu mắt kết hợp phím ngọc lục bảo",
+        subtitle: "Xanh rừng dịu mắt kết hợp điểm nhấn ngọc lục bảo",
         is_light: false,
-        bg: egui::Color32::from_rgb(10, 18, 15),
-        bg_deep: egui::Color32::from_rgb(7, 13, 11),
-        rail: egui::Color32::from_rgb(9, 15, 13),
-        surface: egui::Color32::from_rgb(17, 29, 24),
-        surface_top: egui::Color32::from_rgb(23, 39, 32),
-        surface_2: egui::Color32::from_rgb(28, 46, 38),
-        well: egui::Color32::from_rgb(8, 15, 12),
+        bg: egui::Color32::from_rgb(12, 20, 17),
+        rail: egui::Color32::from_rgb(16, 26, 22),
+        surface: egui::Color32::from_rgb(20, 33, 28),
+        surface_top: egui::Color32::from_rgb(23, 38, 32),
+        surface_2: egui::Color32::from_rgb(27, 45, 38),
+        well: egui::Color32::from_rgb(15, 24, 20),
         border: egui::Color32::from_rgb(38, 62, 52),
-        border_hi: egui::Color32::from_rgba_premultiplied(18, 26, 22, 26),
+        input_border: egui::Color32::from_rgb(46, 74, 62),
+        grid_line: egui::Color32::from_rgb(31, 51, 43),
+        nav_pill: egui::Color32::from_rgb(26, 52, 41),
         ink: egui::Color32::from_rgb(236, 246, 241),
         ink_2: egui::Color32::from_rgb(146, 178, 161),
         accent: egui::Color32::from_rgb(34, 197, 94),
-        accent_glow: egui::Color32::from_rgb(20, 184, 166),
-        accent_ink: egui::Color32::from_rgb(6, 38, 19),
-        ok: egui::Color32::from_rgb(74, 222, 128),
-        warn: egui::Color32::from_rgb(245, 158, 11),
-        danger: egui::Color32::from_rgb(248, 113, 113),
+        accent_2: egui::Color32::from_rgb(16, 163, 127),
+        teal: egui::Color32::from_rgb(22, 219, 204),
+        accent_ink: egui::Color32::WHITE,
+        ok: egui::Color32::from_rgb(52, 211, 153),
+        warn: egui::Color32::from_rgb(255, 187, 56),
+        danger: egui::Color32::from_rgb(254, 92, 115),
     },
     ThemePalette {
         id: "sakura",
         name: "Rose Quartz",
-        subtitle: "Tím nhung trầm kết hợp điểm nhấn đỏ san hô",
+        subtitle: "Tím nhung trầm kết hợp điểm nhấn hồng san hô tinh tế",
         is_light: false,
-        bg: egui::Color32::from_rgb(19, 13, 22),
-        bg_deep: egui::Color32::from_rgb(13, 9, 16),
-        rail: egui::Color32::from_rgb(15, 10, 18),
-        surface: egui::Color32::from_rgb(29, 20, 34),
-        surface_top: egui::Color32::from_rgb(39, 27, 45),
-        surface_2: egui::Color32::from_rgb(47, 33, 55),
-        well: egui::Color32::from_rgb(14, 10, 17),
-        border: egui::Color32::from_rgb(66, 46, 76),
-        border_hi: egui::Color32::from_rgba_premultiplied(28, 22, 25, 28),
+        bg: egui::Color32::from_rgb(21, 15, 25),
+        rail: egui::Color32::from_rgb(27, 20, 32),
+        surface: egui::Color32::from_rgb(33, 24, 40),
+        surface_top: egui::Color32::from_rgb(37, 28, 45),
+        surface_2: egui::Color32::from_rgb(44, 33, 53),
+        well: egui::Color32::from_rgb(25, 18, 30),
+        border: egui::Color32::from_rgb(63, 47, 74),
+        input_border: egui::Color32::from_rgb(76, 57, 90),
+        grid_line: egui::Color32::from_rgb(50, 38, 60),
+        nav_pill: egui::Color32::from_rgb(56, 34, 58),
         ink: egui::Color32::from_rgb(250, 242, 246),
         ink_2: egui::Color32::from_rgb(188, 162, 182),
         accent: egui::Color32::from_rgb(244, 63, 94),
-        accent_glow: egui::Color32::from_rgb(192, 132, 252),
+        accent_2: egui::Color32::from_rgb(190, 49, 110),
+        teal: egui::Color32::from_rgb(22, 219, 204),
         accent_ink: egui::Color32::WHITE,
         ok: egui::Color32::from_rgb(52, 211, 153),
-        warn: egui::Color32::from_rgb(251, 191, 36),
-        danger: egui::Color32::from_rgb(251, 113, 133),
+        warn: egui::Color32::from_rgb(255, 187, 56),
+        danger: egui::Color32::from_rgb(254, 92, 115),
     },
     ThemePalette {
         id: "cyber",
         name: "Amber Terminal",
-        subtitle: "Đen nhám cổ điển & đèn hổ phách tương phản cao",
+        subtitle: "Than trầm tối giản kết hợp điểm nhấn hổ phách thanh lịch",
         is_light: false,
-        bg: egui::Color32::from_rgb(10, 11, 13),
-        bg_deep: egui::Color32::from_rgb(6, 7, 8),
-        rail: egui::Color32::from_rgb(8, 9, 11),
-        surface: egui::Color32::from_rgb(18, 20, 24),
-        surface_top: egui::Color32::from_rgb(26, 28, 34),
-        surface_2: egui::Color32::from_rgb(32, 34, 41),
-        well: egui::Color32::from_rgb(7, 8, 10),
-        border: egui::Color32::from_rgb(66, 51, 26),
-        border_hi: egui::Color32::from_rgba_premultiplied(28, 24, 16, 28),
+        bg: egui::Color32::from_rgb(14, 15, 18),
+        rail: egui::Color32::from_rgb(19, 20, 24),
+        surface: egui::Color32::from_rgb(24, 26, 31),
+        surface_top: egui::Color32::from_rgb(28, 30, 36),
+        surface_2: egui::Color32::from_rgb(33, 36, 43),
+        well: egui::Color32::from_rgb(17, 19, 23),
+        border: egui::Color32::from_rgb(56, 48, 34),
+        input_border: egui::Color32::from_rgb(72, 60, 40),
+        grid_line: egui::Color32::from_rgb(38, 38, 44),
+        nav_pill: egui::Color32::from_rgb(46, 39, 24),
         ink: egui::Color32::from_rgb(248, 244, 232),
-        ink_2: egui::Color32::from_rgb(170, 160, 140),
+        ink_2: egui::Color32::from_rgb(172, 163, 144),
         accent: egui::Color32::from_rgb(245, 158, 11),
-        accent_glow: egui::Color32::from_rgb(20, 184, 166),
-        accent_ink: egui::Color32::from_rgb(17, 18, 20),
-        ok: egui::Color32::from_rgb(20, 184, 166),
-        warn: egui::Color32::from_rgb(251, 191, 36),
-        danger: egui::Color32::from_rgb(239, 68, 68),
+        accent_2: egui::Color32::from_rgb(217, 119, 6),
+        teal: egui::Color32::from_rgb(22, 219, 204),
+        accent_ink: egui::Color32::from_rgb(18, 16, 12),
+        ok: egui::Color32::from_rgb(22, 219, 204),
+        warn: egui::Color32::from_rgb(255, 187, 56),
+        danger: egui::Color32::from_rgb(254, 92, 115),
     },
 ];
 
@@ -178,14 +192,73 @@ pub fn palette_by_id(id: &str) -> ThemePalette {
         .unwrap_or(THEMES[0])
 }
 
-pub fn accent_color(accent: &str, theme: &ThemePalette) -> egui::Color32 {
+pub fn accent_color(accent: &str, _theme: &ThemePalette) -> egui::Color32 {
     match accent {
-        "audio" => egui::Color32::from_rgb(16, 185, 129),
-        "media" => egui::Color32::from_rgb(14, 165, 233),
-        "sys" => egui::Color32::from_rgb(139, 92, 246),
-        "edit" => egui::Color32::from_rgb(245, 158, 11),
-        "rose" => egui::Color32::from_rgb(244, 63, 94),
-        _ => theme.accent,
+        "audio" => egui::Color32::from_rgb(22, 219, 204), // BankDash Mint/Teal
+        "media" => egui::Color32::from_rgb(45, 96, 255),  // BankDash Royal Cobalt
+        "sys" => egui::Color32::from_rgb(124, 92, 255),   // Calm Violet
+        "edit" => egui::Color32::from_rgb(255, 187, 56),  // BankDash Amber
+        "rose" => egui::Color32::from_rgb(255, 130, 172), // BankDash Pink/Rose
+        _ => egui::Color32::from_rgb(14, 165, 233),       // Crisp Sky Cyan
+    }
+}
+
+/// Signature BankDash pastel circular medallion palettes (bg, fg icon).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MedallionTone {
+    Blue,
+    Mint,
+    Amber,
+    Rose,
+    Violet,
+}
+
+impl MedallionTone {
+    pub fn from_accent(accent: &str) -> Self {
+        match accent {
+            "audio" => Self::Mint,
+            "media" => Self::Blue,
+            "sys" => Self::Violet,
+            "edit" => Self::Amber,
+            "rose" => Self::Rose,
+            _ => Self::Blue,
+        }
+    }
+
+    pub fn colors(self, pal: &ThemePalette) -> (egui::Color32, egui::Color32) {
+        if pal.is_light {
+            match self {
+                Self::Blue => (
+                    egui::Color32::from_rgb(231, 237, 255), // #E7EDFF
+                    egui::Color32::from_rgb(57, 106, 255),  // #396AFF
+                ),
+                Self::Mint => (
+                    egui::Color32::from_rgb(220, 250, 248), // #DCFAF8
+                    egui::Color32::from_rgb(22, 219, 204),  // #16DBCC
+                ),
+                Self::Amber => (
+                    egui::Color32::from_rgb(255, 245, 217), // #FFF5D9
+                    egui::Color32::from_rgb(255, 187, 56),  // #FFBB38
+                ),
+                Self::Rose => (
+                    egui::Color32::from_rgb(255, 224, 235), // #FFE0EB
+                    egui::Color32::from_rgb(255, 130, 172), // #FF82AC
+                ),
+                Self::Violet => (
+                    egui::Color32::from_rgb(239, 234, 255), // #EFEAFF
+                    egui::Color32::from_rgb(124, 92, 255),  // #7C5CFF
+                ),
+            }
+        } else {
+            let fg = match self {
+                Self::Blue => egui::Color32::from_rgb(96, 150, 255),
+                Self::Mint => egui::Color32::from_rgb(22, 219, 204),
+                Self::Amber => egui::Color32::from_rgb(255, 187, 56),
+                Self::Rose => egui::Color32::from_rgb(255, 130, 172),
+                Self::Violet => egui::Color32::from_rgb(167, 139, 250),
+            };
+            (lerp_color(pal.surface_2, fg, 0.16), fg)
+        }
     }
 }
 
@@ -368,34 +441,38 @@ pub fn apply_desktop_theme(ctx: &egui::Context, pal: &ThemePalette) {
     } else {
         egui::Visuals::dark()
     };
-    visuals.window_fill = pal.bg;
+    visuals.window_fill = pal.surface;
     visuals.panel_fill = pal.bg;
-    visuals.extreme_bg_color = pal.well;
-    visuals.faint_bg_color = pal.surface;
+    visuals.extreme_bg_color = if pal.is_light { pal.surface } else { pal.well };
+    visuals.faint_bg_color = pal.surface_2;
     visuals.popup_shadow = egui::epaint::Shadow {
         offset: [0, 8],
-        blur: 22,
+        blur: 24,
         spread: 0,
-        color: egui::Color32::from_black_alpha(if pal.is_light { 36 } else { 130 }),
+        color: if pal.is_light {
+            egui::Color32::from_rgba_unmultiplied(112, 144, 176, 36)
+        } else {
+            egui::Color32::from_black_alpha(120)
+        },
     };
-    visuals.window_corner_radius = egui::CornerRadius::same(12);
-    visuals.menu_corner_radius = egui::CornerRadius::same(10);
+    visuals.window_corner_radius = egui::CornerRadius::same(16);
+    visuals.menu_corner_radius = egui::CornerRadius::same(14);
 
-    let r = egui::CornerRadius::same(9);
+    let r = egui::CornerRadius::same(11);
     visuals.widgets.noninteractive.bg_fill = pal.surface;
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, pal.border);
     visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, pal.ink);
     visuals.widgets.noninteractive.corner_radius = r;
 
-    visuals.widgets.inactive.bg_fill = pal.well;
+    visuals.widgets.inactive.bg_fill = if pal.is_light { pal.surface } else { pal.well };
     visuals.widgets.inactive.weak_bg_fill = pal.surface_2;
-    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, pal.border);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, pal.input_border);
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, pal.ink);
     visuals.widgets.inactive.corner_radius = r;
 
     visuals.widgets.hovered.bg_fill = pal.surface_2;
-    visuals.widgets.hovered.weak_bg_fill = pal.surface_2;
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.15_f32, with_alpha(pal.accent, 195));
+    visuals.widgets.hovered.weak_bg_fill = pal.nav_pill;
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.1_f32, pal.accent);
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, pal.ink);
     visuals.widgets.hovered.corner_radius = r;
 
@@ -405,21 +482,21 @@ pub fn apply_desktop_theme(ctx: &egui::Context, pal: &ThemePalette) {
     visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, pal.accent_ink);
     visuals.widgets.active.corner_radius = r;
 
-    visuals.widgets.open.bg_fill = pal.surface_2;
+    visuals.widgets.open.bg_fill = pal.surface;
     visuals.widgets.open.bg_stroke = egui::Stroke::new(1.2_f32, pal.accent);
     visuals.widgets.open.fg_stroke = egui::Stroke::new(1.0_f32, pal.ink);
     visuals.widgets.open.corner_radius = r;
 
-    visuals.selection.bg_fill = with_alpha(pal.accent, 68);
+    visuals.selection.bg_fill = with_alpha(pal.accent, 52);
     visuals.selection.stroke = egui::Stroke::new(1.2_f32, pal.accent);
 
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.button_padding = egui::vec2(10.0, 6.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
     style.spacing.combo_height = 240.0;
     style.spacing.scroll = egui::style::ScrollStyle {
-        bar_width: 6.0,
+        bar_width: 5.5,
         handle_min_length: 28.0,
         bar_inner_margin: 4.0,
         bar_outer_margin: 2.0,
@@ -430,7 +507,7 @@ pub fn apply_desktop_theme(ctx: &egui::Context, pal: &ThemePalette) {
 }
 
 // =============================================================================
-// GPU Mesh Gradient, Unified Smooth Rounded Corners & Soft Shadows
+// Silky DPI-Aware Feathered Rounded Meshes & Shadows (Preserved from 1cdd303)
 // =============================================================================
 
 #[inline]
@@ -467,7 +544,6 @@ fn premul_over(fg: egui::Color32, bg: egui::Color32) -> egui::Color32 {
     )
 }
 
-/// Evaluates vertical gradient + optional radial corner glow at `pos` inside `rect`.
 #[inline]
 fn eval_rect_fill(
     rect: egui::Rect,
@@ -488,8 +564,6 @@ fn eval_rect_fill(
     }
 }
 
-/// Builds a clockwise rounded-rectangle perimeter `(pos, outward_unit_normal)`
-/// with adaptive DPI-aware corner subdivision (`16..=36` segments per 90° arc).
 fn build_rounded_perimeter(
     rect: egui::Rect,
     radius: f32,
@@ -611,10 +685,7 @@ fn push_quad_strip(mesh: &mut egui::epaint::Mesh, ring_a: u32, ring_b: u32, n: u
     }
 }
 
-/// Unified DPI-aware high-segment feathered rounded-rectangle mesh builder.
-/// Generates both the fill (vertical gradient + optional radial glow) and an optional
-/// uniform inside border stroke plus analytical `1.0 / ppp` AA feathering from the
-/// exact same corner curve loop, eliminating fill-to-stroke gaps and corner faceting.
+/// Unified DPI-aware high-segment feathered rounded-rectangle mesh builder (`16..=36` segments + `1.0/ppp` AA).
 pub fn smooth_rounded_mesh(
     rect: egui::Rect,
     radius: f32,
@@ -639,8 +710,6 @@ pub fn smooth_rounded_mesh(
     let stroke_opt = stroke.filter(|&(w, c)| w > 0.0 && c.a() > 0);
     let has_fill = top.a() > 0 || bottom.a() > 0 || glow.is_some();
 
-    // Unrounded (`r == 0`) fill-only rectangles (e.g., full-panel backdrop/scrims)
-    // remain exact pixel-aligned grids without outer feathering seams.
     if r <= 0.05 && stroke_opt.is_none() {
         if !has_fill {
             return mesh;
@@ -685,7 +754,6 @@ pub fn smooth_rounded_mesh(
     }
     let n_u32 = n as u32;
 
-    // Helper to safely offset perimeter points along unit normals without corner inversion.
     let max_in = (rect.width().min(rect.height()) * 0.45).min(if r > 0.05 { r * 0.92 } else { 1.0 });
     let offset_pos = |pos: egui::Pos2, normal: egui::Vec2, d: f32| -> egui::Pos2 {
         let clamped_d = if d < 0.0 { d.max(-max_in) } else { d };
@@ -762,7 +830,6 @@ pub fn smooth_rounded_mesh(
             push_quad_strip(&mut mesh, prev_ridge_idx, inner_edge_idx, n_u32);
             fill_ring_idx = if has_fill { Some(inner_edge_idx) } else { None };
         } else {
-            // Thin sub-pixel stroke (`sw < feather`)
             let opacity = (sw / feather).clamp(0.0, 1.0);
             let adj_sc = scale_premul_alpha(sc, opacity);
             let ridge_idx = mesh.vertices.len() as u32;
@@ -799,7 +866,6 @@ pub fn smooth_rounded_mesh(
             fill_ring_idx = if has_fill { Some(inner_edge_idx) } else { None };
         }
     } else {
-        // Fill-only with 1px analytical AA feathering
         let inner_idx = mesh.vertices.len() as u32;
         for &(pos, normal) in &perim {
             let p_in = offset_pos(pos, normal, -0.5 * feather);
@@ -824,7 +890,6 @@ pub fn smooth_rounded_mesh(
     if let Some(outer_fill_ring) = fill_ring_idx {
         let center = rect.center();
         if glow.is_some() {
-            // Convex radial rings so non-linear radial corner glow interpolates smoothly
             let t_stops = [0.32_f32, 0.64_f32, 0.86_f32];
             let mut prev_ring = outer_fill_ring;
             let outer_positions: Vec<egui::Pos2> = (0..n)
@@ -855,7 +920,6 @@ pub fn smooth_rounded_mesh(
                     .extend_from_slice(&[hub_idx, prev_ring + i, prev_ring + next]);
             }
         } else {
-            // Exact linear vertical gradient via centroid triangle fan
             let hub_idx = mesh.vertices.len() as u32;
             mesh.vertices.push(egui::epaint::Vertex {
                 pos: center,
@@ -873,8 +937,6 @@ pub fn smooth_rounded_mesh(
     mesh
 }
 
-/// Builds a smooth multi-ring feathered drop shadow / outer glow mesh using Minkowski
-/// rounded-rectangle expansion and smooth Gaussian-like alpha falloff.
 pub fn smooth_shadow_mesh(
     rect: egui::Rect,
     radius: f32,
@@ -892,7 +954,6 @@ pub fn smooth_shadow_mesh(
         .min(rect.height() * 0.49)
         .max(0.0);
 
-    // 4-stop Gaussian-like falloff from core to zero
     let stops: [(f32, f32); 4] = [
         (0.0, 1.0),
         (blur * 0.28, 0.58),
@@ -904,7 +965,6 @@ pub fn smooth_shadow_mesh(
     let r_px = outer_r * ppp;
     let arc_steps = ((r_px * 0.95).ceil() as usize).clamp(14, 28);
 
-    // Sample unit normals along the 4 quadrants cleanly so all rings share exact vertex count
     let mut ring_starts: Vec<u32> = Vec::with_capacity(stops.len());
     let mut perim_len = 0u32;
 
@@ -932,7 +992,6 @@ pub fn smooth_shadow_mesh(
         return mesh;
     }
 
-    // Core fill inside ring 0 so offset shadows never have a hollow center
     let hub_idx = mesh.vertices.len() as u32;
     mesh.vertices.push(egui::epaint::Vertex {
         pos: rect.center(),
@@ -944,7 +1003,6 @@ pub fn smooth_shadow_mesh(
         let next = (i + 1) % perim_len;
         mesh.indices.extend_from_slice(&[hub_idx, r0 + i, r0 + next]);
     }
-
     for k in 0..ring_starts.len() - 1 {
         push_quad_strip(&mut mesh, ring_starts[k], ring_starts[k + 1], perim_len);
     }
@@ -1026,230 +1084,27 @@ pub fn paint_smooth_shadow(
     }
 }
 
-/// Builds a smooth rounded-rectangle GPU mesh with a vertical gradient and
-/// an optional soft corner radial glow strictly clipped inside the rounded boundary.
-pub fn rounded_gradient_mesh(
-    rect: egui::Rect,
-    radius: f32,
-    top: egui::Color32,
-    bottom: egui::Color32,
-    glow: Option<(egui::Pos2, f32, egui::Color32, f32)>,
-) -> egui::epaint::Mesh {
-    smooth_rounded_mesh(rect, radius, top, bottom, glow, None, 1.25)
+/// Paints the calm, airy BankDash canvas background (pure alabaster `#F5F7FA` on Light,
+/// calm refined matte canvas on Dark — zero muddy gradients or neon corner blobs).
+pub fn paint_bankdash_backdrop(painter: &egui::Painter, rect: egui::Rect, pal: &ThemePalette) {
+    painter.rect_filled(rect, 0.0, pal.bg);
 }
 
-/// Paints a smooth radial ambient glow fan clipped to `clip_rect`.
-pub fn paint_radial_bloom(
-    painter: &egui::Painter,
-    clip_rect: egui::Rect,
-    center: egui::Pos2,
-    radius: f32,
-    color: egui::Color32,
-    peak_alpha: u8,
-) {
-    if radius < 2.0 || peak_alpha == 0 {
-        return;
-    }
-    let p = painter.with_clip_rect(clip_rect);
-    let mut mesh = egui::epaint::Mesh::default();
-    let segs = 32usize;
-    let rings: [(f32, u8); 3] = [
-        (0.0, peak_alpha),
-        (radius * 0.45, (peak_alpha as f32 * 0.36) as u8),
-        (radius, 0),
-    ];
+// =============================================================================
+// BankDash Surface Primitives: Cards, Royal-Blue Hero, Section Headings, Medallions
+// =============================================================================
 
-    mesh.vertices.push(egui::epaint::Vertex {
-        pos: center,
-        uv: egui::epaint::WHITE_UV,
-        color: with_alpha(color, rings[0].1),
-    });
-    for &(rad, alpha) in &rings[1..] {
-        for s in 0..segs {
-            let ang = (s as f32 / segs as f32) * std::f32::consts::TAU;
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos: egui::pos2(center.x + ang.cos() * rad, center.y + ang.sin() * rad),
-                uv: egui::epaint::WHITE_UV,
-                color: with_alpha(color, alpha),
-            });
-        }
-    }
-
-    let r1_start = 1u32;
-    let r2_start = 1u32 + segs as u32;
-    for s in 0..segs as u32 {
-        let next = (s + 1) % segs as u32;
-        mesh.indices.extend_from_slice(&[0, r1_start + s, r1_start + next]);
-        let a = r1_start + s;
-        let b = r1_start + next;
-        let c = r2_start + next;
-        let d = r2_start + s;
-        mesh.indices.extend_from_slice(&[a, b, c, a, c, d]);
-    }
-    p.add(egui::Shape::mesh(mesh));
+/// Clean editorial BankDash section title placed directly on the `#F5F7FA` canvas ABOVE cards.
+pub fn section_title(ui: &mut egui::Ui, title: &str, pal: &ThemePalette) {
+    ui.label(text_bold(title, 16.5, pal.ink));
 }
 
-/// Paints the rich Studio ambient workspace background (vertical gradient + soft corner blooms).
-pub fn paint_studio_backdrop(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    pal: &ThemePalette,
-    time: f64,
-) {
-    let bg_mesh = rounded_gradient_mesh(rect, 0.0, pal.bg, pal.bg_deep, None);
-    painter.add(egui::Shape::mesh(bg_mesh));
-
-    let drift_x = (time * 0.35).sin() as f32 * 18.0;
-    let drift_y = (time * 0.27).cos() as f32 * 12.0;
-
-    let a1 = if pal.is_light { 18 } else { 24 };
-    let a2 = if pal.is_light { 14 } else { 18 };
-
-    paint_radial_bloom(
-        painter,
-        rect,
-        egui::pos2(rect.min.x + rect.width() * 0.14 + drift_x, rect.min.y + 36.0 + drift_y),
-        (rect.width() * 0.42).clamp(240.0, 520.0),
-        pal.accent,
-        a1,
-    );
-    paint_radial_bloom(
-        painter,
-        rect,
-        egui::pos2(rect.max.x - rect.width() * 0.12 - drift_x, rect.max.y - 40.0 - drift_y),
-        (rect.width() * 0.38).clamp(220.0, 480.0),
-        pal.accent_glow,
-        a2,
-    );
-
-    // Subtle 1px top horizon sheen
-    painter.line_segment(
-        [
-            egui::pos2(rect.min.x, rect.min.y + 0.5),
-            egui::pos2(rect.max.x, rect.min.y + 0.5),
-        ],
-        egui::Stroke::new(1.0_f32, pal.border_hi),
-    );
-}
-
-/// Builds the full vector of GPU shapes for an elevated glass Studio card.
-#[allow(dead_code)]
-pub fn card_shapes(
-    rect: egui::Rect,
-    radius: f32,
-    pal: &ThemePalette,
-    hover_t: f32,
-    hero_accent: Option<egui::Color32>,
-) -> Vec<egui::Shape> {
-    card_shapes_ppp(rect, radius, pal, hover_t, hero_accent, 1.25)
-}
-
-/// Builds the full vector of GPU shapes for an elevated glass Studio card at `ppp`.
-pub fn card_shapes_ppp(
-    rect: egui::Rect,
-    radius: f32,
-    pal: &ThemePalette,
-    hover_t: f32,
-    hero_accent: Option<egui::Color32>,
-    ppp: f32,
-) -> Vec<egui::Shape> {
-    use egui::emath::GuiRounding as _;
-    let mut shapes = Vec::with_capacity(4);
-    let ppp = ppp.max(1.0);
-    let snapped = rect.round_to_pixels(ppp);
-
-    // 1. Multi-ring smooth feathered soft drop shadow
-    let sh_alpha = if pal.is_light {
-        (16.0 + hover_t * 9.0) as u8
-    } else {
-        (74.0 + hover_t * 28.0) as u8
-    };
-    let sh_blur = if pal.is_light { 9.0 + hover_t * 3.0 } else { 10.0 + hover_t * 3.0 };
-    shapes.push(egui::Shape::mesh(smooth_shadow_mesh(
-        snapped.translate(egui::vec2(0.0, 3.5 + hover_t * 1.5)),
-        radius,
-        sh_blur,
-        egui::Color32::from_black_alpha(sh_alpha),
-        ppp,
-    )));
-
-    // 2. Unified vertical glass surface gradient + optional corner radial glow + crisp 1px border
-    let top_col = if pal.is_light {
-        pal.surface_top
-    } else {
-        lerp_color(pal.surface_top, lighten(pal.surface_top, 0.06), hover_t)
-    };
-    let bot_col = if pal.is_light {
-        lerp_color(pal.surface, pal.surface_top, hover_t * 0.4)
-    } else {
-        lerp_color(pal.surface, pal.surface_top, hover_t * 0.25)
-    };
-
-    let glow = hero_accent.map(|ac| {
-        let strength = if pal.is_light {
-            0.065 + hover_t * 0.03
-        } else {
-            0.13 + hover_t * 0.05
-        };
-        (
-            egui::pos2(snapped.min.x + snapped.width() * 0.18, snapped.min.y + 12.0),
-            (snapped.width() * 0.65).clamp(160.0, 380.0),
-            ac,
-            strength,
-        )
-    });
-
-    let target_border = hero_accent
-        .map(|ac| lerp_color(pal.border, ac, 0.42))
-        .unwrap_or_else(|| {
-            if pal.is_light {
-                darken(pal.border, 0.16)
-            } else {
-                lighten(pal.border, 0.24)
-            }
-        });
-    let border_col = lerp_color(pal.border, target_border, hover_t * 0.85);
-    shapes.push(egui::Shape::mesh(smooth_rounded_mesh(
-        snapped,
-        radius,
-        top_col,
-        bot_col,
-        glow,
-        Some((1.0, border_col)),
-        ppp,
-    )));
-
-    // 3. Crisp 1px top specular inner rim highlight strictly inside straight top edge
-    let inset = radius + 2.5;
-    if snapped.width() > inset * 2.0 + 4.0 {
-        let hi_col = if let Some(ac) = hero_accent {
-            lerp_color(
-                pal.border_hi,
-                with_alpha(ac, if pal.is_light { 70 } else { 88 }),
-                0.35 + hover_t * 0.35,
-            )
-        } else {
-            pal.border_hi
-        };
-        let hi_y = snapped.min.y + 1.5;
-        shapes.push(egui::Shape::line_segment(
-            [
-                egui::pos2(snapped.min.x + inset, hi_y),
-                egui::pos2(snapped.max.x - inset, hi_y),
-            ],
-            egui::Stroke::new(1.0_f32, hi_col),
-        ));
-    }
-
-    shapes
-}
-
-/// Renders an elevated Studio Glass Card behind arbitrary egui content with smooth hover polish.
-pub fn studio_card<R>(
+/// Pure white (`#FFFFFF` on Light, calm matte surface on Dark) BankDash card with
+/// smooth `22px` corners, whisper-soft shadow (`rgba(112, 144, 176, 0.08)`), and clean `1px` hairline.
+pub fn bankdash_card<R>(
     ui: &mut egui::Ui,
     id_salt: &str,
     pal: &ThemePalette,
-    hero_accent: Option<egui::Color32>,
     min_height: f32,
     padding: egui::Margin,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
@@ -1270,18 +1125,50 @@ pub fn studio_card<R>(
     let rect = inner.response.rect;
     let hovered = ui.rect_contains_pointer(rect);
     let id = ui.make_persistent_id(id_salt);
-    let hover_t = ui.ctx().animate_bool_with_time(id, hovered, 0.15);
+    let hover_t = ui.ctx().animate_bool_with_time(id, hovered, 0.16);
     let ppp = ui.ctx().pixels_per_point();
-    let shapes = card_shapes_ppp(rect, 16.0, pal, hover_t, hero_accent, ppp);
+    let radius = 22.0;
+
+    let sh_col = if pal.is_light {
+        egui::Color32::from_rgba_unmultiplied(112, 144, 176, (20.0 + hover_t * 10.0) as u8)
+    } else {
+        egui::Color32::from_black_alpha((54.0 + hover_t * 18.0) as u8)
+    };
+    let bd_col = if pal.is_light {
+        lerp_color(pal.border, egui::Color32::from_rgb(208, 222, 238), hover_t * 0.65)
+    } else {
+        lerp_color(pal.border, lighten(pal.border, 0.16), hover_t * 0.6)
+    };
+
+    let shapes = vec![
+        egui::Shape::mesh(smooth_shadow_mesh(
+            rect.translate(egui::vec2(0.0, 5.0 + hover_t * 1.5)),
+            radius,
+            13.0 + hover_t * 3.0,
+            sh_col,
+            ppp,
+        )),
+        egui::Shape::mesh(smooth_rounded_mesh(
+            rect,
+            radius,
+            pal.surface_top,
+            pal.surface,
+            None,
+            Some((1.0, bd_col)),
+            ppp,
+        )),
+    ];
     ui.painter().set(bg_idx, egui::Shape::Vec(shapes));
     inner
 }
 
-/// Recessed dark well surface for grouping diagnostics, inputs, or status chips inside a card.
-pub fn studio_well<R>(
+/// The 1 signature BankDash Royal-Blue Gradient Hero Card (`#4C49ED -> #1814F3` on Light,
+/// deep cobalt/accent gradient on Dark) with refined translucent decorative rings.
+pub fn bankdash_hero_card<R>(
     ui: &mut egui::Ui,
+    id_salt: &str,
     pal: &ThemePalette,
-    accent_border: Option<egui::Color32>,
+    min_height: f32,
     padding: egui::Margin,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
@@ -1289,41 +1176,99 @@ pub fn studio_well<R>(
     let inner = egui::Frame::NONE
         .inner_margin(padding)
         .show(ui, |ui| {
-            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), add_contents)
-                .inner
+            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                if min_height > 0.0 {
+                    let inner_min_h = (min_height - padding.top as f32 - padding.bottom as f32).max(0.0);
+                    ui.set_min_height(inner_min_h);
+                }
+                add_contents(ui)
+            })
+            .inner
         });
     let rect = inner.response.rect;
+    let hovered = ui.rect_contains_pointer(rect);
+    let id = ui.make_persistent_id(id_salt);
+    let hover_t = ui.ctx().animate_bool_with_time(id, hovered, 0.16);
     let ppp = ui.ctx().pixels_per_point();
-    let r = 11.0;
-    let top_w = if pal.is_light {
-        darken(pal.well, 0.03)
-    } else {
-        darken(pal.well, 0.14)
-    };
-    let bot_w = pal.well;
-    let border_col = accent_border
-        .map(|ac| with_alpha(ac, if pal.is_light { 175 } else { 160 }))
-        .unwrap_or_else(|| with_alpha(pal.border, 190));
+    let radius = 22.0;
 
-    let shapes = vec![egui::Shape::mesh(smooth_rounded_mesh(
-        rect,
-        r,
-        top_w,
-        bot_w,
-        None,
-        Some((1.0, border_col)),
-        ppp,
-    ))];
+    let (top_c, bot_c, glow_c, sh_col) = if pal.is_light {
+        (
+            egui::Color32::from_rgb(76, 73, 237),   // #4C49ED
+            egui::Color32::from_rgb(24, 20, 243),   // #1814F3
+            egui::Color32::from_rgb(83, 155, 255),  // #539BFF
+            egui::Color32::from_rgba_unmultiplied(24, 20, 243, (46.0 + hover_t * 16.0) as u8),
+        )
+    } else {
+        (
+            lerp_color(pal.accent, egui::Color32::from_rgb(45, 58, 128), 0.32),
+            darken(pal.accent_2, 0.34),
+            lighten(pal.accent, 0.22),
+            egui::Color32::from_black_alpha((75.0 + hover_t * 20.0) as u8),
+        )
+    };
+
+    let mut shapes = vec![
+        egui::Shape::mesh(smooth_shadow_mesh(
+            rect.translate(egui::vec2(0.0, 7.0 + hover_t * 1.5)),
+            radius,
+            16.0 + hover_t * 3.0,
+            sh_col,
+            ppp,
+        )),
+        egui::Shape::mesh(smooth_rounded_mesh(
+            rect,
+            radius,
+            top_c,
+            bot_c,
+            Some((
+                egui::pos2(rect.max.x - rect.width() * 0.20, rect.min.y + rect.height() * 0.18),
+                rect.width() * 0.68,
+                glow_c,
+                0.34,
+            )),
+            Some((1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28))),
+            ppp,
+        )),
+    ];
+    // Iconic subtle BankDash credit-card overlapping circles (painted BEHIND foreground text, strictly inside bounds)
+    let emblem_y = rect.center().y + 2.0;
+    shapes.push(egui::Shape::circle_filled(
+        egui::pos2(rect.max.x - 62.0, emblem_y),
+        22.0,
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+    ));
+    shapes.push(egui::Shape::circle_filled(
+        egui::pos2(rect.max.x - 40.0, emblem_y),
+        22.0,
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16),
+    ));
     ui.painter().set(bg_idx, egui::Shape::Vec(shapes));
     inner
 }
 
+/// Paints a signature BankDash pastel circular icon medallion (`diameter`: typically 30, 40, or 46px).
+pub fn paint_medallion(
+    p: &egui::Painter,
+    center: egui::Pos2,
+    diameter: f32,
+    icon: Icon,
+    tone: MedallionTone,
+    pal: &ThemePalette,
+) {
+    let (bg, fg) = tone.colors(pal);
+    let r = egui::Rect::from_center_size(center, egui::vec2(diameter, diameter));
+    paint_smooth_rect(p, r, diameter * 0.5, bg, None);
+    paint_icon(p, center, diameter * 0.44, icon, fg);
+}
+
 // =============================================================================
-// Custom Vector Iconography (Crisp 1.6px Stroke Geometry)
+// Custom Crisp Vector Iconography
 // =============================================================================
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
+    Home,
     Signal,
     Palette,
     Grid4,
@@ -1332,7 +1277,6 @@ pub enum Icon {
     Wifi,
     Globe,
     Android,
-    QrCode,
     Monitor,
     Play,
     Stop,
@@ -1353,6 +1297,8 @@ pub enum Icon {
     AppWindow,
     Key,
     Sparkles,
+    Sun,
+    Moon,
 }
 
 pub fn paint_icon(
@@ -1363,10 +1309,29 @@ pub fn paint_icon(
     color: egui::Color32,
 ) {
     let r = size * 0.5;
-    let sw = (size * 0.11).clamp(1.3, 2.0);
+    let sw = (size * 0.115).clamp(1.35, 2.0);
     let st = egui::Stroke::new(sw, color);
 
     match icon {
+        Icon::Home => {
+            let roof = vec![
+                egui::pos2(c.x - r * 0.86, c.y - r * 0.05),
+                egui::pos2(c.x, c.y - r * 0.84),
+                egui::pos2(c.x + r * 0.86, c.y - r * 0.05),
+            ];
+            p.add(egui::Shape::line(roof, st));
+            let body = vec![
+                egui::pos2(c.x - r * 0.62, c.y - r * 0.14),
+                egui::pos2(c.x - r * 0.62, c.y + r * 0.78),
+                egui::pos2(c.x + r * 0.62, c.y + r * 0.78),
+                egui::pos2(c.x + r * 0.62, c.y - r * 0.14),
+            ];
+            p.add(egui::Shape::line(body, st));
+            p.line_segment(
+                [egui::pos2(c.x, c.y + r * 0.78), egui::pos2(c.x, c.y + r * 0.24)],
+                st,
+            );
+        }
         Icon::Signal => {
             p.circle_filled(c, r * 0.22, color);
             for (rad, arc_span) in [(r * 0.56, 0.75_f32), (r * 0.92, 0.85_f32)] {
@@ -1391,7 +1356,7 @@ pub fn paint_icon(
             p.circle_filled(egui::pos2(c.x + r * 0.18, c.y + r * 0.32), r * 0.18, color);
         }
         Icon::Grid4 => {
-            let g = r * 0.18;
+            let g = r * 0.20;
             let sz = r * 0.72;
             for ry in 0..2 {
                 for rx in 0..2 {
@@ -1422,7 +1387,6 @@ pub fn paint_icon(
             }
         }
         Icon::Usb => {
-            // Clean lightning/USB trident vector
             p.line_segment([egui::pos2(c.x, c.y + r * 0.78), egui::pos2(c.x, c.y - r * 0.65)], st);
             p.line_segment([egui::pos2(c.x, c.y - r * 0.78), egui::pos2(c.x - r * 0.25, c.y - r * 0.44)], st);
             p.line_segment([egui::pos2(c.x, c.y - r * 0.78), egui::pos2(c.x + r * 0.25, c.y - r * 0.44)], st);
@@ -1469,7 +1433,6 @@ pub fn paint_icon(
             p.add(egui::Shape::line(pts_r, st));
         }
         Icon::Android => {
-            // Friendly clean robot dome
             let dome: Vec<egui::Pos2> = (0..=12)
                 .map(|i| {
                     let a = std::f32::consts::PI + (i as f32 / 12.0) * std::f32::consts::PI;
@@ -1482,19 +1445,6 @@ pub fn paint_icon(
             p.line_segment([egui::pos2(c.x + r * 0.36, c.y - r * 0.24), egui::pos2(c.x + r * 0.56, c.y - r * 0.66)], st);
             p.circle_filled(egui::pos2(c.x - r * 0.28, c.y + r * 0.06), r * 0.11, color);
             p.circle_filled(egui::pos2(c.x + r * 0.28, c.y + r * 0.06), r * 0.11, color);
-        }
-        Icon::QrCode => {
-            let s = r * 0.66;
-            let tl = egui::Rect::from_min_size(egui::pos2(c.x - r * 0.84, c.y - r * 0.84), egui::vec2(s, s));
-            let tr = egui::Rect::from_min_size(egui::pos2(c.x + r * 0.18, c.y - r * 0.84), egui::vec2(s, s));
-            let bl = egui::Rect::from_min_size(egui::pos2(c.x - r * 0.84, c.y + r * 0.18), egui::vec2(s, s));
-            for rr in [tl, tr, bl] {
-                p.rect_stroke(rr, 1.5, st, egui::StrokeKind::Inside);
-                p.rect_filled(rr.shrink(s * 0.32), 0.5, color);
-            }
-            p.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x + r * 0.22, c.y + r * 0.22), egui::vec2(r * 0.24, r * 0.24)), 0.5, color);
-            p.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x + r * 0.58, c.y + r * 0.58), egui::vec2(r * 0.24, r * 0.24)), 0.5, color);
-            p.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x + r * 0.58, c.y + r * 0.22), egui::vec2(r * 0.24, r * 0.24)), 0.5, color);
         }
         Icon::Monitor => {
             let scr = egui::Rect::from_min_max(
@@ -1515,8 +1465,8 @@ pub fn paint_icon(
         }
         Icon::Stop => {
             p.rect_filled(
-                egui::Rect::from_center_size(c, egui::vec2(r * 1.15, r * 1.15)),
-                1.5,
+                egui::Rect::from_center_size(c, egui::vec2(r * 1.12, r * 1.12)),
+                1.8,
                 color,
             );
         }
@@ -1608,10 +1558,10 @@ pub fn paint_icon(
             p.line_segment([egui::pos2(c.x + r * 0.74, c.y - r * 0.74), egui::pos2(c.x + r * 0.74, c.y - r * 0.24)], st);
         }
         Icon::Minimize => {
-            p.line_segment([egui::pos2(c.x - r * 0.66, c.y + r * 0.42), egui::pos2(c.x + r * 0.66, c.y + r * 0.42)], st);
-            p.line_segment([egui::pos2(c.x, c.y - r * 0.64), egui::pos2(c.x, c.y + r * 0.12)], st);
-            p.line_segment([egui::pos2(c.x - r * 0.34, c.y - r * 0.18), egui::pos2(c.x, c.y + r * 0.14)], st);
-            p.line_segment([egui::pos2(c.x + r * 0.34, c.y - r * 0.18), egui::pos2(c.x, c.y + r * 0.14)], st);
+            p.line_segment([egui::pos2(c.x - r * 0.66, c.y + r * 0.46), egui::pos2(c.x + r * 0.66, c.y + r * 0.46)], st);
+            p.line_segment([egui::pos2(c.x, c.y - r * 0.64), egui::pos2(c.x, c.y + r * 0.14)], st);
+            p.line_segment([egui::pos2(c.x - r * 0.34, c.y - r * 0.16), egui::pos2(c.x, c.y + r * 0.16)], st);
+            p.line_segment([egui::pos2(c.x + r * 0.34, c.y - r * 0.16), egui::pos2(c.x, c.y + r * 0.16)], st);
         }
         Icon::Power => {
             p.line_segment([egui::pos2(c.x, c.y - r * 0.86), egui::pos2(c.x, c.y - r * 0.08)], st);
@@ -1682,60 +1632,67 @@ pub fn paint_icon(
             ];
             p.add(egui::Shape::line(star, st));
         }
+        Icon::Sun => {
+            p.circle_stroke(c, r * 0.42, st);
+            for i in 0..8 {
+                let a = (i as f32 / 8.0) * std::f32::consts::TAU;
+                let p0 = egui::pos2(c.x + a.cos() * r * 0.65, c.y + a.sin() * r * 0.65);
+                let p1 = egui::pos2(c.x + a.cos() * r * 0.92, c.y + a.sin() * r * 0.92);
+                p.line_segment([p0, p1], st);
+            }
+        }
+        Icon::Moon => {
+            // Crisp closed crescent moon facing top-right (Lucide-style exact circle intersection)
+            let ro = r * 0.82;
+            let ri = ro * 0.78;
+            let ci = egui::pos2(c.x + ro * 0.42, c.y - ro * 0.42);
+            let a_start = 0.108_f32;
+            let a_end = std::f32::consts::TAU - 1.678_f32;
+            let mut pts = Vec::with_capacity(28);
+            for i in 0..=16 {
+                let a = a_start + (a_end - a_start) * (i as f32 / 16.0);
+                pts.push(egui::pos2(c.x + a.cos() * ro, c.y + a.sin() * ro));
+            }
+            let p_top = *pts.last().unwrap();
+            let p_right = pts[0];
+            let mut ai0 = (p_top.y - ci.y).atan2(p_top.x - ci.x);
+            let mut ai1 = (p_right.y - ci.y).atan2(p_right.x - ci.x);
+            if ai0 < 0.0 {
+                ai0 += std::f32::consts::TAU;
+            }
+            if ai1 < 0.0 {
+                ai1 += std::f32::consts::TAU;
+            }
+            // Sweep inner arc counterclockwise from p_top back down to p_right
+            let delta = ai1 - ai0;
+            let sweep = if delta > 0.0 { delta - std::f32::consts::TAU } else { delta };
+            for i in 1..=10 {
+                let a = ai0 + sweep * (i as f32 / 10.0);
+                pts.push(egui::pos2(ci.x + a.cos() * ri, ci.y + a.sin() * ri));
+            }
+            p.add(egui::Shape::closed_line(pts, st));
+        }
     }
 }
 
 // =============================================================================
-// Flagship Animated Studio Widgets
+// BankDash Interactive Components
 // =============================================================================
-
-/// Clean section header with glowing squircle icon badge, semibold title & subtle subtitle.
-pub fn card_header(
-    ui: &mut egui::Ui,
-    pal: &ThemePalette,
-    icon: Icon,
-    accent: egui::Color32,
-    title: &str,
-    subtitle: &str,
-) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 11.0;
-        let (badge_r, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
-        let p = ui.painter();
-        let bg_a = if pal.is_light { 26 } else { 34 };
-        let rim_a = if pal.is_light { 90 } else { 115 };
-        paint_smooth_rect(
-            p,
-            badge_r,
-            10.0,
-            with_alpha(accent, bg_a),
-            Some((1.0, with_alpha(accent, rim_a))),
-        );
-        paint_icon(p, badge_r.center(), 16.0, icon, accent);
-
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.5;
-            ui.label(text_semibold(title, 15.2, pal.ink));
-            if !subtitle.is_empty() {
-                ui.label(egui::RichText::new(subtitle).size(11.4).color(pal.ink_2));
-            }
-        });
-    });
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BtnKind {
     Primary,
+    HeroLight,
+    HeroAmber,
     Secondary,
-    Success,
-    Danger,
-    Amber,
+    Teal,
+    DangerSoft,
+    AmberSoft,
     Ghost,
 }
 
-/// Custom GPU-painted interactive button with smooth hover glow halo, gradient fill,
-/// top inner specular highlight, vector icon, and tactile click press depth.
-pub fn studio_btn(
+/// Clean flat-modern BankDash button (`12-14px` smooth radius, zero gaming bevels).
+pub fn bankdash_btn(
     ui: &mut egui::Ui,
     id_salt: &str,
     icon: Option<Icon>,
@@ -1744,10 +1701,10 @@ pub fn studio_btn(
     min_size: egui::Vec2,
     pal: &ThemePalette,
 ) -> egui::Response {
-    let font = font_semibold(if min_size.y >= 38.0 { 13.4 } else { 12.0 });
+    let font = font_semibold(if min_size.y >= 38.0 { 13.0 } else { 12.0 });
     let galley = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font.clone(), pal.ink));
     let icon_w = if icon.is_some() { 18.0 } else { 0.0 };
-    let pad_x = if min_size.y >= 38.0 { 16.0 } else { 12.0 };
+    let pad_x = if min_size.y >= 38.0 { 18.0 } else { 13.0 };
     let desired_w = (galley.size().x + icon_w + pad_x * 2.0).max(min_size.x);
     let desired_h = min_size.y.max(30.0);
 
@@ -1756,113 +1713,91 @@ pub fn studio_btn(
     let hover_t = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.13);
     let press_t = ui.ctx().animate_bool_with_time(id.with("p"), resp.is_pointer_button_down_on(), 0.06);
 
-    let draw_r = rect.translate(egui::vec2(0.0, press_t * 1.1));
-    let radius = (desired_h * 0.28).clamp(8.0, 11.5);
+    let draw_r = rect.translate(egui::vec2(0.0, press_t * 0.8));
+    let radius = (desired_h * 0.36).clamp(10.0, 14.0);
     let p = ui.painter();
 
-    let (top_c, bot_c, border_c, fg_c, glow_c) = match kind {
+    let (fill_c, border_opt, fg_c, shadow_opt) = match kind {
         BtnKind::Primary => {
             let base = pal.accent;
-            let top = lighten(base, 0.14 + hover_t * 0.08);
-            let bot = darken(base, 0.10 - hover_t * 0.04);
-            (top, bot, lighten(base, 0.25), pal.accent_ink, Some(base))
+            let hover_col = if pal.is_light { pal.accent_2 } else { lighten(pal.accent, 0.12) };
+            let fill = lerp_color(base, hover_col, hover_t);
+            let sh = if pal.is_light {
+                Some(egui::Color32::from_rgba_unmultiplied(45, 96, 255, (28.0 + hover_t * 28.0) as u8))
+            } else {
+                Some(with_alpha(pal.accent, (22.0 + hover_t * 26.0) as u8))
+            };
+            (fill, None, pal.accent_ink, sh)
         }
-        BtnKind::Success => {
-            let base = pal.ok;
-            let top = lighten(base, 0.12 + hover_t * 0.08);
-            let bot = darken(base, 0.12 - hover_t * 0.04);
-            let fg = if pal.is_light { egui::Color32::WHITE } else { egui::Color32::from_rgb(7, 26, 15) };
-            (top, bot, lighten(base, 0.22), fg, Some(base))
+        BtnKind::HeroLight => {
+            let fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, (44.0 + hover_t * 32.0) as u8);
+            let bd = egui::Color32::from_rgba_unmultiplied(255, 255, 255, (108.0 + hover_t * 50.0) as u8);
+            (fill, Some((1.0_f32, bd)), egui::Color32::WHITE, None)
         }
-        BtnKind::Danger => {
-            let base = pal.danger;
-            let top = lerp_color(pal.surface_2, base, 0.20 + hover_t * 0.68);
-            let bot = lerp_color(pal.surface, darken(base, 0.18), 0.16 + hover_t * 0.68);
-            let fg = lerp_color(base, egui::Color32::WHITE, hover_t * 0.92);
-            (top, bot, lerp_color(with_alpha(base, 120), lighten(base, 0.18), hover_t), fg, Some(base))
+        BtnKind::HeroAmber => {
+            let fill = lerp_color(
+                egui::Color32::from_rgb(255, 245, 217),
+                egui::Color32::from_rgb(255, 224, 138),
+                hover_t,
+            );
+            let fg = egui::Color32::from_rgb(52, 60, 106);
+            (fill, None, fg, None)
         }
-        BtnKind::Amber => {
-            let base = pal.warn;
-            let top = lighten(base, 0.12 + hover_t * 0.08);
-            let bot = darken(base, 0.10);
-            (top, bot, lighten(base, 0.24), egui::Color32::from_rgb(18, 16, 12), Some(base))
+        BtnKind::Teal => {
+            let fill = lerp_color(pal.teal, lighten(pal.teal, 0.10), hover_t);
+            let fg = if pal.is_light { egui::Color32::WHITE } else { egui::Color32::from_rgb(7, 30, 28) };
+            (fill, None, fg, Some(with_alpha(pal.teal, (24.0 + hover_t * 24.0) as u8)))
+        }
+        BtnKind::DangerSoft => {
+            let soft_bg = if pal.is_light {
+                egui::Color32::from_rgb(255, 232, 237)
+            } else {
+                lerp_color(pal.surface_2, pal.danger, 0.16)
+            };
+            let fill = lerp_color(soft_bg, pal.danger, hover_t);
+            let fg = lerp_color(pal.danger, egui::Color32::WHITE, hover_t);
+            (fill, None, fg, None)
+        }
+        BtnKind::AmberSoft => {
+            let soft_bg = if pal.is_light {
+                egui::Color32::from_rgb(255, 245, 217)
+            } else {
+                lerp_color(pal.surface_2, pal.warn, 0.22)
+            };
+            let fill = lerp_color(soft_bg, pal.warn, hover_t * 0.85);
+            let fg = if pal.is_light {
+                lerp_color(egui::Color32::from_rgb(168, 102, 0), egui::Color32::from_rgb(28, 22, 10), hover_t)
+            } else {
+                lerp_color(pal.warn, egui::Color32::from_rgb(18, 16, 12), hover_t)
+            };
+            (fill, None, fg, None)
         }
         BtnKind::Secondary => {
-            let top = if pal.is_light {
-                lerp_color(pal.surface_top, pal.surface_2, hover_t * 0.5)
-            } else {
-                lerp_color(pal.surface_2, lighten(pal.surface_2, 0.09), hover_t)
-            };
-            let bot = if pal.is_light {
-                pal.surface_2
-            } else {
-                lerp_color(pal.surface, pal.surface_2, hover_t * 0.7)
-            };
-            let bd = lerp_color(pal.border, with_alpha(pal.accent, 185), hover_t * 0.65);
-            (top, bot, bd, pal.ink, None)
+            let fill = lerp_color(pal.surface_2, pal.nav_pill, hover_t);
+            let bd = lerp_color(pal.input_border, with_alpha(pal.accent, 145), hover_t * 0.7);
+            let fg = lerp_color(pal.ink, pal.accent, hover_t * 0.75);
+            (fill, Some((1.0_f32, bd)), fg, None)
         }
         BtnKind::Ghost => {
-            let fill = with_alpha(pal.surface_2, (hover_t * 210.0) as u8);
-            let bd = with_alpha(pal.border, (hover_t * 180.0) as u8);
-            let fg = lerp_color(pal.ink_2, pal.ink, hover_t);
-            (fill, fill, bd, fg, None)
+            let fill = with_alpha(pal.surface_2, (hover_t * 230.0) as u8);
+            let fg = lerp_color(pal.ink_2, pal.accent, hover_t);
+            (fill, None, fg, None)
         }
     };
 
-    // Ambient outer hover glow halo for hero/accent buttons
-    if let Some(gc) = glow_c {
-        let halo_a = ((if kind == BtnKind::Danger { 0.0 } else { 24.0 }) + hover_t * 38.0) as u8;
-        if halo_a > 2 {
-            paint_smooth_shadow(p, draw_r, radius, 5.5, with_alpha(gc, halo_a));
-        }
+    if let Some(sh) = shadow_opt {
+        paint_smooth_shadow(p, draw_r.translate(egui::vec2(0.0, 2.5)), radius, 6.0, sh);
     }
-
     if kind != BtnKind::Ghost || hover_t > 0.02 {
-        use egui::emath::GuiRounding as _;
-        let snapped_btn = draw_r.round_to_pixels(p.pixels_per_point().max(1.0));
-        paint_smooth_gradient_rect(
-            p,
-            snapped_btn,
-            radius,
-            top_c,
-            bot_c,
-            None,
-            Some((1.0, border_c)),
-        );
-        // Top specular rim highlight strictly inside straight top edge
-        if kind != BtnKind::Ghost {
-            let hi = if matches!(kind, BtnKind::Primary | BtnKind::Success | BtnKind::Amber) {
-                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65)
-            } else {
-                pal.border_hi
-            };
-            let hi_inset = radius + 2.5;
-            if snapped_btn.width() > hi_inset * 2.0 + 4.0 {
-                let hi_y = snapped_btn.min.y + 1.5;
-                p.line_segment(
-                    [
-                        egui::pos2(snapped_btn.min.x + hi_inset, hi_y),
-                        egui::pos2(snapped_btn.max.x - hi_inset, hi_y),
-                    ],
-                    egui::Stroke::new(1.0_f32, hi),
-                );
-            }
-        }
+        paint_smooth_rect(p, draw_r, radius, fill_c, border_opt);
     }
 
-    // Centered icon + text
-    let content_w = galley.size().x + if icon.is_some() { 19.0 } else { 0.0 };
+    let content_w = galley.size().x + if icon.is_some() { 18.0 } else { 0.0 };
     let start_x = draw_r.center().x - content_w * 0.5;
     if let Some(ic) = icon {
-        paint_icon(
-            p,
-            egui::pos2(start_x + 6.5, draw_r.center().y),
-            13.5,
-            ic,
-            fg_c,
-        );
+        paint_icon(p, egui::pos2(start_x + 6.5, draw_r.center().y), 13.5, ic, fg_c);
     }
-    let text_x = if icon.is_some() { start_x + 19.0 } else { start_x };
+    let text_x = if icon.is_some() { start_x + 18.0 } else { start_x };
     let text_galley = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font, fg_c));
     p.galley(
         egui::pos2(text_x, draw_r.center().y - text_galley.size().y * 0.5),
@@ -1876,8 +1811,36 @@ pub fn studio_btn(
     resp
 }
 
-/// Animated iOS/macOS pill toggle switch replacing plain checkboxes.
-pub fn animated_toggle(
+/// Signature BankDash `38x38px` circular `#F5F7FA` header utility icon button.
+pub fn circle_icon_btn(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    icon: Icon,
+    icon_color: egui::Color32,
+    hover_bg: egui::Color32,
+    hover_icon_color: egui::Color32,
+    tooltip: &str,
+    pal: &ThemePalette,
+) -> egui::Response {
+    let sz = 38.0;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(sz, sz), egui::Sense::click());
+    let id = ui.make_persistent_id(id_salt);
+    let h_t = ui.ctx().animate_bool_with_time(id, resp.hovered(), 0.13);
+    let p = ui.painter();
+
+    let bg = lerp_color(pal.surface_2, hover_bg, h_t);
+    let fg = lerp_color(icon_color, hover_icon_color, h_t);
+    paint_smooth_rect(p, rect, sz * 0.5, bg, None);
+    paint_icon(p, rect.center(), 16.0, icon, fg);
+
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.on_hover_text(tooltip)
+}
+
+/// Authentic BankDash Teal (`#16DBCC`) pill toggle switch.
+pub fn bankdash_toggle(
     ui: &mut egui::Ui,
     id_salt: &str,
     value: &mut bool,
@@ -1885,7 +1848,7 @@ pub fn animated_toggle(
     sublabel: Option<&str>,
     pal: &ThemePalette,
 ) -> bool {
-    let row_h = if sublabel.is_some() { 38.0 } else { 28.0 };
+    let row_h = if sublabel.is_some() { 38.0 } else { 29.0 };
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), row_h),
         egui::Sense::click(),
@@ -1902,44 +1865,30 @@ pub fn animated_toggle(
     let p = ui.painter();
 
     if h > 0.02 {
-        paint_smooth_rect(p, rect, 8.0, with_alpha(pal.surface_2, (h * 90.0) as u8), None);
+        paint_smooth_rect(p, rect, 10.0, with_alpha(pal.surface_2, (h * 150.0) as u8), None);
     }
 
-    // Track on right side
-    let track_w = 38.0;
-    let track_h = 21.0;
+    let track_w = 40.0;
+    let track_h = 22.0;
     let track = egui::Rect::from_center_size(
         egui::pos2(rect.max.x - track_w * 0.5 - 4.0, rect.center().y),
         egui::vec2(track_w, track_h),
     );
-    let off_bg = if pal.is_light { darken(pal.well, 0.10) } else { pal.surface_2 };
-    let track_col = lerp_color(off_bg, pal.accent, t);
+    let off_bg = if pal.is_light {
+        egui::Color32::from_rgb(223, 234, 242) // #DFEAF2
+    } else {
+        pal.input_border
+    };
+    let track_col = lerp_color(off_bg, pal.teal, t);
+    paint_smooth_rect(p, track, track_h * 0.5, track_col, None);
 
-    if t > 0.05 {
-        paint_smooth_shadow(
-            p,
-            track,
-            track_h * 0.5,
-            4.5,
-            with_alpha(pal.accent, (t * 48.0) as u8),
-        );
-    }
-    paint_smooth_rect(
-        p,
-        track,
-        track_h * 0.5,
-        track_col,
-        Some((1.0, lerp_color(pal.border, lighten(pal.accent, 0.15), t))),
-    );
-
-    let knob_r = 7.6;
+    let knob_r = 8.0;
     let kx = egui::lerp((track.min.x + knob_r + 3.0)..=(track.max.x - knob_r - 3.0), t);
     let kc = egui::pos2(kx, track.center().y);
-    p.circle_filled(egui::pos2(kc.x, kc.y + 1.2), knob_r, egui::Color32::from_black_alpha(55));
+    p.circle_filled(egui::pos2(kc.x, kc.y + 1.0), knob_r, egui::Color32::from_black_alpha(28));
     p.circle_filled(kc, knob_r, egui::Color32::WHITE);
 
-    // Label on left
-    let text_x = rect.min.x + 6.0;
+    let text_x = rect.min.x + 4.0;
     if let Some(sub) = sublabel {
         p.text(
             egui::pos2(text_x, rect.center().y - 7.5),
@@ -1960,7 +1909,7 @@ pub fn animated_toggle(
             egui::pos2(text_x, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(12.2),
             pal.ink,
         );
     }
@@ -1971,11 +1920,99 @@ pub fn animated_toggle(
     changed
 }
 
-/// Sliding pill segmented selector driven by smooth `animate_value_with_time` glide.
-pub fn animated_segmented_bar<T: Copy + PartialEq>(
+/// BankDash Settings-style horizontal underline tabs with smoothly gliding `#1814F3` indicator.
+pub fn bankdash_underline_tabs<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id_salt: &str,
     items: &[(T, &str, Option<Icon>)],
+    current: &mut T,
+    pal: &ThemePalette,
+) -> bool {
+    if items.is_empty() {
+        return false;
+    }
+    let total_w = ui.available_width();
+    let tab_h = 34.0;
+    let (bar_rect, _) = ui.allocate_exact_size(egui::vec2(total_w, tab_h), egui::Sense::hover());
+    let p = ui.painter();
+
+    // Whisper-clean full-width bottom hairline
+    p.line_segment(
+        [
+            egui::pos2(bar_rect.min.x, bar_rect.max.y - 0.5),
+            egui::pos2(bar_rect.max.x, bar_rect.max.y - 0.5),
+        ],
+        egui::Stroke::new(1.0_f32, pal.border),
+    );
+
+    // Measure tab widths cleanly
+    let font = font_semibold(12.8);
+    let mut tab_rects: Vec<egui::Rect> = Vec::with_capacity(items.len());
+    let mut cursor_x = bar_rect.min.x;
+    for &(_, lbl, icon) in items {
+        let g = ui.fonts(|f| f.layout_no_wrap(lbl.to_string(), font.clone(), pal.ink));
+        let w = g.size().x + if icon.is_some() { 22.0 } else { 0.0 } + 24.0;
+        tab_rects.push(egui::Rect::from_min_size(
+            egui::pos2(cursor_x, bar_rect.min.y),
+            egui::vec2(w, tab_h),
+        ));
+        cursor_x += w + 8.0;
+    }
+
+    let active_idx = items.iter().position(|(v, _, _)| *v == *current).unwrap_or(0);
+    let target_r = tab_rects[active_idx];
+    let id = ui.make_persistent_id(id_salt);
+    let anim_x = ui.ctx().animate_value_with_time(id.with("ux"), target_r.min.x, 0.17);
+    let anim_w = ui.ctx().animate_value_with_time(id.with("uw"), target_r.width(), 0.17);
+
+    // Gliding 3px rounded Royal Cobalt underline bar
+    let ul_r = egui::Rect::from_min_size(
+        egui::pos2(anim_x + 4.0, bar_rect.max.y - 3.0),
+        egui::vec2((anim_w - 8.0).max(16.0), 3.0),
+    );
+    paint_smooth_rect(p, ul_r, 1.5, pal.accent, None);
+
+    let mut changed = false;
+    for (i, &(val, lbl, icon)) in items.iter().enumerate() {
+        let tr = tab_rects[i];
+        let resp = ui.interact(tr, id.with(i), egui::Sense::click());
+        if resp.clicked() && *current != val {
+            *current = val;
+            changed = true;
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let active = *current == val;
+        let fg = if active {
+            pal.accent
+        } else if resp.hovered() {
+            pal.ink
+        } else {
+            pal.ink_2
+        };
+
+        let g = ui.fonts(|f| f.layout_no_wrap(lbl.to_string(), font.clone(), fg));
+        let cw = g.size().x + if icon.is_some() { 18.0 } else { 0.0 };
+        let sx = tr.center().x - cw * 0.5;
+        if let Some(ic) = icon {
+            paint_icon(p, egui::pos2(sx + 6.0, tr.center().y - 1.0), 13.0, ic, fg);
+        }
+        p.galley(
+            egui::pos2(if icon.is_some() { sx + 18.0 } else { sx }, tr.center().y - g.size().y * 0.5 - 1.0),
+            g,
+            fg,
+        );
+    }
+
+    changed
+}
+
+/// Clean BankDash pill switcher (soft `#F5F7FA` capsule with gliding `#FFFFFF` / Cobalt active pill).
+pub fn bankdash_pill_switch<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    items: &[(T, &str)],
     current: &mut T,
     height: f32,
     pal: &ThemePalette,
@@ -1987,100 +2024,50 @@ pub fn animated_segmented_bar<T: Copy + PartialEq>(
     let (bar_rect, _) = ui.allocate_exact_size(egui::vec2(total_w, height), egui::Sense::hover());
     let p = ui.painter();
 
-    // Recessed track
-    paint_smooth_gradient_rect(
-        p,
-        bar_rect,
-        10.5,
-        darken(pal.well, if pal.is_light { 0.03 } else { 0.15 }),
-        pal.well,
-        None,
-        Some((1.0, pal.border)),
-    );
+    paint_smooth_rect(p, bar_rect, 11.0, pal.surface_2, Some((1.0, pal.border)));
 
-    let active_idx = items.iter().position(|(v, _, _)| *v == *current).unwrap_or(0);
+    let active_idx = items.iter().position(|(v, _)| *v == *current).unwrap_or(0);
     let id = ui.make_persistent_id(id_salt);
     let anim_idx = ui
         .ctx()
         .animate_value_with_time(id.with("slide"), active_idx as f32, 0.17);
 
-    let pad = 3.0;
-    let inner = bar_rect.shrink(pad);
+    let inner = bar_rect.shrink(3.0);
     let seg_w = inner.width() / items.len() as f32;
-
-    // Gliding active pill
-    let pill_x = inner.min.x + anim_idx * seg_w;
-    let pill_rect = egui::Rect::from_min_size(
-        egui::pos2(pill_x, inner.min.y),
+    let pill_r = egui::Rect::from_min_size(
+        egui::pos2(inner.min.x + anim_idx * seg_w, inner.min.y),
         egui::vec2(seg_w, inner.height()),
     );
-    paint_smooth_shadow(p, pill_rect, 8.0, 4.0, with_alpha(pal.accent, 40));
-    {
-        use egui::emath::GuiRounding as _;
-        let snapped_pill = pill_rect.round_to_pixels(p.pixels_per_point().max(1.0));
-        paint_smooth_gradient_rect(
-            p,
-            snapped_pill,
-            8.0,
-            lighten(pal.accent, 0.14),
-            darken(pal.accent, 0.08),
-            None,
-            None,
-        );
-        let hi_inset = 8.0 + 2.5;
-        if snapped_pill.width() > hi_inset * 2.0 + 4.0 {
-            let hi_y = snapped_pill.min.y + 1.5;
-            p.line_segment(
-                [
-                    egui::pos2(snapped_pill.min.x + hi_inset, hi_y),
-                    egui::pos2(snapped_pill.max.x - hi_inset, hi_y),
-                ],
-                egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
-            );
-        }
-    }
+    let pill_bg = pal.accent;
+    paint_smooth_rect(p, pill_r, 8.5, pill_bg, None);
 
     let mut changed = false;
-    for (i, &(val, lbl, icon)) in items.iter().enumerate() {
+    for (i, &(val, lbl)) in items.iter().enumerate() {
         let seg_r = egui::Rect::from_min_size(
             egui::pos2(inner.min.x + i as f32 * seg_w, inner.min.y),
             egui::vec2(seg_w, inner.height()),
         );
-        let seg_resp = ui.interact(seg_r, id.with(i), egui::Sense::click());
-        if seg_resp.clicked() && *current != val {
+        let resp = ui.interact(seg_r, id.with(i), egui::Sense::click());
+        if resp.clicked() && *current != val {
             *current = val;
             changed = true;
         }
-        if seg_resp.hovered() {
+        if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-
-        let sel_factor = (1.0 - (anim_idx - i as f32).abs()).clamp(0.0, 1.0);
-        let idle_fg = if seg_resp.hovered() { pal.ink } else { pal.ink_2 };
-        let fg = lerp_color(idle_fg, pal.accent_ink, sel_factor);
-
-        let font = font_semibold(11.8);
-        let galley = ui.fonts(|f| f.layout_no_wrap(lbl.to_string(), font, fg));
-        let has_ic = icon.is_some();
-        let total_cw = galley.size().x + if has_ic { 17.0 } else { 0.0 };
-        let sx = seg_r.center().x - total_cw * 0.5;
-        if let Some(ic) = icon {
-            paint_icon(p, egui::pos2(sx + 6.0, seg_r.center().y), 12.5, ic, fg);
-        }
+        let sel_f = (1.0 - (anim_idx - i as f32).abs()).clamp(0.0, 1.0);
+        let fg = lerp_color(if resp.hovered() { pal.ink } else { pal.ink_2 }, pal.accent_ink, sel_f);
+        let g = ui.fonts(|f| f.layout_no_wrap(lbl.to_string(), font_semibold(11.6), fg));
         p.galley(
-            egui::pos2(
-                if has_ic { sx + 17.0 } else { sx },
-                seg_r.center().y - galley.size().y * 0.5,
-            ),
-            galley,
+            egui::pos2(seg_r.center().x - g.size().x * 0.5, seg_r.center().y - g.size().y * 0.5),
+            g,
             fg,
         );
     }
-
     changed
 }
 
-/// Frosted status pill with optional breathing live pulse dot.
+/// Calm frosted BankDash status capsule pill with subtle breathing beacon dot.
 pub fn status_pill(
     ui: &mut egui::Ui,
     pal: &ThemePalette,
@@ -2090,149 +2077,202 @@ pub fn status_pill(
     time: f64,
 ) {
     let font = font_semibold(11.6);
-    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, color));
+    let text_col = if pal.is_light && color == pal.teal {
+        egui::Color32::from_rgb(13, 148, 136)
+    } else {
+        color
+    };
+    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, text_col));
     let w = galley.size().x + 30.0;
-    let h = 27.0;
+    let h = 30.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
     let p = ui.painter();
 
-    let bg = lerp_color(pal.surface, color, if pal.is_light { 0.11 } else { 0.14 });
-    let rim = with_alpha(color, if pal.is_light { 120 } else { 115 });
-    paint_smooth_rect(p, rect, h * 0.5, bg, Some((1.0, rim)));
+    let bg = if pal.is_light {
+        lerp_color(egui::Color32::WHITE, color, 0.12)
+    } else {
+        lerp_color(pal.surface_2, color, 0.14)
+    };
+    paint_smooth_rect(p, rect, h * 0.5, bg, None);
 
-    let dot_c = egui::pos2(rect.min.x + 12.5, rect.center().y);
+    let dot_c = egui::pos2(rect.min.x + 13.0, rect.center().y);
     if pulsing {
-        let wave = (time * 2.4).sin() as f32 * 0.5 + 0.5;
-        p.circle_filled(dot_c, 4.2 + wave * 3.8, with_alpha(color, ((1.0 - wave) * 115.0) as u8));
+        let wave = (time * 2.2).sin() as f32 * 0.5 + 0.5;
+        p.circle_filled(dot_c, 3.8 + wave * 3.4, with_alpha(color, ((1.0 - wave) * 95.0) as u8));
     }
-    p.circle_filled(dot_c, 3.6, color);
+    p.circle_filled(dot_c, 3.5, color);
 
     p.galley(
         egui::pos2(rect.min.x + 22.0, rect.center().y - galley.size().y * 0.5),
         galley,
-        color,
+        text_col,
     );
 }
 
-/// Elevated mini telemetry card with live GPU-shaded rolling area sparkline.
-pub fn sparkline_card(
+/// Authentic BankDash KPI Card: `46px` pastel circular icon medallion + muted label + bold navy figure.
+pub fn bankdash_kpi_card(
     ui: &mut egui::Ui,
     id_salt: &str,
-    title: &str,
-    value_text: &str,
-    sub_text: &str,
-    color: egui::Color32,
-    samples: &[f32],
+    icon: Icon,
+    tone: MedallionTone,
+    label: &str,
+    value: &str,
     pal: &ThemePalette,
 ) {
-    studio_card(
+    bankdash_card(
         ui,
         id_salt,
         pal,
-        Some(color),
-        96.0,
-        egui::Margin::symmetric(14, 11),
+        82.0,
+        egui::Margin::symmetric(16, 14),
         |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 13.0;
+                let (mr, _) = ui.allocate_exact_size(egui::vec2(46.0, 46.0), egui::Sense::hover());
+                paint_medallion(ui.painter(), mr.center(), 46.0, icon, tone, pal);
+
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(text_semibold(title, 11.2, pal.ink_2));
-                    ui.label(
-                        egui::RichText::new(value_text)
-                            .font(font_bold(22.0))
-                            .color(pal.ink),
-                    );
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                    let font = font_semibold(10.5);
-                    let g = ui.fonts(|f| f.layout_no_wrap(sub_text.to_string(), font, color));
-                    let (br, _) = ui.allocate_exact_size(
-                        egui::vec2(g.size().x + 14.0, 20.0),
-                        egui::Sense::hover(),
-                    );
-                    paint_smooth_rect(
-                        ui.painter(),
-                        br,
-                        6.0,
-                        with_alpha(color, if pal.is_light { 26 } else { 32 }),
-                        None,
-                    );
-                    ui.painter().galley(
-                        egui::pos2(br.min.x + 7.0, br.center().y - g.size().y * 0.5),
-                        g,
-                        color,
-                    );
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new(label).size(11.8).color(pal.ink_2));
+                    ui.label(text_bold(value, 19.5, pal.ink));
                 });
             });
-
-            ui.add_space(6.0);
-            let chart_h = 34.0;
-            let (rect, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), chart_h),
-                egui::Sense::hover(),
-            );
-            let p = ui.painter();
-
-            // Subtle guide lines
-            for frac in [0.25_f32, 0.5, 0.75] {
-                let y = rect.min.y + rect.height() * frac;
-                p.line_segment(
-                    [egui::pos2(rect.min.x, y), egui::pos2(rect.max.x, y)],
-                    egui::Stroke::new(0.6_f32, with_alpha(pal.border, 95)),
-                );
-            }
-
-            if samples.len() >= 2 {
-                let n = samples.len();
-                let step = rect.width() / (n - 1) as f32;
-                let mut pts = Vec::with_capacity(n);
-                for (i, &v) in samples.iter().enumerate() {
-                    let clamped = v.clamp(0.0, 100.0) / 100.0;
-                    let x = rect.min.x + i as f32 * step;
-                    let y = rect.max.y - clamped * (rect.height() - 4.0) - 2.0;
-                    pts.push(egui::pos2(x, y));
-                }
-
-                // Translucent gradient area fill underneath curve
-                let mut mesh = egui::epaint::Mesh::default();
-                let top_a = if pal.is_light { 78 } else { 88 };
-                for &pt in &pts {
-                    mesh.vertices.push(egui::epaint::Vertex {
-                        pos: pt,
-                        uv: egui::epaint::WHITE_UV,
-                        color: with_alpha(color, top_a),
-                    });
-                    mesh.vertices.push(egui::epaint::Vertex {
-                        pos: egui::pos2(pt.x, rect.max.y),
-                        uv: egui::epaint::WHITE_UV,
-                        color: with_alpha(color, 0),
-                    });
-                }
-                for i in 0..(n - 1) as u32 {
-                    let a = i * 2;
-                    let b = a + 1;
-                    let c = a + 2;
-                    let d = a + 3;
-                    mesh.indices.extend_from_slice(&[a, c, d, a, d, b]);
-                }
-                p.add(egui::Shape::mesh(mesh));
-
-                // Glowing smooth curve
-                p.add(egui::Shape::line(pts.clone(), egui::Stroke::new(3.6_f32, with_alpha(color, 44))));
-                p.add(egui::Shape::line(pts.clone(), egui::Stroke::new(1.8_f32, color)));
-
-                // Live glowing endpoint dot
-                if let Some(&last) = pts.last() {
-                    p.circle_filled(last, 5.0, with_alpha(color, 72));
-                    p.circle_filled(last, 2.6, egui::Color32::WHITE);
-                }
-            }
         },
     );
 }
 
-/// Floating frosted slide-up toast notification anchored at bottom-right.
+/// BankDash-style Dual-Series Rounded Capsule Bar + Smooth Spline Chart (`#1814F3` Cobalt & `#16DBCC` Teal).
+pub fn bankdash_dual_chart(
+    ui: &mut egui::Ui,
+    label_a: &str,
+    col_a: egui::Color32,
+    samples_a: &[f32],
+    label_b: &str,
+    col_b: egui::Color32,
+    samples_b: &[f32],
+    pal: &ThemePalette,
+) {
+    // Top legend row
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Tải 40 chu kỳ gần nhất (%)").size(11.5).color(pal.ink_2));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (lbl, col) in [(label_b, col_b), (label_a, col_a)] {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    let (dr, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dr.center(), 4.5, col);
+                    ui.label(egui::RichText::new(lbl).size(11.4).color(pal.ink_2));
+                });
+            }
+        });
+    });
+
+    ui.add_space(10.0);
+    let chart_h = 152.0;
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), chart_h),
+        egui::Sense::hover(),
+    );
+    let p = ui.painter();
+
+    let axis_w = 28.0;
+    let plot = egui::Rect::from_min_max(
+        egui::pos2(rect.min.x + axis_w, rect.min.y + 6.0),
+        egui::pos2(rect.max.x - 4.0, rect.max.y - 18.0),
+    );
+
+    // Whisper-clean horizontal gridlines + Y labels
+    for pct in [0, 25, 50, 75, 100] {
+        let frac = 1.0 - (pct as f32 / 100.0);
+        let y = plot.min.y + plot.height() * frac;
+        p.line_segment(
+            [egui::pos2(plot.min.x, y), egui::pos2(plot.max.x, y)],
+            egui::Stroke::new(1.0_f32, pal.grid_line),
+        );
+        p.text(
+            egui::pos2(plot.min.x - 6.0, y),
+            egui::Align2::RIGHT_CENTER,
+            format!("{}", pct),
+            egui::FontId::proportional(9.8),
+            pal.ink_2,
+        );
+    }
+
+    // Group 40 samples into 10 crisp BankDash paired capsule bars + smooth spline trend
+    let groups = 10usize;
+    let group_w = plot.width() / groups as f32;
+    let bar_w = (group_w * 0.24).clamp(7.0, 13.0);
+    let pair_gap = 4.0;
+    let mut spline_a = Vec::with_capacity(groups);
+    let mut spline_b = Vec::with_capacity(groups);
+
+    let bucket_avg = |arr: &[f32], gi: usize| -> f32 {
+        if arr.is_empty() {
+            return 0.0;
+        }
+        let start = (gi * arr.len()) / groups;
+        let end = (((gi + 1) * arr.len()) / groups).max(start + 1).min(arr.len());
+        let sum: f32 = arr[start..end].iter().copied().sum();
+        (sum / (end - start) as f32).clamp(3.0, 100.0)
+    };
+
+    for gi in 0..groups {
+        let va = bucket_avg(samples_a, gi);
+        let vb = bucket_avg(samples_b, gi);
+        let cx = plot.min.x + (gi as f32 + 0.5) * group_w;
+
+        let ha = (va / 100.0) * plot.height();
+        let hb = (vb / 100.0) * plot.height();
+
+        let ra = egui::Rect::from_min_max(
+            egui::pos2(cx - pair_gap * 0.5 - bar_w, (plot.max.y - ha).min(plot.max.y - 4.0)),
+            egui::pos2(cx - pair_gap * 0.5, plot.max.y),
+        );
+        let rb = egui::Rect::from_min_max(
+            egui::pos2(cx + pair_gap * 0.5, (plot.max.y - hb).min(plot.max.y - 4.0)),
+            egui::pos2(cx + pair_gap * 0.5 + bar_w, plot.max.y),
+        );
+
+        paint_smooth_rect(p, ra, bar_w * 0.5, col_a, None);
+        paint_smooth_rect(p, rb, bar_w * 0.5, col_b, None);
+
+        spline_a.push(egui::pos2(cx, plot.max.y - ha));
+        spline_b.push(egui::pos2(cx, plot.max.y - hb));
+
+        // Clean X-axis interval labels
+        let xlbl = if gi + 1 == groups {
+            "Nay".to_string()
+        } else {
+            format!("-{}s", (groups - 1 - gi) * 2)
+        };
+        p.text(
+            egui::pos2(cx, plot.max.y + 11.0),
+            egui::Align2::CENTER_CENTER,
+            xlbl,
+            egui::FontId::proportional(9.5),
+            pal.ink_2,
+        );
+    }
+
+    // Subtle smooth spline overlay tying the peaks together
+    if spline_a.len() >= 2 {
+        p.add(egui::Shape::line(
+            spline_a,
+            egui::Stroke::new(1.6_f32, with_alpha(col_a, 95)),
+        ));
+    }
+    if spline_b.len() >= 2 {
+        p.add(egui::Shape::line(
+            spline_b,
+            egui::Stroke::new(1.6_f32, with_alpha(col_b, 105)),
+        ));
+    }
+}
+
+/// Clean BankDash floating toast card anchored at bottom-right.
 pub fn render_floating_toast(
     ctx: &egui::Context,
     pal: &ThemePalette,
@@ -2249,58 +2289,56 @@ pub fn render_floating_toast(
     let exit = ((total - elapsed) / 0.35).clamp(0.0, 1.0);
     let alpha_f = enter.min(exit);
     let slide_y = (1.0 - enter) * 14.0;
+    let a255 = (alpha_f * 250.0) as u8;
 
-    let accent = if is_err { pal.danger } else { pal.ok };
-    let a255 = (alpha_f * 245.0) as u8;
+    let tone = if is_err { MedallionTone::Rose } else { MedallionTone::Mint };
+    let (m_bg, m_fg) = tone.colors(pal);
 
     egui::Area::new(egui::Id::new("studio_floating_toast"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-22.0, -42.0 + slide_y))
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-24.0, -24.0 + slide_y))
         .interactable(false)
         .show(ctx, |ui| {
             let font = font_semibold(12.0);
-            let max_w = 420.0;
+            let max_w = 400.0;
             let galley = ui.fonts(|f| {
-                f.layout(
-                    msg.to_string(),
-                    font,
-                    with_alpha(pal.ink, a255),
-                    max_w,
-                )
+                f.layout(msg.to_string(), font, with_alpha(pal.ink, a255), max_w)
             });
-            let w = (galley.size().x + 46.0).clamp(180.0, max_w + 50.0);
-            let h = (galley.size().y + 20.0).max(38.0);
+            let w = (galley.size().x + 56.0).clamp(200.0, max_w + 60.0);
+            let h = (galley.size().y + 22.0).max(44.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
             let p = ui.painter();
 
-            paint_smooth_shadow(
-                p,
-                rect.translate(egui::vec2(0.0, 4.0)),
-                11.0,
-                8.0,
-                egui::Color32::from_black_alpha((alpha_f * 115.0) as u8),
-            );
-            let top = with_alpha(pal.surface_top, a255);
-            let bot = with_alpha(pal.surface, a255);
-            paint_smooth_gradient_rect(
+            let sh = if pal.is_light {
+                egui::Color32::from_rgba_unmultiplied(112, 144, 176, (alpha_f * 45.0) as u8)
+            } else {
+                egui::Color32::from_black_alpha((alpha_f * 115.0) as u8)
+            };
+            paint_smooth_shadow(p, rect.translate(egui::vec2(0.0, 5.0)), 16.0, 12.0, sh);
+            paint_smooth_rect(
                 p,
                 rect,
-                11.0,
-                top,
-                bot,
-                None,
-                Some((1.0, with_alpha(accent, (alpha_f * 175.0) as u8))),
+                16.0,
+                with_alpha(pal.surface, a255),
+                Some((1.0, with_alpha(pal.border, a255))),
             );
-
+            let mc = egui::pos2(rect.min.x + 22.0, rect.center().y);
+            paint_smooth_rect(
+                p,
+                egui::Rect::from_center_size(mc, egui::vec2(26.0, 26.0)),
+                13.0,
+                with_alpha(m_bg, a255),
+                None,
+            );
             paint_icon(
                 p,
-                egui::pos2(rect.min.x + 18.0, rect.center().y),
-                14.0,
+                mc,
+                13.0,
                 if is_err { Icon::Bolt } else { Icon::Check },
-                with_alpha(accent, a255),
+                with_alpha(m_fg, a255),
             );
             p.galley(
-                egui::pos2(rect.min.x + 32.0, rect.center().y - galley.size().y * 0.5),
+                egui::pos2(rect.min.x + 42.0, rect.center().y - galley.size().y * 0.5),
                 galley,
                 with_alpha(pal.ink, a255),
             );
