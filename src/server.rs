@@ -993,7 +993,7 @@ impl SharedEngine {
                 snap.vdd_enabled = eng
                     .vdd_display_state
                     .read()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .map(|s| s.attached)
                     .unwrap_or(false);
                 let prev = eng.telemetry.read().unwrap_or_else(|e| e.into_inner()).clone();
@@ -1001,7 +1001,7 @@ impl SharedEngine {
 
                 // Every ~3s (only while active): detect display hot-plug / wake-from-sleep.
                 // NEVER spawn pnputil.exe in a 3s loop — only probe VDD health on actual display list changes!
-                if tick_count % 3 == 0 {
+                if tick_count.is_multiple_of(3) {
                     let fresh_mons = list_monitors();
                     let old_mons = eng.monitors_cache.read().unwrap_or_else(|e| e.into_inner()).clone();
                     if fresh_mons != old_mons {
@@ -1337,6 +1337,7 @@ fn action_contains_exact_open(configured_action: &str, open_canonical: &str) -> 
 /// 1. Any valid `http://` / `https://` URL (or bare web domain normalizing to `https://`).
 /// 2. Safe built-in Windows utilities (`explorer.exe`, `wt.exe`, `calc.exe`, `notepad.exe`, `ms-settings:`, `ms-settings:display`, `taskmgr.exe`).
 /// 3. Any exact `open:<target>` ALREADY configured locally in the host's `ui_config` (`buttons` / `deck_pages`).
+///
 /// Blocks arbitrary remote `open:powershell.exe`, `open:cmd.exe`, or unconfigured executable injection!
 pub fn is_allowed_remote_open(action: &str, ui_cfg: &MobileUiConfig) -> bool {
     let trimmed = action.trim();
@@ -1457,13 +1458,9 @@ fn check_auth(
     }
 
     // 4. Direct local USB/loopback (not reverse-proxied) allows zero-PIN access
-    if addr.ip().is_loopback()
+    addr.ip().is_loopback()
         && !headers.contains_key("cf-connecting-ip")
         && !headers.contains_key("x-forwarded-for")
-    {
-        return true;
-    }
-    false
 }
 
 pub fn build_router(engine: Arc<SharedEngine>) -> Router {
@@ -2286,10 +2283,10 @@ async fn handle_ws_client(
                     continue;
                 }
                 if s == "r" {
-                    if paused_recv.swap(false, Ordering::Relaxed) {
-                        if eng_recv.active_ws_video_clients.fetch_add(1, Ordering::Relaxed) == 0 {
-                            eng_recv.wake_idle();
-                        }
+                    if paused_recv.swap(false, Ordering::Relaxed)
+                        && eng_recv.active_ws_video_clients.fetch_add(1, Ordering::Relaxed) == 0
+                    {
+                        eng_recv.wake_idle();
                     }
                     eng_recv.request_keyframe();
                     eng_recv.frame_notify.notify_waiters();

@@ -109,7 +109,7 @@ fn read_adb_status(stream: &mut TcpStream) -> Result<()> {
         b"OKAY" => Ok(()),
         b"FAIL" => {
             let reason = read_adb_length_prefixed(stream).unwrap_or_else(|_| "ADB FAIL".to_string());
-            Err(Error::new(ErrorKind::Other, reason))
+            Err(Error::other(reason))
         }
         _ => Err(Error::new(
             ErrorKind::InvalidData,

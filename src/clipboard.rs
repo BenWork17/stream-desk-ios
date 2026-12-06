@@ -29,22 +29,12 @@ pub struct ClipboardSnapshot {
     pub history: Vec<ClipboardItem>,
 }
 
+#[derive(Default)]
 struct ClipboardStore {
     initialized: bool,
     last_seq: u32,
     current: String,
     history: Vec<ClipboardItem>,
-}
-
-impl Default for ClipboardStore {
-    fn default() -> Self {
-        Self {
-            initialized: false,
-            last_seq: 0,
-            current: String::new(),
-            history: Vec::new(),
-        }
-    }
 }
 
 static CLIP_STORE: OnceLock<Mutex<ClipboardStore>> = OnceLock::new();

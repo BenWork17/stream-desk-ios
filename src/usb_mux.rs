@@ -523,50 +523,48 @@ pub async fn run_mux_session(
 
                 tokio::spawn(async move {
                     let target = format!("127.0.0.1:{}", local_http_port);
-                    match TcpStream::connect(&target).await {
-                        Ok(local_sock) => {
-                            let _ = local_sock.set_nodelay(true);
-                            let (mut l_rd, mut l_wr) = local_sock.into_split();
+                    if let Ok(local_sock) = TcpStream::connect(&target).await {
+                        let _ = local_sock.set_nodelay(true);
+                        let (mut l_rd, mut l_wr) = local_sock.into_split();
 
-                            let wr_local = tokio::spawn(async move {
-                                while let Some(chunk) = s_rx.recv().await {
-                                    if l_wr.write_all(&chunk).await.is_err() {
-                                        break;
-                                    }
+                        let wr_local = tokio::spawn(async move {
+                            while let Some(chunk) = s_rx.recv().await {
+                                if l_wr.write_all(&chunk).await.is_err() {
+                                    break;
                                 }
-                                let _ = l_wr.shutdown().await;
-                            });
+                            }
+                            let _ = l_wr.shutdown().await;
+                        });
 
-                            let tx_usb_rd = tx_usb_c.clone();
-                            let rd_local = tokio::spawn(async move {
-                                const CHUNK_CAP: usize = 64 * 1024;
-                                loop {
-                                    let mut frame = {
-                                        let mut rx = free_rx_c.lock().await;
-                                        rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(9 + CHUNK_CAP))
-                                    };
-                                    frame.resize(9 + CHUNK_CAP, 0);
-                                    match l_rd.read(&mut frame[9..]).await {
-                                        Ok(0) | Err(_) => break,
-                                        Ok(n) => {
-                                            frame[0] = FRAME_DATA;
-                                            frame[1..5].copy_from_slice(&stream_id.to_le_bytes());
-                                            frame[5..9].copy_from_slice(&(n as u32).to_le_bytes());
-                                            frame.truncate(9 + n);
-                                            if tx_usb_rd.send(frame).await.is_err() {
-                                                break;
-                                            }
+                        let tx_usb_rd = tx_usb_c.clone();
+                        let rd_local = tokio::spawn(async move {
+                            const CHUNK_CAP: usize = 64 * 1024;
+                            loop {
+                                let mut frame = {
+                                    let mut rx = free_rx_c.lock().await;
+                                    rx.try_recv()
+                                        .unwrap_or_else(|_| Vec::with_capacity(9 + CHUNK_CAP))
+                                };
+                                frame.resize(9 + CHUNK_CAP, 0);
+                                match l_rd.read(&mut frame[9..]).await {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(n) => {
+                                        frame[0] = FRAME_DATA;
+                                        frame[1..5].copy_from_slice(&stream_id.to_le_bytes());
+                                        frame[5..9].copy_from_slice(&(n as u32).to_le_bytes());
+                                        frame.truncate(9 + n);
+                                        if tx_usb_rd.send(frame).await.is_err() {
+                                            break;
                                         }
                                     }
                                 }
-                            });
+                            }
+                        });
 
-                            let _ = tokio::select! {
-                                _ = wr_local => {},
-                                _ = rd_local => {},
-                            };
+                        tokio::select! {
+                            _ = wr_local => {},
+                            _ = rd_local => {},
                         }
-                        Err(_) => {}
                     }
 
                     let _ = tx_usb_c.send(encode_mux_frame(FRAME_CLOSE, stream_id, &[])).await;
@@ -652,7 +650,7 @@ async fn read_usbmux_plist(stream: &mut TcpStream) -> std::io::Result<String> {
     let mut hdr = [0u8; 16];
     stream.read_exact(&mut hdr).await?;
     let total_len = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
-    if total_len < 16 || total_len > 256 * 1024 {
+    if !(16..=256 * 1024).contains(&total_len) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "Invalid usbmux packet length",

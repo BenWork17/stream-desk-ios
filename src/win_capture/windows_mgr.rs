@@ -52,7 +52,7 @@ pub fn sleep_pc() -> bool {
     unsafe {
         let hmod = LoadLibraryW(lib_w.as_ptr());
         if !hmod.is_null() {
-            let proc = GetProcAddress(hmod, b"SetSuspendState\0".as_ptr());
+            let proc = GetProcAddress(hmod, c"SetSuspendState".as_ptr().cast());
             if let Some(f) = proc {
                 let func: SetSuspendStateFn = std::mem::transmute(f);
                 return func(0, 0, 0) != 0;

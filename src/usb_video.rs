@@ -1599,6 +1599,7 @@ pub async fn run_device_video_loop(
 /// Authenticate an inbound TCP video client on port 8587.
 /// - Loopback (`127.0.0.1` / `::1`, e.g. Android `adb reverse`): accepts `SDVID01\n` (zero-PIN) or `SDVID02\n` + PIN.
 /// - Non-loopback LAN/Wi-Fi (iOS/Android Wi-Fi H.264): REQUIRES `SDVID02\n` + `[u8 pin_len (0..=64)][pin_utf8]` verified via `SharedEngine::verify_lan_pin`.
+///
 /// Returns `Ok(is_wifi)` after sending `SDVIDOK\n`, or `Err` after sending `SDVIDNO\n`.
 pub async fn accept_inbound_video_handshake(
     stream: &mut tokio::net::TcpStream,

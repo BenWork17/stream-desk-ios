@@ -1812,6 +1812,7 @@ pub fn bankdash_btn(
 }
 
 /// Signature BankDash `38x38px` circular `#F5F7FA` header utility icon button.
+#[allow(clippy::too_many_arguments)]
 pub fn circle_icon_btn(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -2144,6 +2145,7 @@ pub fn bankdash_kpi_card(
 }
 
 /// BankDash-style Dual-Series Rounded Capsule Bar + Smooth Spline Chart (`#1814F3` Cobalt & `#16DBCC` Teal).
+#[allow(clippy::too_many_arguments)]
 pub fn bankdash_dual_chart(
     ui: &mut egui::Ui,
     label_a: &str,

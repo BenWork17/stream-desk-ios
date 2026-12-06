@@ -659,7 +659,7 @@ fn extract_dominant_accent_hex(img: &image::DynamicImage) -> String {
         .resize_to_fill(48, 36, image::imageops::FilterType::Triangle)
         .to_rgb8();
     let mut bins = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 12];
-    for px in tiny.as_raw().chunks_exact(3) {
+    for px in tiny.as_raw().as_chunks::<3>().0 {
         let r = px[0] as f32 / 255.0;
         let g = px[1] as f32 / 255.0;
         let b = px[2] as f32 / 255.0;
@@ -749,10 +749,9 @@ fn crop_black_letterbox(img: image::DynamicImage) -> image::DynamicImage {
     img
 }
 
-fn transcode_media_thumbnails(
-    raw_bytes: &[u8],
-    raw_mime: &str,
-) -> Option<(String, Vec<u8>, Vec<u8>, String, u32, u32)> {
+type TranscodedThumbResult = (String, Vec<u8>, Vec<u8>, String, u32, u32);
+
+fn transcode_media_thumbnails(raw_bytes: &[u8], raw_mime: &str) -> Option<TranscodedThumbResult> {
     if let Ok(dyn_img) = image::load_from_memory(raw_bytes) {
         let orig_w = dyn_img.width();
         let orig_h = dyn_img.height();
@@ -783,7 +782,7 @@ fn transcode_media_thumbnails(
             .resize_to_fill(320, 240, image::imageops::FilterType::Triangle)
             .to_rgb8();
         let mut blurred = image::imageops::blur(&small, 4.5);
-        for px in blurred.chunks_exact_mut(3) {
+        for px in blurred.as_chunks_mut::<3>().0 {
             let r = px[0] as f32;
             let g = px[1] as f32;
             let b = px[2] as f32;
@@ -1569,7 +1568,7 @@ mod tests {
         let mut buf = image::RgbImage::new(480, 360);
         for (x, y, p) in buf.enumerate_pixels_mut() {
             let _ = x;
-            if y < 45 || y >= 315 {
+            if !(45..315).contains(&y) {
                 *p = image::Rgb([2, 2, 2]);
             } else {
                 *p = image::Rgb([220, 120, 40]);

@@ -1144,7 +1144,7 @@ impl eframe::App for StreamDeskGui {
                         paint_smooth_rect(p, row_r, 12.0, with_alpha(pal.surface_2, (h_t * 210.0) as u8), None);
                     }
 
-                    let active_col = if pal.is_light { pal.accent } else { pal.accent };
+                    let active_col = pal.accent;
                     let idle_col = if pal.is_light {
                         egui::Color32::from_rgb(139, 163, 203) // #8BA3CB
                     } else {

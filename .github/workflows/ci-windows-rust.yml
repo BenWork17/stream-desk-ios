@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-test:
@@ -44,6 +44,9 @@ jobs:
       - name: Run Rust unit & integration tests
         run: cargo test --all-targets
 
+      - name: Lint Rust codebase with Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
       - name: Build Windows release binary
         run: cargo build --release
 
@@ -52,3 +55,17 @@ jobs:
         with:
           name: StreamDeskIOS-windows-x64
           path: target/release/StreamDeskIOS.exe
+
+      - name: Publish to GitHub Release (windows-latest)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view windows-latest >/dev/null 2>&1; then
+            gh release upload windows-latest target/release/StreamDeskIOS.exe --clobber
+          else
+            gh release create windows-latest target/release/StreamDeskIOS.exe \
+              --title "StreamDesk Windows Host (x64)" \
+              --notes "Bản phát hành tự động StreamDeskIOS.exe cho Windows x64 (hỗ trợ iPad/iPhone USB Type-C to Lightning, Android ADB USB, Wi-Fi 60 FPS và trình duyệt Safari/Chrome)."
+          fi

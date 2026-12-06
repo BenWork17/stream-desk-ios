@@ -77,7 +77,7 @@ fn create_streamdesk_tray_icon(hinstance: *mut core::ffi::c_void) -> HICON {
     const W: usize = 16;
     const H: usize = 16;
     let mut color_bits = vec![0u8; W * H * 4];
-    let and_mask = vec![0u8; (W / 8) * H]; // all opaque
+    let and_mask = [0u8; (W / 8) * H]; // all opaque
 
     for y in 0..H {
         for x in 0..W {
