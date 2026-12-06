@@ -1176,7 +1176,7 @@ impl MediaWatcher {
 
                 if !is_active() && pending_cmds.is_empty() {
                     let (lock, cv) = &*idle_c;
-                    let mut g = lock.lock().unwrap();
+                    let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
                     while !stop_c.load(Ordering::Relaxed) && !is_active() {
                         match cmd_rx.try_recv() {
                             Ok(cmd) => {
@@ -1184,7 +1184,7 @@ impl MediaWatcher {
                                 break;
                             }
                             Err(_) => {
-                                g = cv.wait(g).unwrap();
+                                g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
                             }
                         }
                     }
@@ -1212,9 +1212,9 @@ impl MediaWatcher {
                             let _ = cmd.reply.send(false);
                         }
                         let (lock, cv) = &*idle_c;
-                        let g = lock.lock().unwrap();
+                        let g = lock.lock().unwrap_or_else(|e| e.into_inner());
                         if !stop_c.load(Ordering::Relaxed) {
-                            let _ = cv.wait_timeout(g, Duration::from_secs(2)).unwrap();
+                            let _ = cv.wait_timeout(g, Duration::from_secs(2)).unwrap_or_else(|e| e.into_inner());
                         }
                         continue;
                     }
@@ -1322,7 +1322,7 @@ impl MediaWatcher {
                                     {
                                         last_thumb_hash = h;
                                         let next_rev = {
-                                            let mut m = thumb_meta.lock().unwrap();
+                                            let mut m = thumb_meta.lock().unwrap_or_else(|e| e.into_inner());
                                             m.rev = m.rev.wrapping_add(1).max(1);
                                             m.has_thumb = true;
                                             m.accent_hex = accent_hex;
@@ -1371,7 +1371,7 @@ impl MediaWatcher {
                             if let Some(cached_art) = cached_opt {
                                 if let Some((out_mime, fg_bytes, bg_bytes, accent_hex)) = cached_art {
                                     let next_rev = {
-                                        let mut m = thumb_meta.lock().unwrap();
+                                        let mut m = thumb_meta.lock().unwrap_or_else(|e| e.into_inner());
                                         m.rev = m.rev.wrapping_add(1).max(1);
                                         m.has_thumb = true;
                                         m.accent_hex = accent_hex;
@@ -1414,7 +1414,7 @@ impl MediaWatcher {
                                         }
                                         if let Some((out_mime, fg_bytes, bg_bytes, accent_hex)) = res {
                                             let next_rev = {
-                                                let mut m = thumb_meta_c.lock().unwrap();
+                                                let mut m = thumb_meta_c.lock().unwrap_or_else(|e| e.into_inner());
                                                 m.rev = m.rev.wrapping_add(1).max(1);
                                                 m.has_thumb = true;
                                                 m.accent_hex = accent_hex.clone();
@@ -1445,7 +1445,7 @@ impl MediaWatcher {
                     }
 
                     let (snap_has_thumb, snap_rev, snap_accent) = {
-                        let m = thumb_meta.lock().unwrap();
+                        let m = thumb_meta.lock().unwrap_or_else(|e| e.into_inner());
                         (
                             m.has_thumb,
                             if m.has_thumb { m.rev } else { 0 },
@@ -1475,7 +1475,7 @@ impl MediaWatcher {
                     }
                     if ran_cmd {
                         let (lock, cv) = &*idle_c;
-                        let mut g = lock.lock().unwrap();
+                        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
                         *g = g.wrapping_add(1);
                         cv.notify_all();
                     }
@@ -1506,9 +1506,9 @@ impl MediaWatcher {
 
                 // 600ms poll when active (wakes immediately on stop or idle transition)
                 let (lock, cv) = &*idle_c;
-                let g = lock.lock().unwrap();
+                let g = lock.lock().unwrap_or_else(|e| e.into_inner());
                 if !stop_c.load(Ordering::Relaxed) && is_active() {
-                    let _ = cv.wait_timeout(g, Duration::from_millis(600)).unwrap();
+                    let _ = cv.wait_timeout(g, Duration::from_millis(600)).unwrap_or_else(|e| e.into_inner());
                 }
             }
         });
@@ -1522,7 +1522,7 @@ impl MediaWatcher {
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Relaxed);
         let (lock, cv) = &*self.idle_wake;
-        let mut g = lock.lock().unwrap();
+        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
         *g = g.wrapping_add(1);
         cv.notify_all();
     }
@@ -1531,5 +1531,114 @@ impl MediaWatcher {
 impl Drop for MediaWatcher {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn solid_rgb(w: u32, h: u32, r: u8, g: u8, b: u8) -> image::DynamicImage {
+        let mut buf = image::RgbImage::new(w, h);
+        for p in buf.pixels_mut() {
+            *p = image::Rgb([r, g, b]);
+        }
+        image::DynamicImage::ImageRgb8(buf)
+    }
+
+    #[test]
+    fn extract_youtube_video_ids_parses_dedupes_and_filters() {
+        let html = concat!(
+            r#"{"videoId":"dQw4w9WgXcQ","x":1},"#,
+            r#"{"videoId":"dQw4w9WgXcQ","dup":true},"#,
+            r#"{"videoId":"short123"},"#,
+            r#"{"videoId":"bad!char123"},"#,
+            r#"{"videoId":"too_long_12345"},"#,
+            r#"{"videoId":"AbC-123_XyZ"},"#,
+            r#"{"videoId":"99999999999"}"#,
+        );
+        let ids = extract_youtube_video_ids(html, 5);
+        assert_eq!(ids, vec!["dQw4w9WgXcQ", "AbC-123_XyZ", "99999999999"]);
+        let capped = extract_youtube_video_ids(html, 2);
+        assert_eq!(capped, vec!["dQw4w9WgXcQ", "AbC-123_XyZ"]);
+    }
+
+    #[test]
+    fn crop_black_letterbox_crops_4x3_bars_and_preserves_16x9_or_dark() {
+        // 480x360 (4:3) with 45px black top/bottom bars -> 480x270 (16:9)
+        let mut buf = image::RgbImage::new(480, 360);
+        for (x, y, p) in buf.enumerate_pixels_mut() {
+            let _ = x;
+            if y < 45 || y >= 315 {
+                *p = image::Rgb([2, 2, 2]);
+            } else {
+                *p = image::Rgb([220, 120, 40]);
+            }
+        }
+        let cropped = crop_black_letterbox(image::DynamicImage::ImageRgb8(buf));
+        assert_eq!((cropped.width(), cropped.height()), (480, 270));
+
+        // Native 16:9 (640x360) stays untouched
+        let wide = solid_rgb(640, 360, 180, 90, 40);
+        let wide_out = crop_black_letterbox(wide);
+        assert_eq!((wide_out.width(), wide_out.height()), (640, 360));
+
+        // Solid dark 4:3 frame must NOT be over-cropped
+        let dark = solid_rgb(480, 360, 4, 4, 4);
+        let dark_out = crop_black_letterbox(dark);
+        assert_eq!((dark_out.width(), dark_out.height()), (480, 360));
+    }
+
+    #[test]
+    fn perceptual_mae_16x9_distinguishes_matching_vs_different_frames() {
+        let warm_a = solid_rgb(320, 180, 220, 100, 40);
+        let warm_b = solid_rgb(1280, 720, 215, 104, 44);
+        let cool = solid_rgb(1280, 720, 20, 40, 230);
+
+        assert!(perceptual_mae_16x9(&warm_a, &warm_a) < 0.01);
+        assert!(perceptual_mae_16x9(&warm_a, &warm_b) < 10.0);
+        assert!(perceptual_mae_16x9(&warm_a, &cool) > 100.0);
+    }
+
+    #[test]
+    fn telemetry_history_caps_at_30_samples_fifo() {
+        let mut hist = TelemetryHistory::new();
+        let mut snap = SystemTelemetry::default();
+        for i in 1u8..=40u8 {
+            snap.cpu_percent = i;
+            snap.ram_percent = i + 20;
+            snap.gpu_percent = i * 2;
+            hist.push_and_fill(&mut snap);
+        }
+        assert_eq!(snap.cpu_hist.len(), 30);
+        assert_eq!(snap.ram_hist.len(), 30);
+        assert_eq!(snap.gpu_hist.len(), 30);
+        assert_eq!(snap.cpu_hist.first(), Some(&11));
+        assert_eq!(snap.cpu_hist.last(), Some(&40));
+        assert_eq!(snap.ram_hist.first(), Some(&31));
+        assert_eq!(snap.ram_hist.last(), Some(&60));
+        assert_eq!(snap.gpu_hist.first(), Some(&22));
+        assert_eq!(snap.gpu_hist.last(), Some(&80));
+    }
+
+    #[test]
+    fn hd_art_cache_evicts_oldest_beyond_32_entries() {
+        let mut cache = HdArtCache::new();
+        for i in 0..36 {
+            cache.insert(format!("track-{}", i), None);
+        }
+        assert!(cache.get("track-0").is_none());
+        assert!(cache.get("track-3").is_none());
+        assert!(cache.get("track-4").is_some());
+        assert!(cache.get("track-35").is_some());
+    }
+
+    #[test]
+    fn percent_encode_query_encodes_spaces_and_unicode() {
+        let encoded = percent_encode_query("Quá Đủ Rồi & CoolKid");
+        assert!(encoded.contains('+'));
+        assert!(encoded.contains("%26"));
+        assert!(!encoded.contains(' '));
+        assert!(encoded.is_ascii());
     }
 }

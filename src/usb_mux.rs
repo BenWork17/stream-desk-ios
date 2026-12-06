@@ -84,7 +84,7 @@ impl UsbBridgeManager {
     }
 
     pub fn get_status(&self) -> UsbStatus {
-        self.status.read().unwrap().clone()
+        self.status.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn stop(&self) {
@@ -371,7 +371,9 @@ pub async fn connect_usbmux_raw(
             "<key>MessageType</key><string>Connect</string>",
             "<key>DeviceID</key><integer>{}</integer>",
             "<key>PortNumber</key><integer>{}</integer>",
-            "<key>ClientVersionString</key><string>StreamDeskIOS-4.0</string>",
+            "<key>ClientVersionString</key><string>",
+            concat!("StreamDeskIOS-", env!("CARGO_PKG_VERSION")),
+            "</string>",
             "<key>ProgName</key><string>StreamDeskIOS</string>",
             "</dict></plist>"
         ),
@@ -624,7 +626,9 @@ fn build_listen_plist() -> String {
         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
         "<plist version=\"1.0\"><dict>",
         "<key>MessageType</key><string>Listen</string>",
-        "<key>ClientVersionString</key><string>StreamDeskIOS-3.1</string>",
+        "<key>ClientVersionString</key><string>",
+        concat!("StreamDeskIOS-", env!("CARGO_PKG_VERSION")),
+        "</string>",
         "<key>ProgName</key><string>StreamDeskIOS</string>",
         "</dict></plist>"
     )

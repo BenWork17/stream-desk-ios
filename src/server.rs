@@ -502,12 +502,12 @@ impl SharedEngine {
                 self.monitor_index.store(mons.len() - 1, Ordering::Relaxed);
             }
         }
-        *self.monitors_cache.write().unwrap() = mons.clone();
+        *self.monitors_cache.write().unwrap_or_else(|e| e.into_inner()) = mons.clone();
         mons
     }
 
     pub fn active_monitor(&self) -> Option<(MonitorDesc, usize, Vec<MonitorDesc>)> {
-        let mons = self.monitors_cache.read().unwrap().clone();
+        let mons = self.monitors_cache.read().unwrap_or_else(|e| e.into_inner()).clone();
         if mons.is_empty() {
             return None;
         }
@@ -522,7 +522,7 @@ impl SharedEngine {
         self.monitor_index.store(idx, Ordering::Relaxed);
         self.preferred_monitor.store(idx, Ordering::Relaxed);
         self.keyframe_requested.store(true, Ordering::Relaxed);
-        let mut fs = self.frames.write().unwrap();
+        let mut fs = self.frames.write().unwrap_or_else(|e| e.into_inner());
         fs.latest_packet = None;
         fs.latest_is_full_frame = false;
         fs.latest_keyframe = None;
@@ -533,34 +533,34 @@ impl SharedEngine {
     }
 
     pub fn set_quality(&self, q: String) {
-        *self.quality.write().unwrap() = q;
+        *self.quality.write().unwrap_or_else(|e| e.into_inner()) = q;
         self.keyframe_requested.store(true, Ordering::Relaxed);
         self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
 
     pub fn get_usb_video_profile(&self) -> String {
-        self.usb_video_profile.read().unwrap().clone()
+        self.usb_video_profile.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn set_usb_video_profile(&self, profile: String) {
-        *self.usb_video_profile.write().unwrap() = profile;
+        *self.usb_video_profile.write().unwrap_or_else(|e| e.into_inner()) = profile;
         self.video_profile_gen.fetch_add(1, Ordering::Relaxed);
         self.h264_broadcaster.notify_config_changed();
         self.broadcast_json(&serde_json::json!({"type": "status", "data": self.get_status()}));
     }
 
     pub fn get_media_thumbnail(&self) -> MediaThumbnail {
-        self.media_thumb.read().unwrap().clone()
+        self.media_thumb.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn current_session_token(&self) -> String {
-        self.session_token.read().unwrap().clone()
+        self.session_token.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn set_pin(&self, new_pin: String) {
         let new_token = compute_session_token(&self.auth_salt, &new_pin);
-        *self.pin.write().unwrap() = new_pin;
-        *self.session_token.write().unwrap() = new_token;
+        *self.pin.write().unwrap_or_else(|e| e.into_inner()) = new_pin;
+        *self.session_token.write().unwrap_or_else(|e| e.into_inner()) = new_token;
         if let Ok(mut map) = self.auth_failures.lock() {
             map.clear();
         }
@@ -568,7 +568,7 @@ impl SharedEngine {
     }
 
     fn check_rate_limit(&self, ip: IpAddr) -> Option<u64> {
-        let mut map = self.auth_failures.lock().unwrap();
+        let mut map = self.auth_failures.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((fails, since)) = map.get(&ip).copied() {
             let elapsed = since.elapsed();
             if elapsed >= Duration::from_secs(30) {
@@ -584,7 +584,7 @@ impl SharedEngine {
     }
 
     fn record_auth_failure(&self, ip: IpAddr) -> u32 {
-        let mut map = self.auth_failures.lock().unwrap();
+        let mut map = self.auth_failures.lock().unwrap_or_else(|e| e.into_inner());
         let entry = map.entry(ip).or_insert((0, Instant::now()));
         if entry.1.elapsed() >= Duration::from_secs(30) {
             entry.0 = 0;
@@ -601,7 +601,7 @@ impl SharedEngine {
     }
 
     pub fn set_ui_config(&self, ui: MobileUiConfig) {
-        *self.ui_config.write().unwrap() = ui.clone();
+        *self.ui_config.write().unwrap_or_else(|e| e.into_inner()) = ui.clone();
         self.ui_config_rev.fetch_add(1, Ordering::Relaxed);
         self.broadcast_json(&serde_json::json!({"type": "ui_config", "data": ui}));
     }
@@ -611,11 +611,11 @@ impl SharedEngine {
     }
 
     pub fn get_ui_config(&self) -> MobileUiConfig {
-        self.ui_config.read().unwrap().clone()
+        self.ui_config.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn get_telemetry(&self) -> SystemTelemetry {
-        self.telemetry.read().unwrap().clone()
+        self.telemetry.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn get_usb_status(&self) -> UsbStatus {
@@ -623,27 +623,27 @@ impl SharedEngine {
     }
 
     pub fn get_adb_status(&self) -> AdbStatus {
-        self.adb_status.read().unwrap().clone()
+        self.adb_status.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn get_vdd_health(&self) -> VddHealth {
-        self.vdd_health.read().unwrap().clone()
+        self.vdd_health.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn refresh_vdd_health(&self) -> VddHealth {
         let h = check_vdd_health();
-        *self.vdd_health.write().unwrap() = h.clone();
+        *self.vdd_health.write().unwrap_or_else(|e| e.into_inner()) = h.clone();
         self.refresh_vdd_display_state();
         h
     }
 
     pub fn get_vdd_display_state(&self) -> Option<VddDisplayState> {
-        *self.vdd_display_state.read().unwrap()
+        *self.vdd_display_state.read().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn refresh_vdd_display_state(&self) -> Option<VddDisplayState> {
         let st = get_vdd_display_state();
-        *self.vdd_display_state.write().unwrap() = st;
+        *self.vdd_display_state.write().unwrap_or_else(|e| e.into_inner()) = st;
         st
     }
 
@@ -651,7 +651,7 @@ impl SharedEngine {
         if self.check_rate_limit(ip).is_some() {
             return false;
         }
-        let expected = self.pin.read().unwrap().clone();
+        let expected = self.pin.read().unwrap_or_else(|e| e.into_inner()).clone();
         if ct_eq(candidate_pin.trim(), &expected) {
             self.clear_auth_failure(ip);
             true
@@ -685,7 +685,7 @@ impl SharedEngine {
 
     pub fn wake_idle(&self) {
         let (lock, cv) = &*self.idle_wake;
-        let mut g = lock.lock().unwrap();
+        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
         *g = g.wrapping_add(1);
         cv.notify_all();
     }
@@ -727,20 +727,20 @@ impl SharedEngine {
     }
 
     pub fn get_status(&self) -> EngineStatus {
-        let mons = self.monitors_cache.read().unwrap().clone();
+        let mons = self.monitors_cache.read().unwrap_or_else(|e| e.into_inner()).clone();
         let idx = if mons.is_empty() {
             0
         } else {
             self.monitor_index.load(Ordering::Relaxed).min(mons.len() - 1)
         };
-        let fps = self.frames.read().unwrap().capture_fps;
-        let video_engine = self.video_engine.read().unwrap().clone();
-        let last_video_error = self.last_video_error.read().unwrap().clone();
+        let fps = self.frames.read().unwrap_or_else(|e| e.into_inner()).capture_fps;
+        let video_engine = self.video_engine.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let last_video_error = self.last_video_error.read().unwrap_or_else(|e| e.into_inner()).clone();
         EngineStatus {
             count: mons.len(),
             monitor: idx,
-            quality: self.quality.read().unwrap().clone(),
-            usb_video_profile: self.usb_video_profile.read().unwrap().clone(),
+            quality: self.quality.read().unwrap_or_else(|e| e.into_inner()).clone(),
+            usb_video_profile: self.usb_video_profile.read().unwrap_or_else(|e| e.into_inner()).clone(),
             capture_fps: fps,
             video_engine,
             last_video_error,
@@ -759,7 +759,7 @@ impl SharedEngine {
         mic_available: bool,
     ) {
         let updated = {
-            let mut tele = self.telemetry.write().unwrap();
+            let mut tele = self.telemetry.write().unwrap_or_else(|e| e.into_inner());
             tele.vol = master_vol;
             tele.muted = master_muted;
             tele.mic_muted = mic_muted;
@@ -780,7 +780,7 @@ impl SharedEngine {
             .map(|s| s.attached)
             .unwrap_or(false);
         let updated = {
-            let mut tele = self.telemetry.write().unwrap();
+            let mut tele = self.telemetry.write().unwrap_or_else(|e| e.into_inner());
             tele.caffeine = caff;
             tele.vdd_enabled = vdd_on;
             tele.clone()
@@ -917,7 +917,7 @@ impl SharedEngine {
         }
         if is_media_action(act) {
             let sent = {
-                let guard = self.media_cmd_tx.read().unwrap();
+                let guard = self.media_cmd_tx.read().unwrap_or_else(|e| e.into_inner());
                 if let Some(tx) = guard.as_ref() {
                     let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
                     if tx
@@ -957,7 +957,7 @@ impl SharedEngine {
             let mut gpu = GpuSampler::new();
             let mut hist = TelemetryHistory::new();
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<MediaCmd>();
-            *eng.media_cmd_tx.write().unwrap() = Some(cmd_tx);
+            *eng.media_cmd_tx.write().unwrap_or_else(|e| e.into_inner()) = Some(cmd_tx);
             let eng_act = Arc::clone(&eng);
             let media_watcher = MediaWatcher::spawn(
                 Arc::clone(&eng.media_slot),
@@ -973,9 +973,9 @@ impl SharedEngine {
                 // True 0.0% CPU sleep when hidden in system tray and 0 clients connected!
                 if !eng.is_active() {
                     let (lock, cv) = &*eng.idle_wake;
-                    let mut g = lock.lock().unwrap();
+                    let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
                     while !eng.stop_flag.load(Ordering::Relaxed) && !eng.is_active() {
-                        g = cv.wait(g).unwrap();
+                        g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
                     }
                     drop(g);
                     if eng.stop_flag.load(Ordering::Relaxed) {
@@ -986,7 +986,7 @@ impl SharedEngine {
                     tick_count = 0;
                 }
 
-                let media = eng.media_slot.read().unwrap().clone();
+                let media = eng.media_slot.read().unwrap_or_else(|e| e.into_inner()).clone();
                 let mut snap = read_system_snapshot(&mut cpu, &mut gpu, media);
                 hist.push_and_fill(&mut snap);
                 snap.caffeine = eng.caffeine_enabled.load(Ordering::Relaxed);
@@ -996,16 +996,16 @@ impl SharedEngine {
                     .unwrap()
                     .map(|s| s.attached)
                     .unwrap_or(false);
-                let prev = eng.telemetry.read().unwrap().clone();
-                *eng.telemetry.write().unwrap() = snap.clone();
+                let prev = eng.telemetry.read().unwrap_or_else(|e| e.into_inner()).clone();
+                *eng.telemetry.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
 
                 // Every ~3s (only while active): detect display hot-plug / wake-from-sleep.
                 // NEVER spawn pnputil.exe in a 3s loop — only probe VDD health on actual display list changes!
                 if tick_count % 3 == 0 {
                     let fresh_mons = list_monitors();
-                    let old_mons = eng.monitors_cache.read().unwrap().clone();
+                    let old_mons = eng.monitors_cache.read().unwrap_or_else(|e| e.into_inner()).clone();
                     if fresh_mons != old_mons {
-                        *eng.monitors_cache.write().unwrap() = fresh_mons.clone();
+                        *eng.monitors_cache.write().unwrap_or_else(|e| e.into_inner()) = fresh_mons.clone();
                         let pref = eng.preferred_monitor.load(Ordering::Relaxed);
                         if !fresh_mons.is_empty() {
                             // Auto-restore preferred monitor (e.g. Màn 3) as soon as it comes back online!
@@ -1031,14 +1031,14 @@ impl SharedEngine {
                 }
 
                 let (lock, cv) = &*eng.idle_wake;
-                let g = lock.lock().unwrap();
+                let g = lock.lock().unwrap_or_else(|e| e.into_inner());
                 if !eng.stop_flag.load(Ordering::Relaxed) && eng.is_active() {
-                    let _ = cv.wait_timeout(g, Duration::from_secs(1)).unwrap();
+                    let _ = cv.wait_timeout(g, Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner());
                 }
             }
 
             media_watcher.stop();
-            *eng.media_cmd_tx.write().unwrap() = None;
+            *eng.media_cmd_tx.write().unwrap_or_else(|e| e.into_inner()) = None;
         })
     }
 
@@ -1060,21 +1060,21 @@ impl SharedEngine {
                         timer_guard = None;
                     }
                     if !native_on {
-                        eng.frames.write().unwrap().capture_fps = 0.0;
+                        eng.frames.write().unwrap_or_else(|e| e.into_inner()).capture_fps = 0.0;
                     }
                     fps_frames = 0;
                     fps_window = Instant::now();
 
                     let (lock, cv) = &*eng.idle_wake;
-                    let mut g = lock.lock().unwrap();
+                    let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
                     if ws_clients == 0 {
                         while !eng.stop_flag.load(Ordering::Relaxed)
                             && eng.active_ws_video_clients.load(Ordering::Relaxed) == 0
                         {
-                            g = cv.wait(g).unwrap();
+                            g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
                         }
                     } else if !eng.stop_flag.load(Ordering::Relaxed) {
-                        let _ = cv.wait_timeout(g, Duration::from_millis(250)).unwrap();
+                        let _ = cv.wait_timeout(g, Duration::from_millis(250)).unwrap_or_else(|e| e.into_inner());
                     }
                     continue;
                 }
@@ -1084,7 +1084,7 @@ impl SharedEngine {
                 }
 
                 let t0 = Instant::now();
-                let q_name = eng.quality.read().unwrap().clone();
+                let q_name = eng.quality.read().unwrap_or_else(|e| e.into_inner()).clone();
                 let preset = preset_for(&q_name);
                 let target_dur = Duration::from_secs_f64(1.0 / preset.target_fps.max(1) as f64);
 
@@ -1097,7 +1097,7 @@ impl SharedEngine {
                         let is_full = is_sharp_keyframe || packet_is_full_frame(&pkt);
                         let shared_pkt = Bytes::from(pkt);
                         {
-                            let mut fs = eng.frames.write().unwrap();
+                            let mut fs = eng.frames.write().unwrap_or_else(|e| e.into_inner());
                             fs.seq = fs.seq.wrapping_add(1);
                             fs.latest_packet = Some(shared_pkt.clone());
                             fs.latest_is_full_frame = is_full;
@@ -1118,7 +1118,7 @@ impl SharedEngine {
 
                 let win_elapsed = fps_window.elapsed().as_secs_f32();
                 if win_elapsed >= 1.0 {
-                    eng.frames.write().unwrap().capture_fps = (fps_frames as f32 / win_elapsed).round();
+                    eng.frames.write().unwrap_or_else(|e| e.into_inner()).capture_fps = (fps_frames as f32 / win_elapsed).round();
                     fps_frames = 0;
                     fps_window = Instant::now();
                 }
@@ -1413,7 +1413,7 @@ fn check_auth(
     query: &HashMap<String, String>,
 ) -> bool {
     let ip = client_ip(addr, headers);
-    let expected_pin = eng.pin.read().unwrap().clone();
+    let expected_pin = eng.pin.read().unwrap_or_else(|e| e.into_inner()).clone();
     let expected_tok = eng.current_session_token();
     let (sd_session, legacy_pin) = extract_auth_cookies(headers);
 
@@ -1525,7 +1525,7 @@ async fn route_auth(
         )
             .into_response();
     }
-    let expected = eng.pin.read().unwrap().clone();
+    let expected = eng.pin.read().unwrap_or_else(|e| e.into_inner()).clone();
     if ct_eq(body.pin.trim(), &expected) {
         eng.clear_auth_failure(ip);
         let mut resp = Json(serde_json::json!({"ok": true})).into_response();
@@ -1557,7 +1557,7 @@ async fn route_index(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let ip = client_ip(addr, &headers);
-    let expected = eng.pin.read().unwrap().clone();
+    let expected = eng.pin.read().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(p) = query.get("pin") {
         if eng.check_rate_limit(ip).is_none() && ct_eq(p.trim(), &expected) {
             eng.clear_auth_failure(ip);
@@ -2159,7 +2159,7 @@ async fn route_windows_action(
     if !check_origin_safe(&headers) || !check_auth(&eng, addr, &headers, &query) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"ok": false}))).into_response();
     }
-    let mons = eng.monitors_cache.read().unwrap().clone();
+    let mons = eng.monitors_cache.read().unwrap_or_else(|e| e.into_inner()).clone();
     let ok = tokio::task::spawn_blocking(move || {
         perform_window_action(body.hwnd, &body.action, body.display_idx, &mons)
     })
@@ -2397,7 +2397,7 @@ async fn handle_ws_client(
                         if is_status && !paused_send.load(Ordering::Relaxed) {
                             // Only force a keyframe resend if the cached crisp keyframe is actually newer
                             // (or cleared on monitor switch), preventing status broadcasts from flashing older frames!
-                            let fs = eng_send.frames.read().unwrap();
+                            let fs = eng_send.frames.read().unwrap_or_else(|e| e.into_inner());
                             if fs.latest_keyframe.is_none() || fs.keyframe_seq > last_seq {
                                 sent_first = false;
                             }
@@ -2447,7 +2447,7 @@ async fn handle_ws_client(
             }
 
             let maybe_pkt: Option<(Bytes, u64)> = {
-                let fs = eng_send.frames.read().unwrap();
+                let fs = eng_send.frames.read().unwrap_or_else(|e| e.into_inner());
                 if !sent_first {
                     fs.latest_keyframe.clone().map(|p| (p, fs.keyframe_seq))
                 } else if fs.seq != last_seq {

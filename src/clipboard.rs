@@ -104,46 +104,54 @@ fn push_history_entry(history: &mut Vec<ClipboardItem>, text: &str) {
     }
 }
 
-unsafe fn open_clipboard_with_retry() -> bool {
-    for attempt in 0..5 {
-        if OpenClipboard(ptr::null_mut()) != 0 {
-            return true;
+/// RAII guard for Windows clipboard ownership (`OpenClipboard` -> `CloseClipboard`).
+/// Guarantees `CloseClipboard` is always called on every scope exit or early return.
+struct ScopedClipboard;
+
+impl ScopedClipboard {
+    fn open_with_retry() -> Option<Self> {
+        for attempt in 0..5 {
+            if unsafe { OpenClipboard(ptr::null_mut()) } != 0 {
+                return Some(Self);
+            }
+            if attempt < 4 {
+                std::thread::sleep(Duration::from_millis(15));
+            }
         }
-        if attempt < 4 {
-            std::thread::sleep(Duration::from_millis(15));
+        None
+    }
+}
+
+impl Drop for ScopedClipboard {
+    fn drop(&mut self) {
+        unsafe {
+            CloseClipboard();
         }
     }
-    false
 }
 
 fn read_windows_clipboard_text() -> Option<String> {
+    let _clip = ScopedClipboard::open_with_retry()?;
     unsafe {
-        if !open_clipboard_with_retry() {
-            return None;
-        }
         let handle = GetClipboardData(CF_UNICODETEXT);
         if handle.is_null() {
-            CloseClipboard();
             return Some(String::new());
         }
         let byte_size = GlobalSize(handle);
         let ptr_raw = GlobalLock(handle) as *const u16;
-        let result = if !ptr_raw.is_null() {
-            let max_units = if byte_size >= 2 {
-                (byte_size / 2).min(MAX_CLIP_BYTES)
-            } else {
-                MAX_CLIP_BYTES
-            };
-            let slice = std::slice::from_raw_parts(ptr_raw, max_units);
-            let nul_pos = slice.iter().position(|&u| u == 0).unwrap_or(slice.len());
-            let decoded = String::from_utf16_lossy(&slice[..nul_pos]);
-            let _ = GlobalUnlock(handle);
-            Some(truncate_utf8_cap(&decoded, MAX_CLIP_BYTES))
+        if ptr_raw.is_null() {
+            return None;
+        }
+        let max_units = if byte_size >= 2 {
+            (byte_size / 2).min(MAX_CLIP_BYTES)
         } else {
-            None
+            MAX_CLIP_BYTES
         };
-        CloseClipboard();
-        result
+        let slice = std::slice::from_raw_parts(ptr_raw, max_units);
+        let nul_pos = slice.iter().position(|&u| u == 0).unwrap_or(slice.len());
+        let decoded = String::from_utf16_lossy(&slice[..nul_pos]);
+        let _ = GlobalUnlock(handle);
+        Some(truncate_utf8_cap(&decoded, MAX_CLIP_BYTES))
     }
 }
 
@@ -153,23 +161,21 @@ fn write_windows_clipboard_text(text: &str) -> Result<(), String> {
     wide.push(0);
     let byte_len = wide.len() * std::mem::size_of::<u16>();
 
+    let _clip = ScopedClipboard::open_with_retry().ok_or_else(|| {
+        "Không thể mở Windows Clipboard (đang bị ứng dụng khác khóa).".to_string()
+    })?;
+
     unsafe {
-        if !open_clipboard_with_retry() {
-            return Err("Không thể mở Windows Clipboard (đang bị ứng dụng khác khóa).".to_string());
-        }
         if EmptyClipboard() == 0 {
-            CloseClipboard();
             return Err("Không thể xóa nội dung cũ của Clipboard.".to_string());
         }
         let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
         if hmem.is_null() {
-            CloseClipboard();
             return Err("Không thể cấp phát bộ nhớ Clipboard.".to_string());
         }
         let dst = GlobalLock(hmem) as *mut u16;
         if dst.is_null() {
             GlobalFree(hmem);
-            CloseClipboard();
             return Err("Không thể khóa bộ nhớ Clipboard.".to_string());
         }
         ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
@@ -178,10 +184,8 @@ fn write_windows_clipboard_text(text: &str) -> Result<(), String> {
         if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
             // Only free on failure; on success Windows takes ownership of hmem!
             GlobalFree(hmem);
-            CloseClipboard();
             return Err("Windows từ chối ghi dữ liệu Clipboard.".to_string());
         }
-        CloseClipboard();
     }
     Ok(())
 }
@@ -190,7 +194,7 @@ fn write_windows_clipboard_text(text: &str) -> Result<(), String> {
 pub fn get_clipboard_snapshot() -> ClipboardSnapshot {
     let seq = unsafe { GetClipboardSequenceNumber() };
     {
-        let guard = store().lock().unwrap();
+        let guard = store().lock().unwrap_or_else(|e| e.into_inner());
         if guard.initialized && guard.last_seq == seq {
             return ClipboardSnapshot {
                 seq: guard.last_seq,
@@ -203,7 +207,7 @@ pub fn get_clipboard_snapshot() -> ClipboardSnapshot {
     let fresh = read_windows_clipboard_text();
     let seq_after = unsafe { GetClipboardSequenceNumber() };
 
-    let mut guard = store().lock().unwrap();
+    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(txt) = fresh {
         guard.initialized = true;
         guard.last_seq = seq_after;
@@ -227,7 +231,7 @@ pub fn set_clipboard_text(text: &str) -> Result<ClipboardSnapshot, String> {
     write_windows_clipboard_text(&capped)?;
     let seq = unsafe { GetClipboardSequenceNumber() };
 
-    let mut guard = store().lock().unwrap();
+    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
     guard.initialized = true;
     guard.last_seq = seq;
     guard.current = capped.clone();
@@ -238,4 +242,41 @@ pub fn set_clipboard_text(text: &str) -> Result<ClipboardSnapshot, String> {
         current: guard.current.clone(),
         history: guard.history.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_valid_http_url_accepts_http_and_rejects_bad_strings() {
+        assert!(is_valid_http_url("https://example.com/path?x=1"));
+        assert!(is_valid_http_url("http://192.168.1.5:8585"));
+        assert!(!is_valid_http_url("ftp://example.com/file"));
+        assert!(!is_valid_http_url("javascript:alert(1)"));
+        assert!(!is_valid_http_url("https://bad url.com"));
+        assert!(!is_valid_http_url("short"));
+    }
+
+    #[test]
+    fn truncate_utf8_cap_never_splits_multibyte_vietnamese() {
+        let s = "Tiếng Việt có dấu rất đẹp";
+        let out = truncate_utf8_cap(s, 7);
+        assert!(out.len() <= 7);
+        assert!(s.starts_with(&out));
+    }
+
+    #[test]
+    fn push_history_entry_dedups_and_caps_at_max() {
+        let mut hist = Vec::new();
+        for i in 0..12 {
+            push_history_entry(&mut hist, &format!("item-{}", i));
+        }
+        assert_eq!(hist.len(), MAX_HISTORY_ITEMS);
+        assert_eq!(hist[0].text, "item-11");
+        push_history_entry(&mut hist, "item-6");
+        assert_eq!(hist.len(), MAX_HISTORY_ITEMS);
+        assert_eq!(hist[0].text, "item-6");
+        assert_eq!(hist.iter().filter(|x| x.text == "item-6").count(), 1);
+    }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "stream-desk-ios"
-version = "5.2.0"
+version = "6.2.1"
 edition = "2021"
 
 [[bin]]
@@ -60,5 +60,6 @@ windows-sys = { version = "0.59", features = [
 
 [profile.release]
 opt-level = 3
-lto = false
+lto = "thin"
+codegen-units = 1
 strip = true

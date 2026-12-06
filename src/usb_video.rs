@@ -958,7 +958,7 @@ impl H264SubHandle {
         let mut dropped_guard: Option<NativeVideoGuard> = None;
         let mut need_spawn = false;
         {
-            let mut inner = self.broadcaster.inner.lock().unwrap();
+            let mut inner = self.broadcaster.inner.lock().unwrap_or_else(|e| e.into_inner());
             let prev_active = inner.count_active();
             let changed = if let Some(entry) = inner.subs.get_mut(&self.id) {
                 if entry.paused == paused {
@@ -1018,7 +1018,7 @@ impl H264SubHandle {
     pub fn update_client_hz(&self, hz: u32) {
         let mut changed_cfg = false;
         {
-            let mut inner = self.broadcaster.inner.lock().unwrap();
+            let mut inner = self.broadcaster.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(entry) = inner.subs.get_mut(&self.id) {
                 entry.client_hz = hz;
             } else {
@@ -1043,7 +1043,7 @@ impl Drop for H264SubHandle {
     fn drop(&mut self) {
         let dropped_guard: Option<NativeVideoGuard>;
         {
-            let mut inner = self.broadcaster.inner.lock().unwrap();
+            let mut inner = self.broadcaster.inner.lock().unwrap_or_else(|e| e.into_inner());
             let prev_active = inner.count_active();
             dropped_guard = inner.subs.remove(&self.id).and_then(|e| e.guard);
             let (any_wifi, max_hz, _, _, new_active) = inner.effective_params();
@@ -1134,7 +1134,7 @@ impl H264Broadcaster {
         if !self.idr_requested.load(Ordering::Relaxed) {
             return false;
         }
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if inner.last_idr_trigger.elapsed() >= min_interval {
             self.idr_requested.store(false, Ordering::Relaxed);
             inner.last_idr_trigger = Instant::now();
@@ -1209,7 +1209,7 @@ impl H264Broadcaster {
         let initial_config;
         let rx = self.bcast_tx.subscribe();
         {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let prev_active = inner.count_active();
             id = inner.next_id;
             inner.next_id = inner.next_id.wrapping_add(1);
@@ -1315,7 +1315,7 @@ impl H264Broadcaster {
         loop {
             // Race-free shutdown check under inner lock: guarantees 0% idle CPU/GPU when active == 0!
             let (is_wifi, client_hz, any_web, any_native, active_n) = {
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 let params = inner.effective_params();
                 if engine.stop_flag.load(Ordering::Relaxed) || params.4 == 0 {
                     inner.cached_config = None;
@@ -1331,7 +1331,7 @@ impl H264Broadcaster {
 
             let Some(ffmpeg_exe) = self.resolve_ffmpeg() else {
                 engine.set_last_video_error("Không tìm thấy ffmpeg.exe cho luồng H.264");
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 inner.cached_config = None;
                 inner.worker_alive = false;
                 return;
