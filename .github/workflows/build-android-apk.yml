@@ -6,6 +6,11 @@ on:
     paths:
       - 'android-app/**'
       - '.github/workflows/build-android-apk.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -75,6 +80,7 @@ jobs:
           path: android-app/build/out/StreamDesk-Android.apk
 
       - name: Publish to GitHub Release (android-latest)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
