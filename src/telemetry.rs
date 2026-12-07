@@ -871,12 +871,28 @@ fn extract_youtube_video_ids(html: &str, max_ids: usize) -> Vec<String> {
     ids
 }
 
+const HD_ART_MAX_BYTES: usize = 2 * 1024 * 1024;
+const HD_ART_NEG_TTL: Duration = Duration::from_secs(60);
+
+fn is_allowed_hd_art_url(url: &str) -> bool {
+    let host_ok = url.starts_with("https://www.youtube.com/")
+        || url.starts_with("https://i.ytimg.com/");
+    host_ok && !url.bytes().any(|b| b <= 0x20 || b == 0x7f)
+}
+
 fn curl_get_bytes(url: &str, max_secs: &str) -> Option<Vec<u8>> {
+    if !is_allowed_hd_art_url(url) {
+        return None;
+    }
     let output = Command::new(r"C:\Windows\System32\curl.exe")
         .args([
             "-fsSL",
+            "--connect-timeout",
+            "3",
             "--max-time",
             max_secs,
+            "--max-filesize",
+            "2097152",
             "-A",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
             url,
@@ -884,7 +900,10 @@ fn curl_get_bytes(url: &str, max_secs: &str) -> Option<Vec<u8>> {
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
-    if output.status.success() && !output.stdout.is_empty() {
+    if output.status.success()
+        && !output.stdout.is_empty()
+        && output.stdout.len() <= HD_ART_MAX_BYTES
+    {
         Some(output.stdout)
     } else {
         None
@@ -913,7 +932,7 @@ fn perceptual_mae_16x9(a: &image::DynamicImage, b: &image::DynamicImage) -> f32 
 type TranscodedArt = (String, Vec<u8>, Vec<u8>, String);
 
 struct HdArtCache {
-    entries: VecDeque<(String, Option<TranscodedArt>)>,
+    entries: VecDeque<(String, Option<TranscodedArt>, Instant)>,
 }
 
 impl HdArtCache {
@@ -924,17 +943,34 @@ impl HdArtCache {
     }
 
     fn get(&self, key: &str) -> Option<&Option<TranscodedArt>> {
-        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.get_at(key, Instant::now())
+    }
+
+    fn get_at(&self, key: &str, now: Instant) -> Option<&Option<TranscodedArt>> {
+        self.entries
+            .iter()
+            .find(|(k, _, _)| k == key)
+            .and_then(|(_, v, ts)| {
+                if v.is_none() && now.saturating_duration_since(*ts) >= HD_ART_NEG_TTL {
+                    None
+                } else {
+                    Some(v)
+                }
+            })
     }
 
     fn insert(&mut self, key: String, val: Option<TranscodedArt>) {
-        if let Some(pos) = self.entries.iter().position(|(k, _)| k == &key) {
+        self.insert_at(key, val, Instant::now());
+    }
+
+    fn insert_at(&mut self, key: String, val: Option<TranscodedArt>, now: Instant) {
+        if let Some(pos) = self.entries.iter().position(|(k, _, _)| k == &key) {
             self.entries.remove(pos);
         }
         if self.entries.len() >= 32 {
             self.entries.pop_front();
         }
-        self.entries.push_back((key, val));
+        self.entries.push_back((key, val, now));
     }
 }
 
@@ -1641,5 +1677,56 @@ mod tests {
         assert!(encoded.contains("%26"));
         assert!(!encoded.contains(' '));
         assert!(encoded.is_ascii());
+    }
+
+    #[test]
+    fn is_allowed_hd_art_url_enforces_https_youtube_allowlist() {
+        assert!(is_allowed_hd_art_url(
+            "https://www.youtube.com/results?search_query=coolkid"
+        ));
+        assert!(is_allowed_hd_art_url(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+        ));
+        assert!(!is_allowed_hd_art_url(
+            "http://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+        ));
+        assert!(!is_allowed_hd_art_url(
+            "https://www.youtube.com@evil.com/results"
+        ));
+        assert!(!is_allowed_hd_art_url("file:///C:/Windows/win.ini"));
+        assert!(!is_allowed_hd_art_url(
+            "https://i.ytimg.com/vi/abc/maxresdefault.jpg --output foo"
+        ));
+    }
+
+    #[test]
+    fn hd_art_cache_expires_negative_entries_after_ttl_and_keeps_positive() {
+        let mut cache = HdArtCache::new();
+        let t0 = Instant::now();
+        cache.insert_at("offline-track".to_string(), None, t0);
+        cache.insert_at(
+            "hd-track".to_string(),
+            Some((
+                "image/jpeg".to_string(),
+                vec![1, 2, 3],
+                vec![4, 5],
+                "#ff7a29".to_string(),
+            )),
+            t0,
+        );
+
+        // Negative cache holds within 60s window, then expires to allow retry
+        assert!(cache
+            .get_at("offline-track", t0 + Duration::from_secs(30))
+            .is_some());
+        assert!(cache
+            .get_at("offline-track", t0 + Duration::from_secs(61))
+            .is_none());
+
+        // Positive cache stays valid beyond the negative TTL
+        assert!(cache
+            .get_at("hd-track", t0 + Duration::from_secs(3600))
+            .and_then(|v| v.as_ref())
+            .is_some());
     }
 }
