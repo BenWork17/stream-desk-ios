@@ -6,6 +6,11 @@ on:
     paths:
       - 'ios-app/**'
       - '.github/workflows/build-ios-ipa.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/build-ios-ipa.yml'
   workflow_dispatch:
 
 permissions:
@@ -37,6 +42,7 @@ jobs:
           path: ios-app/build/StreamDesk-iOS12.ipa
 
       - name: Publish to GitHub Release (ios-latest)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
