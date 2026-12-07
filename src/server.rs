@@ -584,9 +584,23 @@ impl SharedEngine {
     }
 
     fn record_auth_failure(&self, ip: IpAddr) -> u32 {
+        const MAX_AUTH_FAILURE_ENTRIES: usize = 2048;
+        const WINDOW: Duration = Duration::from_secs(30);
         let mut map = self.auth_failures.lock().unwrap_or_else(|e| e.into_inner());
+        if !map.contains_key(&ip) && map.len() >= MAX_AUTH_FAILURE_ENTRIES {
+            map.retain(|_, (_, since)| since.elapsed() < WINDOW);
+            if map.len() >= MAX_AUTH_FAILURE_ENTRIES {
+                if let Some(oldest_ip) = map
+                    .iter()
+                    .min_by_key(|(_, (_, since))| *since)
+                    .map(|(k, _)| *k)
+                {
+                    map.remove(&oldest_ip);
+                }
+            }
+        }
         let entry = map.entry(ip).or_insert((0, Instant::now()));
-        if entry.1.elapsed() >= Duration::from_secs(30) {
+        if entry.1.elapsed() >= WINDOW {
             entry.0 = 0;
             entry.1 = Instant::now();
         }
@@ -1139,20 +1153,25 @@ impl SharedEngine {
 }
 
 fn client_ip(addr: SocketAddr, headers: &HeaderMap) -> IpAddr {
-    if let Some(ip) = headers
-        .get("cf-connecting-ip")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok())
-    {
-        return ip;
-    }
-    if let Some(ip) = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok())
-    {
-        return ip;
+    // Only trust reverse-proxy forwarding headers when the immediate TCP peer is loopback
+    // (local cloudflared/ngrok tunnel). Direct LAN clients must not spoof X-Forwarded-For
+    // to bypass PIN brute-force rate limiting.
+    if addr.ip().is_loopback() {
+        if let Some(ip) = headers
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        {
+            return ip;
+        }
+        if let Some(ip) = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        {
+            return ip;
+        }
     }
     addr.ip()
 }
@@ -2932,6 +2951,66 @@ mod tests {
         // Direct loopback without ?pin= still works for USB/ADB zero-PIN flow
         let loopback_peer: SocketAddr = "127.0.0.1:40000".parse().unwrap();
         assert!(check_auth(&eng, loopback_peer, &empty_hdrs, &HashMap::new()));
+
+        eng.request_stop();
+    }
+
+    #[test]
+    fn test_client_ip_blocks_lan_xff_spoof_and_bounds_auth_failures() {
+        let eng = SharedEngine::new(
+            "654321".to_string(),
+            0,
+            "hd".to_string(),
+            "ultra_60".to_string(),
+            dummy_ui_config(),
+        );
+        let lan_peer: SocketAddr = "192.168.1.99:54321".parse().unwrap();
+        let loopback_proxy: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+
+        // Direct LAN peer spoofing X-Forwarded-For / CF-Connecting-IP must still resolve to lan_peer
+        let spoof_hdr = headers_with(&[
+            ("x-forwarded-for", "10.0.0.1"),
+            ("cf-connecting-ip", "203.0.113.5"),
+        ]);
+        assert_eq!(client_ip(lan_peer, &spoof_hdr), lan_peer.ip());
+
+        // Rotating spoofed headers across 5 failed attempts still locks out the real LAN peer
+        let mut bad_q = HashMap::new();
+        bad_q.insert("pin".to_string(), "000000".to_string());
+        let mut good_q = HashMap::new();
+        good_q.insert("pin".to_string(), "654321".to_string());
+        for i in 1..=5 {
+            let fake_ip = format!("10.99.0.{}", i);
+            let h = headers_with(&[("x-forwarded-for", &fake_ip)]);
+            assert!(!check_auth(&eng, lan_peer, &h, &bad_q));
+        }
+        assert!(!check_auth(&eng, lan_peer, &HeaderMap::new(), &good_q));
+
+        // Local loopback reverse proxy (cloudflared) still isolates rate-limits by real visitor IP
+        let cf_visitor_a = headers_with(&[("cf-connecting-ip", "203.0.113.9")]);
+        let cf_visitor_b = headers_with(&[("cf-connecting-ip", "203.0.113.10")]);
+        assert_eq!(
+            client_ip(loopback_proxy, &cf_visitor_a),
+            "203.0.113.9".parse::<IpAddr>().unwrap()
+        );
+        for _ in 0..5 {
+            assert!(!check_auth(&eng, loopback_proxy, &cf_visitor_a, &bad_q));
+        }
+        assert!(!check_auth(&eng, loopback_proxy, &cf_visitor_a, &good_q));
+        assert!(check_auth(&eng, loopback_proxy, &cf_visitor_b, &good_q));
+
+        // Recording failures from >2048 distinct IPs keeps auth_failures bounded at <= 2048
+        for i in 0u32..2200u32 {
+            let ip = IpAddr::V4(std::net::Ipv4Addr::new(
+                10,
+                ((i >> 16) & 0xff) as u8,
+                ((i >> 8) & 0xff) as u8,
+                (i & 0xff) as u8,
+            ));
+            eng.record_auth_failure(ip);
+        }
+        let len = eng.auth_failures.lock().unwrap().len();
+        assert!(len <= 2048, "auth_failures exceeded cap: {}", len);
 
         eng.request_stop();
     }
