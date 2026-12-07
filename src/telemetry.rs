@@ -1219,7 +1219,9 @@ impl MediaWatcher {
                     }
                 }
 
-                let mgr = mgr_opt.as_ref().unwrap();
+                let Some(mgr) = mgr_opt.as_ref() else {
+                    continue;
+                };
                 let mut ran_cmd = false;
                 for cmd in pending_cmds {
                     let ok = execute_media_command_with_mgr(mgr, &cmd.action);

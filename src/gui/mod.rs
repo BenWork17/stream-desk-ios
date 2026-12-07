@@ -575,13 +575,13 @@ impl StreamDeskGui {
             crate::usb_mux::IPAD_VIDEO_PORT,
             Arc::clone(&self.net_video_stop),
         );
-        self.adb_thread = Some(crate::adb_bridge::start_adb_bridge_with_root(
+        self.adb_thread = crate::adb_bridge::start_adb_bridge_with_root(
             Some(self.root_dir.clone()),
             self.cfg.port,
             crate::usb_mux::IPAD_VIDEO_PORT,
             Arc::clone(&self.engine.adb_status),
             Arc::clone(&self.net_video_stop),
-        ));
+        );
 
         let router = build_router(Arc::clone(&self.engine));
         let port = self.cfg.port;

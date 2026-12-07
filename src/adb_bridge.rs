@@ -10,7 +10,8 @@ use std::sync::{Arc, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-pub const ADB_SERVER_ADDR: &str = "127.0.0.1:5037";
+pub const ADB_SERVER_HOST: [u8; 4] = [127, 0, 0, 1];
+pub const ADB_SERVER_PORT: u16 = 5037;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_ADB_PAYLOAD: usize = 256 * 1024;
 
@@ -265,7 +266,7 @@ pub fn start_adb_bridge(
     vid_port: u16,
     status: Arc<RwLock<AdbStatus>>,
     stop: Arc<AtomicBool>,
-) -> JoinHandle<()> {
+) -> Option<JoinHandle<()>> {
     start_adb_bridge_with_root(None, http_port, vid_port, status, stop)
 }
 
@@ -276,13 +277,22 @@ pub fn start_adb_bridge_with_root(
     vid_port: u16,
     status: Arc<RwLock<AdbStatus>>,
     stop: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    std::thread::Builder::new()
+) -> Option<JoinHandle<()>> {
+    let status_err = Arc::clone(&status);
+    match std::thread::Builder::new()
         .name("sd-adb-bridge".to_string())
         .spawn(move || {
             run_adb_supervisor(root_dir, http_port, vid_port, status, stop);
-        })
-        .expect("spawn sd-adb-bridge failed")
+        }) {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            if let Ok(mut st) = status_err.write() {
+                st.last_error = Some(format!("Không thể khởi tạo luồng ADB bridge: {}", e));
+                st.status_text = "ADB bridge tạm dừng (lỗi khởi tạo luồng).".to_string();
+            }
+            None
+        }
+    }
 }
 
 fn run_adb_supervisor(
@@ -292,7 +302,7 @@ fn run_adb_supervisor(
     status: Arc<RwLock<AdbStatus>>,
     stop: Arc<AtomicBool>,
 ) {
-    let addr: SocketAddr = ADB_SERVER_ADDR.parse().unwrap();
+    let addr = SocketAddr::from((ADB_SERVER_HOST, ADB_SERVER_PORT));
     let mut last_start_attempt: Option<Instant> = None;
     let mut backoff = Duration::from_secs(2);
 

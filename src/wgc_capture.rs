@@ -10,7 +10,7 @@ use windows::Graphics::Capture::{
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
-use windows::Win32::Foundation::{HMODULE, POINT};
+use windows::Win32::Foundation::{E_POINTER, HMODULE, POINT};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
     D3D_FEATURE_LEVEL_11_1,
@@ -126,7 +126,7 @@ impl GpuNv12Converter {
         };
         let mut gpu_nv12 = None;
         device.CreateTexture2D(&gpu_desc, None, Some(&mut gpu_nv12))?;
-        let gpu_nv12 = gpu_nv12.unwrap();
+        let gpu_nv12 = gpu_nv12.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
 
         let out_view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
             ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
@@ -141,7 +141,7 @@ impl GpuNv12Converter {
             &out_view_desc,
             Some(&mut output_view),
         )?;
-        let output_view = output_view.unwrap();
+        let output_view = output_view.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
 
         let staging_desc = D3D11_TEXTURE2D_DESC {
             Width: out_w,
@@ -160,7 +160,7 @@ impl GpuNv12Converter {
         };
         let mut staging_nv12 = None;
         device.CreateTexture2D(&staging_desc, None, Some(&mut staging_nv12))?;
-        let staging_nv12 = staging_nv12.unwrap();
+        let staging_nv12 = staging_nv12.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
 
         Ok(Self {
             video_device,
@@ -295,7 +295,7 @@ impl CpuFallbackStaging {
         let mut tex = None;
         device.CreateTexture2D(&desc, None, Some(&mut tex))?;
         Ok(Self {
-            staging_bgra: tex.unwrap(),
+            staging_bgra: tex.ok_or_else(|| windows::core::Error::from(E_POINTER))?,
             w,
             h,
         })
