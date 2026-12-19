@@ -139,7 +139,12 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
 
     if (uL >= 0) { shutdown(uL, SHUT_RDWR); close(uL); }
     if (pL >= 0) { shutdown(pL, SHUT_RDWR); close(pL); }
-    if (aU >= 0) { shutdown(aU, SHUT_RDWR); close(aU); }
+    if (aU >= 0) {
+        shutdown(aU, SHUT_RDWR);
+        dispatch_sync(_usbWriteQueue, ^{
+            close(aU);
+        });
+    }
     [self closeAllLocalStreams];
 }
 
@@ -188,7 +193,9 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
 
 - (void)runUsbAcceptLoop {
     while (_running) {
-        int lfd = createListeningSocket(NULL, kUsbListenPort, 4);
+        // Bind strictly to loopback: Apple usbmuxd forwards USB connections to 127.0.0.1.
+        // Never bind INADDR_ANY or LAN peers could hijack the unauthenticated USB proxy.
+        int lfd = createListeningSocket("127.0.0.1", kUsbListenPort, 4);
         if (lfd < 0) {
             usleep(400000);
             continue;
@@ -204,6 +211,10 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
             if (cfd < 0) {
                 if (errno == EINTR) continue;
                 break;
+            }
+            if (ntohl(cli.sin_addr.s_addr) != INADDR_LOOPBACK) {
+                close(cfd);
+                continue;
             }
             configureSocket(cfd);
 
@@ -235,7 +246,9 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
             [_lock unlock];
             if (prevUsb >= 0) {
                 shutdown(prevUsb, SHUT_RDWR);
-                close(prevUsb);
+                dispatch_sync(_usbWriteQueue, ^{
+                    close(prevUsb);
+                });
             }
             [self closeAllLocalStreams];
 
@@ -245,6 +258,16 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
 
             // Read multiplexed frames until disconnect
             uint8_t *payloadBuf = (uint8_t *)malloc(kMaxPayload);
+            if (payloadBuf == NULL) {
+                [_lock lock];
+                if (_activeUsbFd == cfd) _activeUsbFd = -1;
+                [_lock unlock];
+                shutdown(cfd, SHUT_RDWR);
+                dispatch_sync(_usbWriteQueue, ^{
+                    close(cfd);
+                });
+                continue;
+            }
             uint8_t hdr[9];
             while (_running) {
                 if (!readExact(cfd, hdr, 9)) break;
@@ -296,7 +319,9 @@ static int createListeningSocket(const char *bindIp, uint16_t port, int backlog)
             }
             [_lock unlock];
             shutdown(cfd, SHUT_RDWR);
-            close(cfd);
+            dispatch_sync(_usbWriteQueue, ^{
+                close(cfd);
+            });
             [self closeAllLocalStreams];
 
             dispatch_async(dispatch_get_main_queue(), ^{
