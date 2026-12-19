@@ -1,6 +1,6 @@
 use std::os::windows::process::CommandExt;
 use std::ptr;
-use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, BOOL, HANDLE, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
@@ -53,9 +53,15 @@ pub fn sleep_pc() -> bool {
         let hmod = LoadLibraryW(lib_w.as_ptr());
         if !hmod.is_null() {
             let proc = GetProcAddress(hmod, c"SetSuspendState".as_ptr().cast());
-            if let Some(f) = proc {
+            let res = if let Some(f) = proc {
                 let func: SetSuspendStateFn = std::mem::transmute(f);
-                return func(0, 0, 0) != 0;
+                Some(func(0, 0, 0) != 0)
+            } else {
+                None
+            };
+            FreeLibrary(hmod);
+            if let Some(ok) = res {
+                return ok;
             }
         }
     }

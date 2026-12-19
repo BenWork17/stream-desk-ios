@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{broadcast, mpsc, Notify};
+use tokio::sync::{broadcast, mpsc, Notify, Semaphore};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
@@ -124,26 +124,37 @@ impl CapturePlan {
 }
 
 struct SpawnedPipeline {
-    encode_child: Child,
+    encode_child: Arc<Mutex<Child>>,
     wgc_stop: Option<Arc<AtomicBool>>,
     wgc_thread: Option<std::thread::JoinHandle<()>>,
     wgc_err: Arc<Mutex<String>>,
 }
 
 impl SpawnedPipeline {
-    fn pid(&self) -> u32 {
-        self.encode_child.id()
+    fn child_handle(&self) -> Arc<Mutex<Child>> {
+        Arc::clone(&self.encode_child)
+    }
+
+    fn take_stdout(&self) -> Option<std::process::ChildStdout> {
+        self.encode_child
+            .lock()
+            .ok()
+            .and_then(|mut ch| ch.stdout.take())
     }
 
     fn cleanup(mut self) -> String {
         if let Some(st) = &self.wgc_stop {
             st.store(true, Ordering::Relaxed);
         }
-        let _ = self.encode_child.kill();
-        let _ = self.encode_child.wait();
+        let mut stderr_opt = None;
+        if let Ok(mut ch) = self.encode_child.lock() {
+            let _ = ch.kill();
+            let _ = ch.wait();
+            stderr_opt = ch.stderr.take();
+        }
 
         let mut err_text = String::new();
-        if let Some(mut se) = self.encode_child.stderr.take() {
+        if let Some(mut se) = stderr_opt {
             let mut buf = [0u8; 1024];
             if let Ok(n) = se.read(&mut buf) {
                 err_text.push_str(&String::from_utf8_lossy(&buf[..n]));
@@ -698,7 +709,7 @@ fn spawn_h264_pipeline(
         });
 
         return Some(SpawnedPipeline {
-            encode_child,
+            encode_child: Arc::new(Mutex::new(encode_child)),
             wgc_stop: Some(wgc_stop),
             wgc_thread: Some(wgc_thread),
             wgc_err,
@@ -843,7 +854,7 @@ fn spawn_h264_pipeline(
 
     let encode_child = cmd.spawn().ok()?;
     Some(SpawnedPipeline {
-        encode_child,
+        encode_child: Arc::new(Mutex::new(encode_child)),
         wgc_stop: None,
         wgc_thread: None,
         wgc_err,
@@ -1387,12 +1398,12 @@ impl H264Broadcaster {
                     break;
                 }
             }
-            let Some((mut pipe, active_plan)) = spawned else {
+            let Some((pipe, active_plan)) = spawned else {
                 std::thread::sleep(Duration::from_millis(400));
                 continue;
             };
 
-            let Some(mut stdout) = pipe.encode_child.stdout.take() else {
+            let Some(mut stdout) = pipe.take_stdout() else {
                 let _ = pipe.cleanup();
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
@@ -1417,7 +1428,7 @@ impl H264Broadcaster {
             let killed_ctrl_wd = Arc::clone(&killed_by_ctrl);
             let bcast_wd = Arc::clone(&self);
             let eng_wd = Arc::clone(&engine);
-            let child_pid = pipe.pid();
+            let child_wd = pipe.child_handle();
             let wgc_stop_wd = pipe.wgc_stop.clone();
             let mon_rect = (mon.x, mon.y, mon.width, mon.height);
 
@@ -1429,7 +1440,12 @@ impl H264Broadcaster {
                             idx != mon_idx || (m.x, m.y, m.width, m.height) != mon_rect
                         })
                         .unwrap_or(true);
-                    let idr_req = bcast_wd.take_idr_if_ready(Duration::from_millis(1500));
+                    let idr_cooldown = if bcast_wd.active_subscribers() > 1 {
+                        Duration::from_millis(4000)
+                    } else {
+                        Duration::from_millis(1500)
+                    };
+                    let idr_req = bcast_wd.take_idr_if_ready(idr_cooldown);
                     if eng_wd.stop_flag.load(Ordering::Relaxed)
                         || bcast_wd.active_subscribers() == 0
                         || bcast_wd.config_gen.load(Ordering::Relaxed) != start_gen
@@ -1441,12 +1457,9 @@ impl H264Broadcaster {
                         if let Some(ws) = &wgc_stop_wd {
                             ws.store(true, Ordering::Relaxed);
                         }
-                        let _ = Command::new("taskkill")
-                            .args(["/PID", &child_pid.to_string(), "/F"])
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .creation_flags(CREATE_NO_WINDOW)
-                            .status();
+                        if let Ok(mut ch) = child_wd.lock() {
+                            let _ = ch.kill();
+                        }
                         break;
                     }
                     let (lock, cv) = &bcast_wd.wd_wake;
@@ -1677,13 +1690,20 @@ pub fn spawn_tcp_video_listener(
         let Ok(listener) = tokio::net::TcpListener::bind(addr).await else {
             return;
         };
+        const MAX_TCP_VIDEO_CONNS: usize = 16;
+        let conn_sem = Arc::new(Semaphore::new(MAX_TCP_VIDEO_CONNS));
         while !stop_flag.load(Ordering::Relaxed) {
             match tokio::time::timeout(Duration::from_millis(500), listener.accept()).await {
                 Ok(Ok((mut stream, peer))) => {
+                    let Ok(permit) = Arc::clone(&conn_sem).try_acquire_owned() else {
+                        drop(stream);
+                        continue;
+                    };
                     let root = root_dir.clone();
                     let eng = Arc::clone(&engine);
                     let stop = Arc::clone(&stop_flag);
                     tokio::spawn(async move {
+                        let _permit = permit;
                         let _ = stream.set_nodelay(true);
                         let is_wifi = match accept_inbound_video_handshake(&mut stream, peer, &eng).await {
                             Ok(w) => w,
@@ -1959,8 +1979,16 @@ async fn run_video_session(
         }
         let mut payload = vec![0u8; len];
         if len > 0 {
-            if let Err(e) = usb_rd.read_exact(&mut payload).await {
-                break Err(e);
+            match tokio::time::timeout(Duration::from_secs(5), usb_rd.read_exact(&mut payload)).await
+            {
+                Err(_) => {
+                    break Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "video ctrl payload timeout",
+                    ))
+                }
+                Ok(Err(e)) => break Err(e),
+                Ok(Ok(_)) => {}
             }
         }
         match kind {
