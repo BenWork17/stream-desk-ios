@@ -12,7 +12,7 @@ use windows::Win32::Media::Audio::{
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -286,6 +286,7 @@ unsafe fn resolve_session_name(ctrl2: &IAudioSessionControl2, pid: u32, is_syste
     }
     if let Ok(disp) = ctrl2.GetDisplayName() {
         let s = disp.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(disp.0 as *const std::ffi::c_void));
         let trimmed = s.trim();
         if !trimmed.is_empty() && !trimmed.starts_with('@') {
             return trimmed.to_string();

@@ -1275,6 +1275,11 @@ fn is_loopback_host(host: &str) -> bool {
 ///   (exact host:port, default scheme port match, or loopback alias `localhost`/`127.0.0.1`/`[::1]` on the same port).
 pub fn check_origin_safe(headers: &HeaderMap) -> bool {
     let Some(origin_hv) = headers.get(header::ORIGIN) else {
+        if let Some(sfs) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
+            if sfs.trim().eq_ignore_ascii_case("cross-site") {
+                return false;
+            }
+        }
         return true;
     };
     let Ok(origin_raw) = origin_hv.to_str() else {
@@ -1498,7 +1503,7 @@ pub fn build_router(engine: Arc<SharedEngine>) -> Router {
         .route("/api/usb", get(route_usb))
         .route("/api/adb", get(route_adb))
         .route("/api/vdd", get(route_vdd))
-        .route("/api/config", get(route_config))
+        .route("/api/config", post(route_config))
         .route("/api/deck-pages", post(route_deck_pages_post))
         .route("/api/dashboard-style", post(route_dashboard_style_post))
         .route("/api/system/quick", post(route_system_quick))
@@ -1799,9 +1804,9 @@ async fn route_media_thumbnail(
     }
     let etag = format!("\"sd-thumb-v3-{}-{}\"", thumb.rev, if is_bg { "bg" } else { "fg" });
     let cache_ctrl = if query.contains_key("rev") {
-        "public, max-age=31536000, immutable"
+        "private, max-age=31536000, immutable"
     } else {
-        "public, max-age=300"
+        "private, max-age=300"
     };
     if let Some(inm) = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
         if inm.trim() == etag {
@@ -1884,7 +1889,9 @@ async fn route_config(
         eng.set_monitor(m);
     }
     if let Some(q) = query.get("quality") {
-        eng.set_quality(q.clone());
+        if matches!(q.as_str(), "hd" | "smart" | "fast" | "native") {
+            eng.set_quality(q.clone());
+        }
     }
     Json(serde_json::json!({"ok": true, "status": eng.get_status()})).into_response()
 }
@@ -2270,7 +2277,7 @@ async fn handle_ws_client(
     let ack_recv = Arc::clone(&ack_notify);
     let resume_recv = Arc::clone(&resume_notify);
 
-    let recv_task = tokio::spawn(async move {
+    let mut recv_task = tokio::spawn(async move {
         while let Some(Ok(msg)) = ws_rx.next().await {
             if let Message::Text(txt) = msg {
                 let s = txt.as_str();
@@ -2381,7 +2388,7 @@ async fn handle_ws_client(
     let ack_send = Arc::clone(&ack_notify);
     let resume_send = Arc::clone(&resume_notify);
 
-    let send_task = tokio::spawn(async move {
+    let mut send_task = tokio::spawn(async move {
         // 2 frames in-flight on <2ms USB (zero queue bloat!); 4 frames on Wi-Fi/Cloudflare
         let max_in_flight: usize = if is_local_usb { 2 } else { 4 };
         let mut last_seq: u64 = 0;
@@ -2504,8 +2511,8 @@ async fn handle_ws_client(
     });
 
     tokio::select! {
-        _ = recv_task => {},
-        _ = send_task => {},
+        _ = &mut recv_task => { send_task.abort(); }
+        _ = &mut send_task => { recv_task.abort(); }
     }
 
     eng.active_clients.fetch_sub(1, Ordering::Relaxed);
@@ -2889,6 +2896,15 @@ mod tests {
         assert!(!check_origin_safe(&headers_with(&[
             ("host", "127.0.0.1:8585"),
             ("origin", "http://127.0.0.1.evil.com:8585"),
+        ])));
+        // Absent Origin with Sec-Fetch-Site: cross-site is rejected; same-origin/none allowed
+        assert!(!check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("sec-fetch-site", "cross-site"),
+        ])));
+        assert!(check_origin_safe(&headers_with(&[
+            ("host", "127.0.0.1:8585"),
+            ("sec-fetch-site", "same-origin"),
         ])));
     }
 

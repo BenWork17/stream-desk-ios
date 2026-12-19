@@ -5210,6 +5210,14 @@
       return res;
     }
 
+    function safeAccentClass(raw) {
+      var v = String(raw || 'sys').toLowerCase();
+      if (v === 'audio' || v === 'media' || v === 'sys' || v === 'edit' || v === 'rose' || v === 'neutral') {
+        return 'accent-' + v;
+      }
+      return 'accent-sys';
+    }
+
     function renderPinnedDock() {
       var row = document.getElementById('dash-pinned-row');
       if (!row) return;
@@ -5219,9 +5227,9 @@
         var idx = picks[i];
         var btn = currentButtons[idx] || DEFAULT_BUTTONS[idx];
         var svgInner = ICONS[btn.icon] || ICONS.star;
-        var acc = 'accent-' + (btn.accent || 'sys');
+        var acc = safeAccentClass(btn.accent);
         html += '<button class="dock-btn" data-action="' + escapeHtml(btn.action) + '" onclick="triggerPinnedIndex(this,' + idx + ')">';
-        html += '<span class="dock-btn-badge ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></span>';
+        html += '<span class="dock-btn-badge ' + escapeHtml(acc) + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></span>';
         html += '<span class="dock-btn-txt">' + escapeHtml(btn.label) + '</span>';
         html += '</button>';
       }
@@ -5240,9 +5248,9 @@
           var idx = picks[r * 4 + c];
           var btn = currentButtons[idx] || DEFAULT_BUTTONS[idx];
           var svgInner = ICONS[btn.icon] || ICONS.star;
-          var acc = 'accent-' + (btn.accent || 'sys');
+          var acc = safeAccentClass(btn.accent);
           html += '<button class="cmd-key" data-action="' + escapeHtml(btn.action) + '" onclick="triggerPinnedIndex(this,' + idx + ')">';
-          html += '<div class="cmd-key-icon ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
+          html += '<div class="cmd-key-icon ' + escapeHtml(acc) + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
           html += '<div class="cmd-key-meta"><div class="cmd-key-lbl">' + escapeHtml(btn.label) + '</div>';
           if (btn.sub) {
             html += '<div class="cmd-key-sub">' + escapeHtml(btn.sub) + '</div>';
@@ -5266,9 +5274,9 @@
           var idx = r * 4 + c;
           var btn = list[idx] || DEFAULT_BUTTONS[idx];
           var svgInner = ICONS[btn.icon] || ICONS.star;
-          var acc = 'accent-' + (btn.accent || 'sys');
+          var acc = safeAccentClass(btn.accent);
           html += '<button class="deck-key" data-idx="' + idx + '" data-action="' + escapeHtml(btn.action) + '" onclick="triggerDeckIndex(this,' + idx + ')">';
-          html += '<div class="key-icon-wrap ' + acc + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
+          html += '<div class="key-icon-wrap ' + escapeHtml(acc) + '"><svg viewBox="0 0 24 24">' + svgInner + '</svg></div>';
           html += '<div class="key-label">' + escapeHtml(btn.label) + '</div>';
           if (btn.sub) {
             html += '<div class="key-sub">' + escapeHtml(btn.sub) + '</div>';

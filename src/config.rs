@@ -227,6 +227,37 @@ pub struct AppConfig {
     pub vdd_saved_h: u32,
 }
 
+pub fn sanitize_deck_accent(raw: &str) -> String {
+    let clean = raw.trim().to_ascii_lowercase();
+    match clean.as_str() {
+        "audio" | "media" | "sys" | "edit" | "rose" | "neutral" => clean,
+        _ => "sys".to_string(),
+    }
+}
+
+pub fn sanitize_deck_icon(raw: &str) -> String {
+    let clean: String = raw
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+        .take(32)
+        .collect();
+    if clean.is_empty() {
+        "star".to_string()
+    } else {
+        clean
+    }
+}
+
+fn sanitize_deck_button(btn: &mut DeckButton) {
+    btn.label = btn.label.trim().chars().take(48).collect();
+    btn.sub = btn.sub.trim().chars().take(48).collect();
+    btn.icon = sanitize_deck_icon(&btn.icon);
+    btn.accent = sanitize_deck_accent(&btn.accent);
+    btn.action = btn.action.trim().chars().take(1024).collect();
+}
+
 impl AppConfig {
     pub fn normalize_deck_pages(&mut self) {
         let base_defaults = default_deck_buttons();
@@ -235,6 +266,9 @@ impl AppConfig {
                 self.deck_buttons.push(base_defaults[self.deck_buttons.len()].clone());
             }
             self.deck_buttons.truncate(16);
+        }
+        for btn in &mut self.deck_buttons {
+            sanitize_deck_button(btn);
         }
 
         if self.deck_pages.is_empty() {
@@ -265,6 +299,9 @@ impl AppConfig {
                     page.buttons.push(fallback[page.buttons.len()].clone());
                 }
                 page.buttons.truncate(16);
+                for btn in &mut page.buttons {
+                    sanitize_deck_button(btn);
+                }
             }
             self.deck_buttons = self.deck_pages[0].buttons.clone();
         }
@@ -567,5 +604,20 @@ mod tests {
         assert_eq!(s2.len(), 32);
         assert!(s1.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(s1, s2);
+    }
+
+    #[test]
+    fn normalize_deck_pages_sanitizes_accent_and_icon_against_xss() {
+        let mut cfg = AppConfig::default();
+        cfg.deck_pages[0].buttons[0].accent = "\" onclick=\"alert(1)".to_string();
+        cfg.deck_pages[0].buttons[0].icon = "<script>evil</script>".to_string();
+        cfg.deck_pages[0].buttons[1].accent = "  MEDIA ".to_string();
+        cfg.deck_pages[0].buttons[1].icon = "vol_up".to_string();
+        cfg.normalize_deck_pages();
+        assert_eq!(cfg.deck_pages[0].buttons[0].accent, "sys");
+        assert_eq!(cfg.deck_pages[0].buttons[0].icon, "scriptevilscript");
+        assert_eq!(cfg.deck_pages[0].buttons[1].accent, "media");
+        assert_eq!(cfg.deck_pages[0].buttons[1].icon, "vol_up");
+        assert_eq!(cfg.deck_buttons[0].accent, "sys");
     }
 }
