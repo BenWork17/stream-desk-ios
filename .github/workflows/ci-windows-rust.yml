@@ -51,7 +51,7 @@ jobs:
         run: cargo build --release
 
       - name: Upload StreamDeskIOS.exe artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: StreamDeskIOS-windows-x64
           path: target/release/StreamDeskIOS.exe
