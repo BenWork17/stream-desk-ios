@@ -407,7 +407,9 @@ static int connectOutboundSocket(const char *host, uint16_t port, int timeoutMs)
         if (_activeFd == cfd) _activeFd = -1;
         [_lock unlock];
         shutdown(cfd, SHUT_RDWR);
-        close(cfd);
+        dispatch_sync(_writeQueue, ^{
+            close(cfd);
+        });
         return;
     }
 
@@ -559,7 +561,9 @@ static int connectOutboundSocket(const char *host, uint16_t port, int timeoutMs)
     [_lock unlock];
 
     shutdown(cfd, SHUT_RDWR);
-    close(cfd);
+    dispatch_sync(_writeQueue, ^{
+        close(cfd);
+    });
 
     if (wasStillActive) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -582,7 +586,8 @@ static int connectOutboundSocket(const char *host, uint16_t port, int timeoutMs)
         memset(&addr, 0, sizeof(addr));
         addr.sin_family = AF_INET;
         addr.sin_port = htons(kVideoListenPort);
-        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        // Bind strictly to loopback: Apple usbmuxd forwards USB connections to 127.0.0.1.
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(lfd, 4) < 0) {
             close(lfd);
             usleep(400000);
@@ -599,6 +604,10 @@ static int connectOutboundSocket(const char *host, uint16_t port, int timeoutMs)
             if (cfd < 0) {
                 if (errno == EINTR) continue;
                 break;
+            }
+            if (ntohl(cli.sin_addr.s_addr) != INADDR_LOOPBACK) {
+                close(cfd);
+                continue;
             }
 
             configureVideoSocket(cfd, 3);

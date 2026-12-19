@@ -28,6 +28,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -48,6 +49,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -424,6 +427,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback, VideoStreamCli
             }
             addJavascriptInterface(StreamDeskJsBridge(), "StreamDeskAndroid")
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): Boolean {
+                    val uri = request?.url ?: return true
+                    val scheme = uri.scheme?.lowercase() ?: return true
+                    if (scheme == "about") return false
+                    if ((scheme == "http" || scheme == "https") && isAllowedDeckHost(uri.host)) {
+                        return false
+                    }
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (inDeckMode) {
                         view?.evaluateJavascript(
@@ -1905,16 +1921,60 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback, VideoStreamCli
         }
     }
 
+    private fun isAllowedDeckHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val h = host.trim().lowercase()
+        if (h == "127.0.0.1" || h == "localhost" || h == "::1") return true
+        val targetHost = videoClient.target.host.trim().lowercase()
+        return targetHost.isNotEmpty() && h == targetHost
+    }
+
     private fun loadDeckUrl() {
         deckLoaded = true
         val tgt = videoClient.target
-        val url = if (tgt.isUsbLoopback) {
-            "http://127.0.0.1:${tgt.httpPort}/?usb=1&native=1&android=1"
-        } else {
-            val pinQ = if (tgt.pin.isNotEmpty()) "pin=${tgt.pin}&" else ""
-            "http://${tgt.host}:${tgt.httpPort}/?${pinQ}native=1&android=1"
+        if (tgt.isUsbLoopback) {
+            deckWebView.loadUrl("http://127.0.0.1:${tgt.httpPort}/?usb=1&native=1&android=1")
+            return
         }
-        deckWebView.loadUrl(url)
+        val cleanDeckUrl = "http://${tgt.host}:${tgt.httpPort}/?native=1&android=1"
+        if (tgt.pin.isEmpty()) {
+            deckWebView.loadUrl(cleanDeckUrl)
+            return
+        }
+        // Authenticate via POST /api/auth to receive HttpOnly sd_session cookie instead of leaking ?pin= in URL
+        val origin = "http://${tgt.host}:${tgt.httpPort}"
+        Thread({
+            try {
+                val conn = (URL("$origin/api/auth").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 3500
+                    readTimeout = 3500
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                val body = JSONObject().put("pin", tgt.pin).toString().toByteArray(Charsets.UTF_8)
+                conn.outputStream.use { it.write(body) }
+                val setCookies = conn.headerFields["Set-Cookie"] ?: conn.headerFields["set-cookie"]
+                if (!setCookies.isNullOrEmpty()) {
+                    val cm = CookieManager.getInstance()
+                    cm.setAcceptCookie(true)
+                    for (rawCookie in setCookies) {
+                        cm.setCookie(origin, rawCookie)
+                    }
+                    cm.flush()
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+            mainHandler.post {
+                if (inDeckMode || !videoClient.isConnected) {
+                    deckWebView.loadUrl(cleanDeckUrl)
+                }
+            }
+        }, "StreamDesk-WebAuth").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun switchTargetDisplay(idx: Int) {

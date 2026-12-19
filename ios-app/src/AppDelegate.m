@@ -10,6 +10,25 @@
 
 static const uint32_t kNotReadyFlushThreshold = 3;
 
+@interface SDWeakScriptMessageHandler : NSObject <WKScriptMessageHandler>
+@property (nonatomic, weak) id<WKScriptMessageHandler> target;
+- (instancetype)initWithTarget:(id<WKScriptMessageHandler>)target;
+@end
+
+@implementation SDWeakScriptMessageHandler
+- (instancetype)initWithTarget:(id<WKScriptMessageHandler>)target {
+    self = [super init];
+    if (self) {
+        _target = target;
+    }
+    return self;
+}
+- (void)userContentController:(WKUserContentController *)userContentController
+      didReceiveScriptMessage:(WKScriptMessage *)message {
+    [self.target userContentController:userContentController didReceiveScriptMessage:message];
+}
+@end
+
 #pragma mark - NativeVideoHostView (Hardware AVSampleBufferDisplayLayer)
 
 @interface NativeVideoHostView : UIView
@@ -185,6 +204,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 @property (nonatomic, assign) BOOL safeAreaFit;
 @property (nonatomic, copy) NSString *activeProfile;
 @property (nonatomic, copy) NSString *wifiHost;
+@property (nonatomic, copy) NSString *manualWebHost;
 @property (nonatomic, assign) uint16_t wifiHttpPort;
 @property (nonatomic, assign) uint16_t wifiVideoPort;
 @property (nonatomic, copy) NSString *wifiPin;
@@ -439,7 +459,8 @@ static const uint32_t kNotReadyFlushThreshold = 3;
     // 2. WKWebView for 2-page Swipeable Stream Deck & Web Fallback
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.allowsInlineMediaPlayback = YES;
-    [cfg.userContentController addScriptMessageHandler:self name:@"streamdesk"];
+    SDWeakScriptMessageHandler *weakHandler = [[SDWeakScriptMessageHandler alloc] initWithTarget:self];
+    [cfg.userContentController addScriptMessageHandler:weakHandler name:@"streamdesk"];
 
     self.webView = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
     self.webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -1709,7 +1730,25 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
 #pragma mark - WKScriptMessageHandler
 
+- (BOOL)isAllowedWebHost:(NSString *)host {
+    if (host.length == 0) return NO;
+    NSString *h = host.lowercaseString;
+    if ([h isEqualToString:@"127.0.0.1"] || [h isEqualToString:@"localhost"] || [h isEqualToString:@"::1"]) {
+        return YES;
+    }
+    if (self.wifiHost.length > 0 && [h isEqualToString:self.wifiHost.lowercaseString]) {
+        return YES;
+    }
+    if (self.manualWebHost.length > 0 && [h isEqualToString:self.manualWebHost.lowercaseString]) {
+        return YES;
+    }
+    return NO;
+}
+
 - (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (![self isAllowedWebHost:message.frameInfo.securityOrigin.host]) {
+        return;
+    }
     if ([message.body isKindOfClass:[NSDictionary class]]) {
         NSDictionary *body = (NSDictionary *)message.body;
         NSString *act = body[@"action"];
@@ -1945,21 +1984,78 @@ static const uint32_t kNotReadyFlushThreshold = 3;
 
 #pragma mark - UsbBridgeDelegate (HTTP/WS Stream Deck on port 8586 / Wi-Fi 8585)
 
-- (void)loadDeckUrl {
-    self.deckLoaded = YES;
-    NSString *urlStr = nil;
-    if (self.videoBridge.isConnected && !self.videoBridge.isUsbSession && self.wifiHost.length > 0) {
-        NSString *pinQ = (self.wifiPin.length > 0) ? [NSString stringWithFormat:@"pin=%@&", self.wifiPin] : @"";
-        urlStr = [NSString stringWithFormat:@"http://%@:%u/?%@native=1", self.wifiHost, self.wifiHttpPort, pinQ];
-    } else {
-        urlStr = @"http://127.0.0.1:8585/?usb=1&native=1";
-    }
-    NSURL *url = [NSURL URLWithString:urlStr];
+- (void)loadDeckRequestUrl:(NSURL *)url {
     if (!url) return;
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:6.0];
     [self.webView loadRequest:req];
+}
+
+- (void)loadDeckUrl {
+    self.deckLoaded = YES;
+    if (self.videoBridge.isConnected && !self.videoBridge.isUsbSession && self.wifiHost.length > 0) {
+        NSString *host = [self.wifiHost copy];
+        uint16_t httpPort = self.wifiHttpPort;
+        NSString *pin = [self.wifiPin copy] ?: @"";
+        NSURL *deckUrl = [NSURL URLWithString:[NSString stringWithFormat:@"http://%@:%u/?native=1", host, httpPort]];
+        if (!deckUrl) return;
+
+        if (pin.length > 0) {
+            NSURL *authUrl = [NSURL URLWithString:[NSString stringWithFormat:@"http://%@:%u/api/auth", host, httpPort]];
+            if (authUrl) {
+                NSMutableURLRequest *authReq = [NSMutableURLRequest requestWithURL:authUrl
+                                                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                                   timeoutInterval:4.0];
+                authReq.HTTPMethod = @"POST";
+                [authReq setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+                authReq.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"pin": pin} options:0 error:nil];
+
+                __weak typeof(self) weakSelf = self;
+                NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:authReq
+                                                                             completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                    (void)data;
+                    (void)error;
+                    NSArray<NSHTTPCookie *> *cookies = nil;
+                    if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+                        NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+                        NSDictionary *hdrs = httpResp.allHeaderFields;
+                        if (hdrs) {
+                            cookies = [NSHTTPCookie cookiesWithResponseHeaderFields:hdrs forURL:authUrl];
+                        }
+                    }
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) strongSelf = weakSelf;
+                        if (!strongSelf) return;
+                        if (@available(iOS 11.0, *)) {
+                            if (cookies.count > 0) {
+                                WKHTTPCookieStore *store = strongSelf.webView.configuration.websiteDataStore.httpCookieStore;
+                                dispatch_group_t grp = dispatch_group_create();
+                                for (NSHTTPCookie *c in cookies) {
+                                    dispatch_group_enter(grp);
+                                    [store setCookie:c completionHandler:^{
+                                        dispatch_group_leave(grp);
+                                    }];
+                                }
+                                dispatch_group_notify(grp, dispatch_get_main_queue(), ^{
+                                    [strongSelf loadDeckRequestUrl:deckUrl];
+                                });
+                                return;
+                            }
+                        }
+                        [strongSelf loadDeckRequestUrl:deckUrl];
+                    });
+                }];
+                [task resume];
+                return;
+            }
+        }
+        [self loadDeckRequestUrl:deckUrl];
+        return;
+    }
+
+    NSURL *usbUrl = [NSURL URLWithString:@"http://127.0.0.1:8585/?usb=1&native=1"];
+    [self loadDeckRequestUrl:usbUrl];
 }
 
 - (void)usbBridgeDidConnect {
@@ -1983,6 +2079,23 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         self.overlayScrollView.hidden = NO;
         self.overlayScrollView.alpha = 1.0;
     }
+}
+
+- (void)webView:(WKWebView *)webView
+decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = navigationAction.request.URL;
+    NSString *scheme = url.scheme.lowercaseString;
+    if ([scheme isEqualToString:@"about"]) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+        return;
+    }
+    if (([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"])
+        && [self isAllowedWebHost:url.host]) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+        return;
+    }
+    decisionHandler(WKNavigationActionPolicyCancel);
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
@@ -2276,6 +2389,7 @@ static const uint32_t kNotReadyFlushThreshold = 3;
         [[NSUserDefaults standardUserDefaults] setObject:raw forKey:@"manual_url"];
         NSURL *u = [NSURL URLWithString:raw];
         if (u) {
+            self.manualWebHost = u.host;
             self.inDeckMode = YES;
             self.videoContainer.hidden = YES;
             self.floatingBar.hidden = YES;
