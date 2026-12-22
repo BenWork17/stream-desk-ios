@@ -24,13 +24,11 @@ updates:
     labels:
       - "dependencies"
     ignore:
-      # Major AGP / Gradle / Kotlin upgrades must move in lockstep on a dedicated branch
+      # Major AGP / Gradle jumps (e.g. 10.x) must move in lockstep on a dedicated branch
       - dependency-name: "gradle-wrapper"
         update-types: ["version-update:semver-major"]
       - dependency-name: "com.android.application"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "org.jetbrains.kotlin.android"
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
